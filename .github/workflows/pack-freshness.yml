@@ -25,6 +25,8 @@ jobs:
 
       - name: Check pack freshness
         id: check
+        env:
+          GITHUB_TOKEN: ${{ github.token }} # github: upstreams; raises the API rate limit
         run: |
           set +e
           # --silent keeps npm's "> script" banner out of the JSON.

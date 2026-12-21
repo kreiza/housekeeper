@@ -26,7 +26,7 @@ Set up `.housekeeper/` for this repository: a project profile, the packs that ap
    - `universal` packs (`principles`) always apply.
 2. Read the manifests and lockfiles for exact versions: `pyproject.toml`, `uv.lock`, `poetry.lock`, `requirements*.txt`, `package.json` and its lockfile, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle*`, `*.csproj`.
 3. Compare each technology pack's frontmatter `versions` (in `<skill>/packs/<path>`) with the project's version.
-4. List the technologies `detect` can't report because no pack exists: languages, frameworks, ORMs and data or validation libraries. Skip minor utility dependencies.
+4. List the technologies `detect` can't report because no pack exists: languages, frameworks, ORMs, data or validation libraries, and infrastructure and delivery tools (container, orchestration, IaC, CI and configuration-management tools). Skip minor utility dependencies.
 5. For each technology with no pack, or with a version outside the pack's `versions`, load `clean-research`.
    - It drafts the pack in a temp directory outside the repo and validates it there. Nothing goes into `.housekeeper/packs/` until step 4.
    - A version outside a plugin pack's range gives a replacement pack: id `<plugin-id>-<major>-<minor>` of the project version (e.g. `fastapi-0-75`), with `replaces: fastapi`.

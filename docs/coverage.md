@@ -2,12 +2,12 @@
 
 ## Coverage
 
-37 packs ship today. Technologies with no pack, or with a version outside a pack's range, go through `clean-research`. Ratchet checks read three output formats: plain lines, SARIF and ESLint JSON. Outdated tech packs are flagged by the weekly check described in [Keeping packs current](#keeping-packs-current).
+45 packs ship today. Technologies with no pack, or with a version outside a pack's range, go through `clean-research`. Ratchet checks read three output formats: plain lines, SARIF and ESLint JSON. Outdated tech packs are flagged by the weekly check described in [Keeping packs current](#keeping-packs-current).
 
 | Layer | Packs |
 |---|---|
 | Universal | `principles` |
-| Domain | `backend-service`, `cli-tool`, `data-pipeline`, `frontend-app`, `game`, `library-sdk`, `systems-embedded` |
+| Domain | `backend-service`, `cli-tool`, `data-pipeline`, `frontend-app`, `game`, `infrastructure`, `library-sdk`, `systems-embedded` |
 | Area | `auth`, `billing`, `deploy`, `migrations`, `personal-data` |
 
 Technology packs, with the versions each covers:
@@ -38,6 +38,13 @@ Technology packs, with the versions each covers:
 | `jpa-hibernate` | 6.x \|\| 7.x |
 | `ef-core` | >=8 <12 |
 | `postgresql` | >=13 |
+| `docker` | Engine >=27 (Dockerfile and Compose) |
+| `kubernetes` | >=1.33 <2.0 |
+| `helm` | >=3.14 <5 (Helm 3 and 4) |
+| `terraform` | >=1.6 <2.0 (and OpenTofu) |
+| `github-actions` | hosted runner >=2.320 <3 |
+| `gitlab-ci` | GitLab >=17.0 <20 |
+| `ansible` | ansible-core >=2.16 <3 |
 
 ## Keeping packs current
 
