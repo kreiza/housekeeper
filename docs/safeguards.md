@@ -40,6 +40,7 @@ These always prompt you, whatever has been approved:
 
 - Shell enforcement is a best-effort substring check. A determined model can get past it with variable expansion or by running a script. Checks and human review are the backstop.
 - The hook doesn't cover MCP filesystem tools.
+- The hook needs Node 18+. Without it, the hook can't read the safeguards: every edit goes through, and session start warns (the user and the agent) that safeguards and checks are off in this repo.
 - Off Claude Code, safeguards and approvals are instructions plus checks, not enforced.
 - Approvals live locally in `.housekeeper/.state/` (gitignored).
 - Planned: CI-side safeguards for non-Claude agents, such as flagging PRs that touch sensitive areas or generating CODEOWNERS.

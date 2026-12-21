@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1 (2026-12-21)
+
+- **Clear warning without Node.** Hooks now run through a small shell wrapper. If Node isn't installed, session start in a housekeeper repo tells you (and the agent) that safeguards and checks are off until Node 18+ is installed, instead of failing with a hook error. Tool calls still go through; outside housekeeper repos nothing is shown.
+
 ## 1.2.0 (2026-12-21)
 
 - **DevOps packs.** A new `infrastructure` domain pack (modules versus environments, idempotent runs, plan before apply, least privilege, no hand-made drift) and seven tool packs: Docker and Compose, Kubernetes, Helm (3 and 4), Terraform and OpenTofu, GitHub Actions, GitLab CI and Ansible (including the ansible-core 2.19 templating rules). Each has idioms, LLM anti-patterns, when-not-to rules and checks: hadolint, kubeconform, `helm lint`, `terraform fmt` and tflint, actionlint, `glab ci lint`, and ansible-lint.
