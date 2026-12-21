@@ -273,20 +273,20 @@ test("F2: freshness CLI crash exits 2, not 1", async () => {
   assert.match(errors.join("\n"), /freshness: /);
 });
 
-test("latestVersion github reads the latest release tag and sends GITHUB_TOKEN when set", async () => {
+test("latestVersion github reads the latest release tag and sends HOUSEKEEPER_GITHUB_TOKEN when set", async () => {
   const url = "https://api.github.com/repos/helm/helm/releases/latest";
   const calls = [];
-  const saved = process.env.GITHUB_TOKEN;
+  const saved = process.env.HOUSEKEEPER_GITHUB_TOKEN;
   try {
-    delete process.env.GITHUB_TOKEN;
+    delete process.env.HOUSEKEEPER_GITHUB_TOKEN;
     assert.equal(await latestVersion("github:helm/helm", stubFetch({ [url]: { tag_name: "v4.3.3" } }, calls)), "4.3.3");
     assert.equal(calls[0].init.headers.Authorization, undefined);
-    process.env.GITHUB_TOKEN = "t0k";
+    process.env.HOUSEKEEPER_GITHUB_TOKEN = "t0k";
     await latestVersion("github:helm/helm", stubFetch({ [url]: { tag_name: "v4.3.3" } }, calls));
     assert.equal(calls[1].init.headers.Authorization, "Bearer t0k");
   } finally {
-    if (saved === undefined) delete process.env.GITHUB_TOKEN;
-    else process.env.GITHUB_TOKEN = saved;
+    if (saved === undefined) delete process.env.HOUSEKEEPER_GITHUB_TOKEN;
+    else process.env.HOUSEKEEPER_GITHUB_TOKEN = saved;
   }
   await assert.rejects(latestVersion("github:helm/helm", stubFetch({ [url]: { tag_name: "v5.0.0-rc.1" } })), /no stable release/);
 });
