@@ -1,0 +1,6 @@
+# Benchmark tasks and test fixtures hold code copied from, or written against,
+# other projects. Keep it out of GitHub's language statistics for housekeeper.
+bench/tasks/** linguist-vendored
+bench/results*/** linguist-vendored
+bench/setups/** linguist-vendored
+tests/fixtures/** linguist-vendored

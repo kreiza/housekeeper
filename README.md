@@ -163,4 +163,4 @@ npm test && npm run check-packs && npm run check-skills
 
 ## License
 
-MIT
+MIT. The benchmark in `bench/` includes material from other open-source projects under their own licenses; see [bench/THIRD_PARTY_NOTICES.md](bench/THIRD_PARTY_NOTICES.md).
