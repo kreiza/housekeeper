@@ -78,7 +78,7 @@ Across three runs each, the plain agent added database calls to routes every tim
 npx skills add kreiza/housekeeper -a codex   # or -a cursor, -a gemini, -a copilot
 ```
 
-Then, in any repo, say *"set up housekeeper"*. Requires Node 18 or newer, with no npm dependencies. (`skills` CLI flags vary between versions; check `npx skills --help`.)
+Then, in any repo, say *"set up housekeeper"*. Requires Node 18 or newer, with no npm dependencies; without Node, housekeeper says so at session start and its safeguards and checks stay off. (`skills` CLI flags vary between versions; check `npx skills --help`.)
 
 ## How it works
 
