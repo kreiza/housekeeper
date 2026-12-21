@@ -108,7 +108,7 @@ export async function latestVersion(upstream, fetchImpl = fetch) {
       return requireStable((await get(fetchImpl, `https://crates.io/api/v1/crates/${encodeURIComponent(name)}`)).crate?.max_stable_version, upstream);
     case "github": {
       // Unauthenticated calls share a 60/hour limit; CI passes its token.
-      const auth = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
+      const auth = process.env.HOUSEKEEPER_GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.HOUSEKEEPER_GITHUB_TOKEN}` } : {};
       return requireStable((await get(fetchImpl, `https://api.github.com/repos/${name}/releases/latest`, "json", auth)).tag_name, upstream);
     }
     case "endoflife": {

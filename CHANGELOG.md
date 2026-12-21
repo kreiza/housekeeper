@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 (2026-12-21)
+
+- The plugin folder has its own README, covering what housekeeper runs, reads and sends, as Anthropic's plugin directory requires.
+- The freshness check reads its optional GitHub token from `HOUSEKEEPER_GITHUB_TOKEN` instead of `GITHUB_TOKEN`, so it never picks up a token you set for something else.
+
 ## 1.2.1 (2026-12-21)
 
 - **Clear warning without Node.** Hooks now run through a small shell wrapper. If Node isn't installed, session start in a housekeeper repo tells you (and the agent) that safeguards and checks are off until Node 18+ is installed, instead of failing with a hook error. Tool calls still go through; outside housekeeper repos nothing is shown.
