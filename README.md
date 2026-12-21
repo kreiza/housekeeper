@@ -94,14 +94,15 @@ Setup writes `AGENTS.md` (read by every major agent), a `.housekeeper/` folder (
 
 ## What's inside
 
-Six short skills (`clean-init`, `clean-work`, `clean-audit`, `clean-safeguard`, `clean-research`, `using-housekeeper`) and 37 packs. Guidance is stacked in four layers: universal principles, then your **domain**, then your **technologies** (with version ranges), then your **sensitive areas**. Your project's own conventions beat all four.
+Six short skills (`clean-init`, `clean-work`, `clean-audit`, `clean-safeguard`, `clean-research`, `using-housekeeper`) and 45 packs. Guidance is stacked in four layers: universal principles, then your **domain**, then your **technologies** (with version ranges), then your **sensitive areas**. Your project's own conventions beat all four.
 
 <details>
 <summary>All packs</summary>
 
-- **Domains:** backend service, frontend app, library/SDK, CLI tool, data pipeline, game, embedded.
+- **Domains:** backend service, frontend app, library/SDK, CLI tool, data pipeline, game, embedded, infrastructure.
 - **Languages:** Python, TypeScript/JS, Go, Java, Kotlin, Rust, C#.
 - **Frameworks and data:** FastAPI, Django, Flask, Express, NestJS, Spring Boot, ASP.NET Core, Go HTTP, React, Next.js, Vue, SQLAlchemy, Pydantic, Prisma, JPA/Hibernate, EF Core, PostgreSQL.
+- **DevOps:** Docker and Compose, Kubernetes, Helm, Terraform/OpenTofu, GitHub Actions, GitLab CI, Ansible.
 - **Sensitive areas:** billing, auth, migrations, deploy, personal data.
 
 Version ranges are in [docs/coverage.md](docs/coverage.md).

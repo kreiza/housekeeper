@@ -157,3 +157,14 @@ test("F5: checked may not be in the future", () => {
   assert.deepEqual(validatePacks([{ ...base, checked: "2026-12-20" }], { now }), []);
   assert.deepEqual(validatePacks([{ ...base, checked: "2026-12-21" }], { now }), [], "one day of slack for time zones");
 });
+
+test("tool kind and github upstream are valid; unknown kind is not", () => {
+  const base = { layer: "technology", versions: ">=3.14 <5", checked: "2026-12-20", summary: "s", extends: [], detect: {}, body: TECH, lines: 10 };
+  const tool = { ...base, id: "t", kind: "tool", upstream: "github:helm/helm", path: "t.md" };
+  const bad = { ...base, id: "u", kind: "platform", upstream: "github:helm/helm", path: "u.md" };
+  const noRepo = { ...base, id: "v", kind: "tool", upstream: "github:helm", path: "v.md" };
+  const errs = validatePacks([tool, bad, noRepo]);
+  assert.equal(errs.length, 2, errs.join("\n"));
+  assert.match(errs[0], /^u\.md: kind must be one of language, framework, library, tool/);
+  assert.match(errs[1], /^v\.md: upstream "github:helm"/);
+});

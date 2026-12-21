@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-21)
+
+- **DevOps packs.** A new `infrastructure` domain pack (modules versus environments, idempotent runs, plan before apply, least privilege, no hand-made drift) and seven tool packs: Docker and Compose, Kubernetes, Helm (3 and 4), Terraform and OpenTofu, GitHub Actions, GitLab CI and Ansible (including the ansible-core 2.19 templating rules). Each has idioms, LLM anti-patterns, when-not-to rules and checks: hadolint, kubeconform, `helm lint`, `terraform fmt` and tflint, actionlint, `glab ci lint`, and ansible-lint.
+- **Pack format:** a fourth technology kind, `tool`, and a `github:<owner>/<repo>` upstream that tracks a project's latest GitHub release. The weekly freshness workflow passes its token for these lookups.
+- Moved to a SHA-1 repository, so `/plugin update` works. If an update fails with "GitHub didn't say whether this is still the same repository", run `/plugin marketplace remove housekeeper`, then add it and install again; updates work after that.
+
 ## 1.1.0 (2026-12-21)
 
 - **The profile keeps itself current.** `clean-work` has a new step, "Update the profile", before Done. The agent compares its diff with `.housekeeper/profile.md` and updates the reuse map, the layers and the project versions in the packs table, in the same change. It reports new sensitive code no area covers, or a dependency that moved outside a pack's range, instead of editing protected files. Its final report ends with `Profile: …`.

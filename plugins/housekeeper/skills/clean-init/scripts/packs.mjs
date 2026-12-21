@@ -5,7 +5,7 @@ import { matchGlob, toPosix, walkFiles } from "./glob.mjs";
 import { parseRange, isIsoDate, UPSTREAM_SCHEMES } from "./freshness.mjs";
 
 export const LAYERS = ["universal", "domain", "technology", "area"];
-const KINDS = ["language", "framework", "library"];
+const KINDS = ["language", "framework", "library", "tool"];
 const REQUIRED_HEADINGS = {
   universal: ["Principles", "When not to"],
   domain: ["Priorities", "Relax", "LLM anti-patterns"],
@@ -60,7 +60,9 @@ export function loadPacks(dir) {
 function validUpstream(u) {
   const m = typeof u === "string" && u.match(/^([a-z]+):(\S+)$/);
   if (!m || !UPSTREAM_SCHEMES.includes(m[1])) return false;
-  return m[1] !== "maven" || /^[^:]+:[^:]+$/.test(m[2]);
+  if (m[1] === "maven") return /^[^:]+:[^:]+$/.test(m[2]);
+  if (m[1] === "github") return /^[\w.-]+\/[\w.-]+$/.test(m[2]);
+  return true;
 }
 
 const DAY = 86_400_000;
@@ -95,7 +97,7 @@ export function validatePacks(packs, { now = new Date() } = {}) {
         }
       }
       if (!p.upstream) err("missing upstream");
-      else if (!validUpstream(p.upstream)) err(`upstream "${p.upstream}" must be one of ${UPSTREAM_SCHEMES.map((s) => `${s}:`).join(", ")} followed by a name (maven:<group>:<artifact>)`);
+      else if (!validUpstream(p.upstream)) err(`upstream "${p.upstream}" must be one of ${UPSTREAM_SCHEMES.map((s) => `${s}:`).join(", ")} followed by a name (maven:<group>:<artifact>, github:<owner>/<repo>)`);
       if (!p.checked) err("missing checked");
       else if (!isIsoDate(p.checked)) err(`checked "${p.checked}" must be a real date YYYY-MM-DD`);
       else if (p.checked > latestChecked) err(`checked "${p.checked}" is in the future`);

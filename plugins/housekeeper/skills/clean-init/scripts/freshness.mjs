@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { loadPacks } from "./packs.mjs";
 
 export const USER_AGENT = "housekeeper-pack-freshness";
-export const UPSTREAM_SCHEMES = ["npm", "pypi", "maven", "nuget", "go", "crates", "endoflife"];
+export const UPSTREAM_SCHEMES = ["npm", "pypi", "maven", "nuget", "go", "crates", "endoflife", "github"];
 
 const COMPARATOR = /^(>=|>|<=|<|=)(\d+(?:\.\d+){0,2})$/;
 const WILDCARD = /^(\d+)(?:\.(\d+))?\.x$/;
@@ -75,8 +75,8 @@ function requireStable(v, upstream) {
 // Go module proxy case-encoding: each uppercase letter becomes "!" + lowercase.
 const goEscape = (mod) => mod.replace(/[A-Z]/g, (c) => `!${c.toLowerCase()}`);
 
-async function get(fetchImpl, url, as = "json") {
-  const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT } });
+async function get(fetchImpl, url, as = "json", extraHeaders = {}) {
+  const res = await fetchImpl(url, { headers: { "User-Agent": USER_AGENT, ...extraHeaders } });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return as === "text" ? res.text() : res.json();
 }
@@ -106,6 +106,11 @@ export async function latestVersion(upstream, fetchImpl = fetch) {
       return requireStable((await get(fetchImpl, `https://proxy.golang.org/${goEscape(name)}/@latest`)).Version, upstream);
     case "crates":
       return requireStable((await get(fetchImpl, `https://crates.io/api/v1/crates/${encodeURIComponent(name)}`)).crate?.max_stable_version, upstream);
+    case "github": {
+      // Unauthenticated calls share a 60/hour limit; CI passes its token.
+      const auth = process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {};
+      return requireStable((await get(fetchImpl, `https://api.github.com/repos/${name}/releases/latest`, "json", auth)).tag_name, upstream);
+    }
     case "endoflife": {
       const cycles = await get(fetchImpl, `https://endoflife.date/api/${encodeURIComponent(name)}.json`);
       return newestStable((Array.isArray(cycles) ? cycles : []).map((c) => c.latest).filter((v) => typeof v === "string"));

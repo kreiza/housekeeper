@@ -261,10 +261,10 @@ test("an arm-none-eabi CMake toolchain file gets systems-embedded", () => {
 test("every first-release technology from spec §7.3 has a pack", () => {
   const packs = loadPacks(packsDir);
   const ids = packs.map((p) => p.id);
-  const expected = ["python", "typescript", "go", "java", "kotlin", "rust", "csharp", "fastapi", "django", "flask", "express", "nestjs", "spring-boot", "aspnet-core", "go-http", "react", "nextjs", "vue", "sqlalchemy", "pydantic", "prisma", "jpa-hibernate", "ef-core", "postgresql"];
+  const expected = ["python", "typescript", "go", "java", "kotlin", "rust", "csharp", "fastapi", "django", "flask", "express", "nestjs", "spring-boot", "aspnet-core", "go-http", "react", "nextjs", "vue", "sqlalchemy", "pydantic", "prisma", "jpa-hibernate", "ef-core", "postgresql", "docker", "kubernetes", "helm", "terraform", "github-actions", "gitlab-ci", "ansible"];
   for (const id of expected) assert.ok(ids.includes(id), `missing pack ${id}`);
   const domains = packs.filter((p) => p.layer === "domain").map((p) => p.id).sort();
-  assert.deepEqual(domains, ["backend-service", "cli-tool", "data-pipeline", "frontend-app", "game", "library-sdk", "systems-embedded"]);
+  assert.deepEqual(domains, ["backend-service", "cli-tool", "data-pipeline", "frontend-app", "game", "infrastructure", "library-sdk", "systems-embedded"]);
 });
 
 test("I4: a Python service in a subdirectory of a polyglot repo is detected", () => {
@@ -279,4 +279,26 @@ test("I4: a Python service in a subdirectory of a polyglot repo is detected", ()
 test("I4: requirements files in a subdirectory are detected too", () => {
   const ids = detectIds({ "services/worker/requirements-dev.txt": "flask==3.1\npydantic>=2\n" });
   for (const id of ["python", "flask", "pydantic"]) assert.ok(ids.includes(id), `missing ${id}: ${ids.join(", ")}`);
+});
+
+test("devops: an app repo with a Dockerfile and a workflow gets docker and github-actions, not the infrastructure domain", () => {
+  const ids = detectIds({
+    "pyproject.toml": '[project]\nname = "api"\ndependencies = ["fastapi>=0.115"]\n',
+    "Dockerfile": "FROM python:3.12-slim\n",
+    "compose.yaml": "services:\n  api:\n    build: .\n",
+    ".github/workflows/ci.yml": "on: push\n",
+  });
+  for (const id of ["docker", "github-actions"]) assert.ok(ids.includes(id), `missing ${id}: ${ids.join(", ")}`);
+  for (const id of ["infrastructure", "terraform", "kubernetes", "helm", "ansible", "gitlab-ci"]) assert.ok(!ids.includes(id), `unexpected ${id}`);
+});
+
+test("devops: an infrastructure repo gets the domain and its tools", () => {
+  const ids = detectIds({
+    "terraform/modules/net/main.tf": 'resource "aws_vpc" "this" {}\n',
+    "charts/app/Chart.yaml": "apiVersion: v2\nname: app\nversion: 0.1.0\n",
+    "k8s/base/deployment.yaml": "apiVersion: apps/v1\nkind: Deployment\n",
+    "ansible/roles/web/tasks/main.yml": "- name: x\n  ansible.builtin.ping:\n",
+    ".gitlab-ci.yml": "stages: [test]\n",
+  });
+  for (const id of ["infrastructure", "terraform", "helm", "kubernetes", "ansible", "gitlab-ci"]) assert.ok(ids.includes(id), `missing ${id}: ${ids.join(", ")}`);
 });
