@@ -39,3 +39,7 @@ One run: `node bench/run.mjs <repo> <task> <with|without> <rep>`.
 - Hidden tests check behaviour, not design. Design differences show in the mechanical metrics and the judge.
 - The judge sees diffs without the housekeeper files, but a diff can still hint at which arm wrote it.
 - Approvals are given automatically, so the cost of a human review isn't measured.
+
+## Third-party material
+
+Tasks, setups and results contain code from the benchmarked projects, under their own licenses. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
