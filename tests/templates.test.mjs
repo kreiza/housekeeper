@@ -1,17 +1,107 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const templates = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/templates/", import.meta.url));
 const read = (name) => readFileSync(join(templates, name), "utf8");
+const lines = (text) => text.replace(/\n$/, "").split("\n");
 
-test("agents-section.md is <= 60 lines and has both markers", () => {
+// Fenced blocks with the language and the nearest non-empty line above the fence.
+function blocks(text) {
+  const out = [];
+  const ls = lines(text);
+  for (let i = 0; i < ls.length; i++) {
+    const open = ls[i].match(/^```(\w*)/);
+    if (!open) continue;
+    let label = "";
+    for (let j = i - 1; j >= 0 && !label; j--) label = ls[j].trim();
+    const end = ls.indexOf("```", i + 1);
+    out.push({ lang: open[1], label, body: ls.slice(i + 1, end).join("\n") });
+    i = end;
+  }
+  return out;
+}
+
+const EXPECTED = [
+  "agents-section.md", "overview.md", "component.md", "security.md", "testing.md", "gaps.md",
+  "flow.md", "decision.md", "reviewer-agent.md", "architecture-reviewer.md", "settings.md", "pre-commit.md",
+];
+
+test("every template exists and is <= 80 lines, except the AGENTS section", () => {
+  assert.deepEqual(readdirSync(templates).sort(), [...EXPECTED].sort());
+  for (const name of EXPECTED.filter((n) => n !== "agents-section.md")) {
+    assert.ok(lines(read(name)).length <= 80, `${name} is over 80 lines`);
+  }
+});
+
+test("AGENTS section ≤120 lines with headings in order", () => {
   const text = read("agents-section.md");
-  assert.ok(text.replace(/\n$/, "").split("\n").length <= 60);
-  assert.ok(text.includes("<!-- housekeeper:start -->"));
-  assert.ok(text.includes("<!-- housekeeper:end -->"));
+  assert.ok(lines(text).length <= 120);
+  assert.ok(text.startsWith("<!-- housekeeper:start -->"));
+  assert.ok(text.trimEnd().endsWith("<!-- housekeeper:end -->"));
+  const headings = lines(text).filter((l) => l.startsWith("### "));
+  assert.deepEqual(headings, ["### Rules", "### Map", "### Stack", "### Sensitive areas", "### Checks", "### Skills"]);
+  const rules = text.split("### Rules")[1].split("### Map")[0];
+  const items = lines(rules).filter((l) => /^- /.test(l));
+  assert.ok(items.length >= 5 && items.length <= 10, `${items.length} rules`);
+});
+
+test("reviewer templates: tools Read, Grep, Glob and the verdict line", () => {
+  for (const name of ["reviewer-agent.md", "architecture-reviewer.md"]) {
+    const text = read(name);
+    const front = text.match(/^---\n([\s\S]*?)\n---\n/);
+    assert.ok(front, `${name} starts with frontmatter`);
+    assert.match(front[1], /^name: .+$/m);
+    assert.match(front[1], /^description: .+$/m);
+    assert.match(front[1], /^tools: Read, Grep, Glob$/m);
+    const format = text.split("## Output format")[1];
+    assert.ok(format, `${name} has an Output format section`);
+    const example = blocks(format).find((b) => b.lang === "text");
+    assert.ok(example, `${name} has an output example block`);
+    assert.ok(example.body.split("\n").some((l) => /^Verdict: (OK|OK with notes|BLOCK)$/.test(l)));
+    assert.match(example.body, /\bblocking\b/);
+    assert.match(example.body, /\bnon-blocking\b/);
+  }
+});
+
+test("gaps template has the six fields in order", () => {
+  const text = read("gaps.md");
+  const fields = ["### G<n>: <title>", "**Where:**", "**What's wrong:**", "**Suggested change:**", "**Area or risk:**", "**Found:**"];
+  let at = -1;
+  for (const f of fields) {
+    const next = text.indexOf(f, at + 1);
+    assert.ok(next > at, `${f} missing or out of order`);
+    at = next;
+  }
+});
+
+test("settings template shows a merge that keeps existing keys", () => {
+  const json = blocks(read("settings.md")).filter((b) => b.lang === "json");
+  const rule = JSON.parse(json[0].body);
+  assert.deepEqual(rule, { permissions: { ask: ["Edit(/<path pattern>)"] } });
+  const before = JSON.parse(json.find((b) => /^\*\*Before/.test(b.label)).body);
+  const after = JSON.parse(json.find((b) => /^\*\*After/.test(b.label)).body);
+  assert.ok(before.permissions.allow.length && before.hooks);
+  assert.deepEqual(after.permissions.allow, before.permissions.allow);
+  assert.deepEqual(after.hooks, before.hooks);
+  assert.ok(after.permissions.ask.length > 0);
+  assert.ok(after.permissions.ask.every((r) => /^Edit\(\/.+\)$/.test(r)));
+});
+
+test("pre-commit template has a yaml and a sh block", () => {
+  const bs = blocks(read("pre-commit.md"));
+  const yaml = bs.find((b) => b.lang === "yaml");
+  const sh = bs.find((b) => b.lang === "sh");
+  assert.ok(yaml && /^repos:/m.test(yaml.body));
+  assert.ok(sh && sh.body.startsWith("#!/bin/sh\n"));
+  assert.match(sh.body, /exit 1/);
+});
+
+test("component examples cover three domains side by side", () => {
+  const text = read("component.md");
+  for (const d of ["backend-service", "game", "cli-tool"]) assert.ok(text.includes(d), `missing ${d}`);
 });
 
 test("no CI pipeline template ships", () => {

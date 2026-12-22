@@ -1,50 +1,61 @@
 <!-- housekeeper:start -->
 ## housekeeper
 
-This section is managed by housekeeper. Edit it by re-running `clean-init`, or edit between the markers and keep the markers.
+This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
 
-### Before coding
+<!-- Fill each section from the approved setup proposal, then delete these hints. Keep the line budgets. -->
 
-- Load the `using-housekeeper` skill before planning or writing code. It routes to the right housekeeper skill. If superpowers is active, keep its workflow.
-- Read `.housekeeper/profile.md`: layers, conventions, reuse map, and the packs to load for the paths you touch.
-- The project's conventions beat pack defaults.
+### Rules
 
-### Layers
+- Search before adding: name the existing code you reuse, or say why there's none.
+- Put code in the layer or module the component doc says, and depend only in the directions it allows.
+- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
+- Keep one rule in one place, but don't merge code that only looks alike.
+- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap.
+- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
+- Before planning a change to a sensitive area, run its reviewer on the plan.
+- Run the checks before saying a change is done.
+- Update the docs in the same change when structure, shared code or flows change.
+- Comments say why, not what. No commented-out code.
 
-<!-- One line per layer: path, what lives there, what it may import. Example: -->
-- `<app>/routers/`: transport only. Parse input, call one service, return a schema. No queries, no business rules.
-- `<app>/services/`: business rules and the transaction boundary. Raise domain errors, never HTTP errors.
-- `<app>/repositories/`: the only place that builds queries. Never commits.
-- `<app>/models/`, `<app>/schemas/`: ORM models and API schemas. Any layer may import them.
+### Map
 
-### Reuse first
+<!-- One line per doc and reviewer that exists, with what it is for. At most 15 lines. -->
+- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
+- `docs/architecture/<component>.md`: layers, allowed dependencies and conventions of `<component>`.
+- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
+- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
+- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
+- `docs/flows/<flow>.md`: states, transitions and invariants of `<flow>`.
+- `docs/decisions/`: deliberate choices that look wrong. Read before "fixing" one.
+- `docs/conventions/`: the idioms for each technology in the stack.
+- `.claude/agents/<area>-reviewer.md`: reviews plans and diffs that touch `<area>`.
+- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
 
-- Before adding a function, class, model, schema or module, search for an existing one by name, by concept, and in the profile's reuse map.
-- State the result in one line: `Reusing <symbol> (<path>)` or `No existing <thing>; adding <symbol> in <path> because <reason>`.
-- Don't add an abstraction the change doesn't need. Comments explain why, never what.
+### Stack
 
-### Top idioms
-
-<!-- At most 10 lines: the idioms this project relies on most. Example: -->
-- `<idiom 1>` (e.g. inject sessions, settings and services with `Depends()` aliases from `<app>/deps.py`)
-- `<idiom 2>` (e.g. amounts are `Decimal` with an explicit currency)
-- `<idiom 3>`
+<!-- One line per technology: name, version in use, conventions file. At most 10 lines. -->
+- `<technology> <version>`: `docs/conventions/<tech>.md`
 
 ### Sensitive areas
 
-<!-- One line per area in .housekeeper/safeguards.json. Example: -->
-- `billing`: `<paths>`. Read `docs/billing.md` before planning changes here.
-- `auth`: `<paths>`
+<!-- One line per area: paths, reviewer, flow doc. Examples: billing, auth, firmware update, save-game migration. -->
+- `<area>`: `<paths>`. Reviewer `<area>-reviewer`; flow `docs/flows/<flow>.md`.
 
-Before changing any of these, load the `clean-safeguard` skill: it runs a focused AI review and gets human approval for the plan. Never write `.housekeeper/.state/` yourself.
+Before changing these, run the area's reviewer on the plan and ask the human to approve the plan. In Claude Code, each edit to these paths also asks first.
 
 ### Checks
 
-Run before saying a change is done, and fix what fails:
+<!-- How to run the approved checks by hand. At most 5 lines. -->
+- `pre-commit run --all-files` <!-- or the commands themselves, one per line -->
+- The same checks run on every commit. Fix what fails; don't skip the hook.
 
-```
-node .housekeeper/bin/cli.mjs run-checks
-```
+### Skills
 
-After changing code, update `.housekeeper/profile.md` in the same change: new shared code in the reuse map, new folders in the layers, changed dependency versions in the packs table. If new sensitive code isn't covered by an area, or a dependency moved outside a pack's version range, tell the human.
+<!-- Which housekeeper skill to load when. At most 8 lines. -->
+- Planning, writing or changing code: load `clean-work`.
+- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
+- Reviewing or cleaning up existing code: load `clean-audit`.
+- A technology or version with no conventions file: load `clean-research`.
+- The stack or structure changed, or setup needs re-running: load `clean-init`.
 <!-- housekeeper:end -->
