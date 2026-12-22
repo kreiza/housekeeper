@@ -1,55 +1,26 @@
-diff --git a/AGENTS.md b/AGENTS.md
-index 2099c70..0b33dcb 100644
---- a/AGENTS.md
-+++ b/AGENTS.md
-@@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
- - `DELETE /api/articles/:slug` - Delete article
- - `POST /api/articles/:slug/comments` - Add comment
- - `GET /api/articles/:slug/comments` - Get comments
-+- `PUT /api/articles/:slug/comments/:id` - Update comment (author only)
- - `DELETE /api/articles/:slug/comments/:id` - Delete comment
- - `POST /api/articles/:slug/favorite` - Favorite article
- - `DELETE /api/articles/:slug/favorite` - Unfavorite article
 diff --git a/docs/architecture/articles.md b/docs/architecture/articles.md
-index d1922bb..feea819 100644
+index 653c971..019c6b2 100644
 --- a/docs/architecture/articles.md
 +++ b/docs/architecture/articles.md
-@@ -1,6 +1,6 @@
- # articles
+@@ -23,7 +23,7 @@ Never:
+ - Article slugs come from the title and must be unique. `makeUniqueSlug` plus a retry on `gorm.ErrDuplicatedKey` handles concurrent creates.
+ - List endpoints load favorite counts and status in batches (`BatchGetFavoriteCounts`, `BatchGetFavoriteStatus`), not per article.
+ - Tags are replaced as a set (`ReplaceTags`).
+-- Owner checks (only the author may update or delete an article or comment) happen in the handler.
++- Owner checks (only the author may update or delete an article, or edit or delete a comment) happen in the handler.
+ - `ArticleUserModel` wraps a `users.UserModel` for the favorite relation.
  
--Articles, their tags, comments, favorites and the follow-based feed. It owns the rule that only an article's author changes or deletes it, and only a comment's author deletes the comment. It does not own accounts or follows.
-+Articles, their tags, comments, favorites and the follow-based feed. It owns the rule that only an article's author changes or deletes it, and only a comment's author edits or deletes the comment (comment edit, `PUT .../comments/:id`, is not in the RealWorld spec, so the spec suites don't cover it). It does not own accounts or follows.
+ ## Idioms
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 7a023df..daf57f9 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -20,7 +20,7 @@
  
- ## Layers
+ - Identity comes from a signed JWT (HS256, 24-hour `exp`), checked in `users.AuthMiddleware`, which puts `my_user_id` and `my_user_model` in the Gin context.
+ - `AuthMiddleware(false)` lets anonymous requests through with an empty user; `AuthMiddleware(true)` answers 401 when the token is missing or invalid. `hello.go` decides which routes get which.
+-- Ownership is checked in the handlers: only the author may update or delete an article, and only the comment author may delete a comment.
++- Ownership is checked in the handlers: only the author may update or delete an article, and only the comment author may edit or delete a comment.
+ - There are no roles or scopes.
  
-diff --git a/docs/flows/article-ownership.md b/docs/flows/article-ownership.md
-index b26ad8a..8c563be 100644
---- a/docs/flows/article-ownership.md
-+++ b/docs/flows/article-ownership.md
-@@ -2,7 +2,7 @@
- 
- Who may change or delete an article or a comment. Reading is open; creating needs a login; changing and deleting needs to be the author.
- 
--Code: `articles/routers.go` (`ArticleCreate`, `ArticleUpdate`, `ArticleDelete`, `ArticleCommentCreate`, `ArticleCommentDelete`, favorites), `hello.go` (route groups). Area: `auth`. Reviewer: `auth-reviewer`.
-+Code: `articles/routers.go` (`ArticleCreate`, `ArticleUpdate`, `ArticleDelete`, `ArticleCommentCreate`, `ArticleCommentUpdate`, `ArticleCommentDelete`, favorites), `hello.go` (route groups). Area: `auth`. Reviewer: `auth-reviewer`.
- 
- ## States and transitions
- 
-@@ -14,6 +14,8 @@ Code: `articles/routers.go` (`ArticleCreate`, `ArticleUpdate`, `ArticleDelete`,
- | article | deleted | `DELETE /api/articles/:slug` by its author | `ArticleDelete` |
- | article | unchanged (403) | `DELETE` by another user | `ArticleDelete` |
- | none | comment owned by the current user | `POST /api/articles/:slug/comments` | `ArticleCommentCreate` |
-+| comment | comment changed | `PUT .../comments/:id` by the comment's author | `ArticleCommentUpdate` |
-+| comment | unchanged (403) | `PUT` by another user | `ArticleCommentUpdate` |
- | comment | deleted | `DELETE .../comments/:id` by the comment's author | `ArticleCommentDelete` |
- | comment | unchanged (403) | `DELETE` by another user | `ArticleCommentDelete` |
- | article | favorited or unfavorited by the current user | `POST` or `DELETE .../favorite` | `ArticleFavorite`, `ArticleUnfavorite` |
-@@ -23,7 +25,7 @@ Terminal states: a deleted article or comment.
- ## Invariants
- 
- - An article is changed or deleted only after its author is compared with the current user, and a mismatch returns 403 without any write.
--- A comment is deleted only by its author, and the comment must belong to the article in the path.
-+- A comment is changed or deleted only by its author (compared before validation and any write), and the comment must belong to the article in the path.
- - Anonymous routes (list, retrieve, tags, comments list) are registered before `AuthMiddleware(true)`. Create, update, delete, favorite and feed routes are registered after it.
- - The current user comes from the token via `my_user_model`, never from the request body.
- - Favoriting is per user: one user cannot favorite or unfavorite on behalf of another.
+ ## Rules

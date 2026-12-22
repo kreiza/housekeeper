@@ -12,11 +12,11 @@ Overall verdict wins against `without` (both orders agree), and mean cost per ru
 
 | task | 1.3 wins | 1.2 wins | cost without | cost 1.2 | cost 1.3 |
 |---|---|---|---|---|---|
-| fastapi-template / item-tags | 0/3 | 3/3 | $0.38 | $1.05 | $1.14 |
-| fastapi-template / pagination | 3/3 | 3/3 | $0.15 | $0.22 | $0.27 |
-| golang-gin / comment-edit | 0/3 | 2/3 | $0.30 | $0.41 | $0.50 |
-| golang-gin / list-pagination | 2/3 | 2/3 | $0.24 | $0.32 | $0.33 |
-| **total** | **5/12** | **10/12** | | | |
+| fastapi-template / item-tags | 3/3 | 3/3 | $0.38 | $1.05 | $1.86 |
+| fastapi-template / pagination | 3/3 | 3/3 | $0.15 | $0.22 | $0.48 |
+| golang-gin / comment-edit | 0/3 | 2/3 | $0.30 | $0.41 | $0.23 |
+| golang-gin / list-pagination | 2/3 | 2/3 | $0.24 | $0.32 | $0.32 |
+| **total** | **8/12** | **10/12** | | | |
 
 Release bar: 1.3 within one pair of 1.2, so at least 9 wins. **Not met.**
 
@@ -26,19 +26,19 @@ Release bar: 1.3 within one pair of 1.2, so at least 9 wins. **Not met.**
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | without | 3 | 100% | 100% | 65 | 4 | 0.33 | 0 | 3.67 | 4.67 | 0.38 | 25 | – | – | – | – | – |
 | with (1.2) | 3 | 100% | 100% | 85.33 | 0 | 0 | 0 | 5.33 | 7 | 1.05 | 49 | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 56.33 | 3.67 | 0 | 0 | 4.67 | 5.33 | 1.14 | 23.67 | 1.67 | 1 | 0 | 0.67 | n/a |
+| with-1.3 | 3 | 100% | 100% | 91.67 | 0 | 0 | 0 | 4 | 6.33 | 1.86 | 31.33 | 2.33 | 1 | 0 | 1.67 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 0 / 2 / 1 | 2 / 0 / 1 | 0 / 3 / 0 |
-| fit | 0 / 3 / 0 | 3 / 0 / 0 | 0 / 3 / 0 |
-| reuse | 0 / 2 / 1 | 3 / 0 / 0 | 0 / 3 / 0 |
-| simplicity | 1 / 1 / 1 | 1 / 0 / 2 | 1 / 0 / 2 |
-| readability | 0 / 0 / 3 | 1 / 0 / 2 | 0 / 2 / 1 |
+| correctness | 1 / 1 / 1 | 2 / 0 / 1 | 0 / 1 / 2 |
+| fit | 3 / 0 / 0 | 3 / 0 / 0 | 2 / 0 / 1 |
+| reuse | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 1 / 1 |
+| simplicity | 0 / 1 / 2 | 1 / 0 / 2 | 0 / 2 / 1 |
+| readability | 0 / 0 / 3 | 1 / 0 / 2 | 0 / 0 / 3 |
 | tests | 0 / 3 / 0 | 2 / 0 / 1 | 0 / 3 / 0 |
-| overall | 0 / 3 / 0 | 3 / 0 / 0 | 0 / 3 / 0 |
+| overall | 3 / 0 / 0 | 3 / 0 / 0 | 0 / 1 / 2 |
 
 ## fastapi-template / pagination
 
@@ -46,7 +46,7 @@ Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | without | 3 | 100% | 100% | 11.67 | 0 | 2.67 | 0 | 0 | 2 | 0.15 | 16.67 | – | – | – | – | – |
 | with (1.2) | 3 | 100% | 100% | 16.33 | 0 | 0 | 0 | 0.67 | 2 | 0.22 | 28.33 | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 13.33 | 0 | 0 | 0 | 1.33 | 2 | 0.27 | 24.67 | 0.33 | 0.67 | 0.67 | 0.67 | 2/2 |
+| with-1.3 | 3 | 100% | 100% | 17.67 | 0 | 0 | 0 | 2 | 2.67 | 0.48 | 24.33 | 1.67 | 0 | 1 | 1 | 3/3 |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
@@ -55,10 +55,10 @@ Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 | correctness | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
 | fit | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 0 / 2 |
 | reuse | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 0 / 2 |
-| simplicity | 1 / 0 / 2 | 2 / 0 / 1 | 1 / 0 / 2 |
-| readability | 3 / 0 / 0 | 3 / 0 / 0 | 0 / 1 / 2 |
-| tests | 0 / 0 / 3 | 1 / 0 / 2 | 0 / 1 / 2 |
-| overall | 3 / 0 / 0 | 3 / 0 / 0 | 0 / 0 / 3 |
+| simplicity | 0 / 0 / 3 | 2 / 0 / 1 | 0 / 0 / 3 |
+| readability | 3 / 0 / 0 | 3 / 0 / 0 | 2 / 0 / 1 |
+| tests | 2 / 0 / 1 | 1 / 0 / 2 | 2 / 0 / 1 |
+| overall | 3 / 0 / 0 | 3 / 0 / 0 | 2 / 0 / 1 |
 
 ## golang-gin / comment-edit
 
@@ -66,16 +66,16 @@ Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | without | 3 | 100% | 100% | 50.67 | 0 | 0 | 18 | 5.67 | 1 | 0.30 | 17.67 | – | – | – | – | – |
 | with (1.2) | 3 | 100% | 100% | 47.33 | 0 | 0 | 5.33 | 3.33 | 1 | 0.41 | 30 | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 47.33 | 0 | 0 | 23.67 | 1.33 | 0.67 | 0.50 | 19.67 | 0.67 | 0 | 0 | 2.33 | n/a |
+| with-1.3 | 3 | 100% | 100% | 46 | 0 | 0 | 4.33 | 1.33 | 1 | 0.23 | 16.67 | 0 | 0 | 0 | 0.67 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 0 / 2 / 1 | 0 / 1 / 2 | 0 / 2 / 1 |
-| fit | 0 / 1 / 2 | 3 / 0 / 0 | 0 / 3 / 0 |
-| reuse | 0 / 0 / 3 | 3 / 0 / 0 | 0 / 2 / 1 |
-| simplicity | 1 / 1 / 1 | 3 / 0 / 0 | 0 / 3 / 0 |
+| correctness | 0 / 3 / 0 | 0 / 1 / 2 | 0 / 3 / 0 |
+| fit | 0 / 1 / 2 | 3 / 0 / 0 | 0 / 1 / 2 |
+| reuse | 1 / 0 / 2 | 3 / 0 / 0 | 1 / 2 / 0 |
+| simplicity | 1 / 1 / 1 | 3 / 0 / 0 | 0 / 1 / 2 |
 | readability | 0 / 2 / 1 | 2 / 0 / 1 | 0 / 2 / 1 |
 | tests | 0 / 3 / 0 | 0 / 1 / 2 | 0 / 3 / 0 |
 | overall | 0 / 3 / 0 | 2 / 1 / 0 | 0 / 3 / 0 |
@@ -86,16 +86,16 @@ Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | without | 3 | 100% | 100% | 33.33 | 0 | 0 | 0 | 2.67 | 0.33 | 0.24 | 15 | – | – | – | – | – |
 | with (1.2) | 3 | 100% | 100% | 41 | 0 | 0 | 0 | 2.67 | 0.33 | 0.32 | 25.33 | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 42 | 0 | 0 | 0 | 2 | 0.33 | 0.33 | 34.67 | 0 | 0 | 0 | 0.33 | n/a |
+| with-1.3 | 3 | 100% | 100% | 44 | 0 | 0 | 0 | 2.67 | 0 | 0.32 | 36.67 | 0 | 0 | 0 | 0.33 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 0 / 0 / 3 | 0 / 1 / 2 | 1 / 2 / 0 |
-| fit | 2 / 1 / 0 | 2 / 1 / 0 | 1 / 2 / 0 |
-| reuse | 2 / 0 / 1 | 2 / 0 / 1 | 1 / 0 / 2 |
-| simplicity | 3 / 0 / 0 | 2 / 0 / 1 | 2 / 0 / 1 |
-| readability | 2 / 0 / 1 | 2 / 1 / 0 | 1 / 0 / 2 |
-| tests | 0 / 1 / 2 | 0 / 3 / 0 | 2 / 1 / 0 |
-| overall | 2 / 0 / 1 | 2 / 1 / 0 | 1 / 2 / 0 |
+| correctness | 0 / 1 / 2 | 0 / 1 / 2 | 1 / 1 / 1 |
+| fit | 2 / 1 / 0 | 2 / 1 / 0 | 2 / 1 / 0 |
+| reuse | 0 / 0 / 3 | 2 / 0 / 1 | 0 / 0 / 3 |
+| simplicity | 3 / 0 / 0 | 2 / 0 / 1 | 1 / 0 / 2 |
+| readability | 2 / 0 / 1 | 2 / 1 / 0 | 2 / 1 / 0 |
+| tests | 0 / 2 / 1 | 0 / 3 / 0 | 2 / 1 / 0 |
+| overall | 2 / 1 / 0 | 2 / 1 / 0 | 2 / 1 / 0 |

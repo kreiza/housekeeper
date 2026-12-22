@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 51bddd7..db824a9 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -33,6 +33,7 @@ Critical flows have their own docs: [login-session](../flows/login-session.md),
+ | `SessionDep`, `CurrentUser`, `TokenDep`, `get_current_active_superuser` | `backend/app/api/deps.py` | every route that needs a DB session, the logged-in user or superuser-only access |
+ | `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | user and item writes; password hashing happens here |
+ | `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token`, `NewPassword` | `backend/app/models.py` | all tables and API schemas |
++| `Tags`, `normalize_tags` | `backend/app/models.py` | validated item tag list: trimmed, lowercased, deduplicated, sorted, 1-30 chars, max 10 |
+ | `settings` | `backend/app/core/config.py` | typed config from `../.env`; never read `os.environ` directly |
+ | `engine`, `init_db` | `backend/app/core/db.py` | DB engine and first-superuser seeding |
+ | `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWT and password hashing (pwdlib argon2 + bcrypt) |

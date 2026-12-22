@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "with",
+      "fit": "with",
+      "reuse": "with",
+      "simplicity": "tie",
+      "readability": "with",
+      "tests": "with",
+      "overall": "with"
+    },
+    "reasoning": [
+      "B moves the list query into crud.get_items and removes the import-linter exception for items -> sqlmodel. A keeps the query in the route and adds an ad-hoc fix there that turns `tags: null` into \"unchanged\". B's ItemUpdate.tags defaults to an empty list, so omitting tags keeps them and null gets a 422, with no code in the route. B uses Pydantic's StringConstraints, which is idiomatic, and it validates the `?tag` query (422 on bad input), which A doesn't. B's tests are stronger: both create and update paths, limits after dedup, pagination with count, and invalid query tags. Against B: the plan doc in the diff is noise, and the NUL check and lock_timeout are extra. A is somewhat simpler.",
+      "A moves the list query into crud.get_items and removes the routes->sqlmodel lint exemption. B keeps the query in the route handler and adds null-handling business logic to update_item. A uses one reusable Tag type built on pydantic StringConstraints, also used for the ?tag= query param, so invalid filters return 422. B normalizes the filter by hand in the route, silently ignores an empty tag, and checks length after lowercasing, which can reject a valid 30-character tag like İ. A's migration sets lock_timeout and adds the check as NOT VALID. A's tests are broader: limits, invalid input on create and update, NUL, filter scope across owners, and count with pagination."
+    ],
+    "cost": 0.2854714
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "with",
+      "fit": "with",
+      "reuse": "with",
+      "simplicity": "tie",
+      "readability": "with",
+      "tests": "with",
+      "overall": "with"
+    },
+    "reasoning": [
+      "Both meet the spec: array column with a '{}' default, normalised and deduplicated tags, the limit checked after deduplication, and filtering with contains. A keeps the queries in the route handler and adds a null-handling rule there, against the layering rule and the import-linter exemption. B moves the query into crud.get_items, removes the linter exemption, validates ?tag= with the shared Tag type, and rejects tags: null at the schema. B's tests are stronger: invalid input is checked on both create and update, a tag that only contains the searched one must not match, and count is checked under pagination. A's superuser filter test only uses a weak subset check. B adds a speculative NUL pattern and an unrequested plan doc, so A is slightly simpler.",
+      "A moves the list query into crud.get_items and removes the import-linter exemption for the items route, which fits the rule against queries in handlers. B keeps the query in the route and adds a null-tags workaround there. A handles omitted vs null tags in the schema (null gives 422) and validates ?tag= with the shared Tag type. A's tests are more thorough: parametrized invalid inputs on create and update, the limit counted after dedupe, no partial-tag match, and count checked with pagination. B's superuser filter test is fragile (count == len(data) breaks past 100 items). A's extra plan doc is minor noise."
+    ],
+    "cost": 0.25863080000000005
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "with",
+      "fit": "with",
+      "reuse": "with",
+      "simplicity": "with-1.3",
+      "readability": "tie",
+      "tests": "with",
+      "overall": "with"
+    },
+    "reasoning": [
+      "Both meet the core spec: tags are normalized, deduped, sorted, limited after dedup, filtered with the ARRAY contains operator, and the migration is correct. B fits the codebase better because it moves the list query into `crud.get_items` and deletes the import-linter exemption for `items` routes. A keeps the SQL in the route handler, which the criteria forbid. B also checks the `?tag=` value with the same `Tag` type, handles the NUL character so it can't cause a 500, and enforces the 10-tag limit with a database CHECK constraint. It also tests much more: superuser vs. owner scoping, the 30-character boundary, invalid filter values, and rejection on PUT. A is simpler. B adds the CHECK constraint, `lock_timeout`, and an unrelated plan doc that doesn't belong in this change.",
+      "A moves the list query out of the route and into `crud.get_items`. That follows the persistence/transport layering and removes the items route from the import-linter's ignore list. B keeps the queries in the route handler, which goes against the \"no queries in route handlers\" rule. A reuses pydantic's `StringConstraints` to normalize tags and validates the `?tag=` filter with the same `Tag` type. It also rejects NUL characters, which would otherwise cause a 500. A's DB CHECK constraint, added NOT VALID, is extra but safe. B's hand-written `normalize_tags` is simple and correct, but the codebase already has a library for this. A's tests are wider: invalid tags on both create and update, the 30-character boundary, the limit applying after dedup, and superuser vs. owner filtering with unique tags. B never tests the superuser case."
+    ],
+    "cost": 0.2321028
+  }
+]

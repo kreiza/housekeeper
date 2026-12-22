@@ -76,7 +76,7 @@ function compare(v) {
 
   const body = [];
   const summary = [];
-  for (const repo of readdirSync(OUT).filter((d) => !d.includes("."))) {
+  for (const repo of readdirSync(OUT).filter((d) => existsSync(join(BENCH, "tasks", d)))) {
     for (const task of readdirSync(join(OUT, repo)).filter((d) => !d.includes("."))) {
       body.push(`## ${repo} / ${task}`, "", `| arm | runs | ${[...COLS, ...EXTRA].map((c) => c[0]).join(" | ")} | docs kept current |`,
         `|---|---|${[...COLS, ...EXTRA].map(() => "---").join("|")}|---|`);

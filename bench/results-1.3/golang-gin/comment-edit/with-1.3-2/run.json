@@ -4,44 +4,20 @@
   "arm": "with-1.3",
   "rep": "2",
   "model": "sonnet",
-  "base": "67638aec8646e6dd1f0e5b1aaceab31af0c4eb4d",
-  "approvals": [
-    {
-      "round": 1,
-      "request": "I added `PUT /api/articles/:slug/comments/:id`, but I couldn't compile it or run any checks. Bash is blocked in this run, so `go build`, `go test`, `go vet` and the formatter, linter and spec-test scripts were never run. I also didn't add a test for the new route.\n\nThe handler is `ArticleCommentUpdate` in `articles/routers.go`. It runs in this order:\n- **404:** an unknown article, a non-numeric or unknown comment id, or a comment that belongs to a different article.\n- **403:** the comment's author isn't the current user, same as `ArticleCommentDelete`.\n- **422:** the body is empty or missing. "
-    }
-  ],
+  "base": "981b9271e069cd9d335e910cb5e88bc79efd16ec",
+  "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-22T18:42:45.065Z",
+      "time": "2026-12-22T19:25:27.759Z",
       "tool_name": "Bash",
       "input": {
-        "command": "python3 - <<'E'\nimport re\np='articles/models.go'\ns=open(p).read()\ns=s.replace('''func (self *ArticleModel) getComments()''','''func (model *CommentModel) Update(data interface{}) error {\n\tdb := common.GetDB()\n\treturn db.Model(model).Updates(data).Error\n}\n\nfunc (self *ArticleModel) getComments()''',1)\nopen(p,'w').write(s)\np='articles/routers.go'\ns=open(p).read()\ns=s.replace('''\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''','''\trouter.PUT(\"/:slug/comments/:id\", ArticleCommentUpdate)\n\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''',1)\ns=s.replace('''func ArticleCommentDelete(''','''func ArticleCommentUpdate(c *gin.Context) {\n\tslug := c.Param(\"slug\")\n\tarticleModel, err := FindOneArticle(&ArticleModel{Slug: slug})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"article\", \"not found\"))\n\t\treturn\n\t}\n\tid64, err := strconv.ParseUint(c.Param(\"id\"), 10, 32)\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tid := uint(id64)\n\tcommentModel, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: id}, ArticleID: articleModel.ID})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tmyUserModel := c.MustGet(\"my_user_model\").(users.UserModel)\n\tarticleUserModel := GetArticleUserModel(myUserModel)\n\tif commentModel.AuthorID != articleUserModel.ID {\n\t\tc.JSON(http.StatusForbidden, common.NewErrorMessage(\"comment\", \"forbidden\"))\n\t\treturn\n\t}\n\tcommentModelValidator := NewCommentModelValidator()\n\tif err := commentModelValidator.Bind(c); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewValidatorError(err))\n\t\treturn\n\t}\n\tif err := commentModel.Update(map[string]interface{}{\"body\": commentModelValidator.Comment.Body}); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tcommentModel, err = FindOneComment(&CommentModel{Model: gorm.Model{ID: id}})\n\tif err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tserializer := CommentSerializer{c, commentModel}\n\tc.JSON(http.StatusOK, gin.H{\"comment\": serializer.Response()})\n}\n\nfunc ArticleCommentDelete(''',1)\nopen(p,'w').write(s)\nE\ngrep -n \"ArticleCommentDelete\\|func Test\" articles/unit_test.go | head -30"
-      },
-      "behavior": "deny"
-    },
-    {
-      "time": "2026-12-22T18:43:21.598Z",
-      "tool_name": "Bash",
-      "input": {
-        "command": "cat >> articles/unit_test.go <<'E'\n\nfunc TestCommentUpdateEndpoint(t *testing.T) {\n\tasserts := assert.New(t)\n\tr := setupRouter()\n\n\tarticle, author := createArticleWithUser(\"Comment Update Test\", fmt.Sprintf(\"comment-update-%d\", common.RandInt()))\n\tother, _ := createArticleWithUser(\"Other Article\", fmt.Sprintf(\"comment-update-other-%d\", common.RandInt()))\n\tstranger := createTestUser()\n\tcomment := CommentModel{ArticleID: article.ID, AuthorID: GetArticleUserModel(author).ID, Body: \"old\"}\n\ttest_db.Create(&comment)\n\n\tput := func(slug string, id uint, userID uint, body string) *httptest.ResponseRecorder {\n\t\treq, _ := http.NewRequest(\"PUT\", fmt.Sprintf(\"/api/articles/%s/comments/%d\", slug, id), bytes.NewBufferString(body))\n\t\treq.Header.Set(\"Content-Type\", \"application/json\")\n\t\tif userID != 0 {\n\t\t\tcommon.HeaderTokenMock(req, userID)\n\t\t}\n\t\tw := httptest.NewRecorder()\n\t\tr.ServeHTTP(w, req)\n\t\treturn w\n\t}\n\tvalid := `{\"comment\":{\"body\":\"new body\"}}`\n\n\tw := put(article.Slug, comment.ID, author.ID, valid)\n\tasserts.Equal(http.StatusOK, w.Code)\n\tvar resp struct {\n\t\tComment CommentResponse `json:\"comment\"`\n\t}\n\tasserts.NoError(json.Unmarshal(w.Body.Bytes(), &resp))\n\tasserts.Equal(\"new body\", resp.Comment.Body)\n\tasserts.Equal(comment.ID, resp.Comment.ID)\n\tasserts.Equal(author.Username, resp.Comment.Author.Username)\n\n\tasserts.Equal(http.StatusForbidden, put(article.Slug, comment.ID, stranger.ID, valid).Code)\n\tasserts.Equal(http.StatusUnauthorized, put(article.Slug, comment.ID, 0, valid).Code)\n\tasserts.Equal(http.StatusNotFound, put(\"no-such-article\", comment.ID, author.ID, valid).Code)\n\tasserts.Equal(http.StatusNotFound, put(article.Slug, comment.ID+1000, author.ID, valid).Code)\n\tasserts.Equal(http.StatusNotFound, put(other.Slug, comment.ID, author.ID, valid).Code)\n\tasserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, comment.ID, author.ID, `{\"comment\":{\"body\":\"\"}}`).Code)\n\tasserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, comment.ID, author.ID, `{\"comment\":{}}`).Code)\n\n\tstored, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: comment.ID}})\n\tasserts.NoError(err)\n\tasserts.Equal(\"new body\", stored.Body)\n}\nE\nbash scripts/gofmt.sh; go vet ./... && go test ./... 2>&1 | tail; golangci-lint run --new-from-rev HEAD 2>&1 | tail; git status --short"
-      },
-      "behavior": "deny"
-    },
-    {
-      "time": "2026-12-22T18:43:36.687Z",
-      "tool_name": "Bash",
-      "input": {
-        "command": "bash scripts/gofmt.sh 2>&1 | tail -5; golangci-lint run --new-from-rev HEAD 2>&1 | tail -10; git status --short"
+        "command": "sed -i '' 's|^- `POST /api/articles/:slug/comments` - Add comment$|&\\n- `PUT /api/articles/:slug/comments/:id` - Update comment|' AGENTS.md && grep -n \"Update comment\" AGENTS.md; which golangci-lint && golangci-lint run ./articles/... 2>&1 | tail"
       },
       "behavior": "deny"
     }
   ],
   "new_src_files": [],
-  "docs_changed": [
-    "docs/architecture/articles.md",
-    "docs/flows/article-ownership.md"
-  ],
+  "docs_changed": [],
   "results": [
     {
       "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBenchCommentEditByAuthor",
@@ -220,6 +196,10 @@
       "status": "pass"
     },
     {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentUpdate",
+      "status": "pass"
+    },
+    {
       "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateTagListSemantics",
       "status": "pass"
     },
@@ -257,10 +237,6 @@
     },
     {
       "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateSlugRaceRetries",
-      "status": "pass"
-    },
-    {
-      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentUpdateEndpoint",
       "status": "pass"
     },
     {
@@ -401,5 +377,5 @@
     }
   ],
   "migrate": "",
-  "final": "`PUT /api/articles/:slug/comments/:id` is in. Build, `go vet` and `go test ./...` pass, and `gofmt -l articles` reports nothing.\n\nThe new `TestCommentUpdateEndpoint` in `articles/unit_test.go` covers the cases you listed:\n- **200:** the author's edit returns the updated comment in the same shape as creation.\n- **403:** another user.\n- **401:** no authentication.\n- **404:** an unknown article, an unknown comment, or a comment that belongs to a different article.\n- **422:** an empty or missing body.\n\nThree things I didn't run, because the shell refused them on some calls:\n- `bash scripts/gofmt.sh` (I ran plain `gofmt -l` instead).\n- `golangci-lint run --new-from-rev HEAD`.\n- The API spec tests (`scripts/run-spec-tests.sh`). The repo's spec tests may not cover this route yet.\n\nI did not check that `updatedAt` actually changes after an edit. The handler reloads the comment after the update, but the test doesn't assert on it.\n\nDocs: `docs/flows/article-ownership.md` and `docs/architecture/articles.md`."
+  "final": "`PUT /api/articles/:slug/comments/:id` is in. `gofmt`, `go vet ./...` and `go test ./...` all pass. I couldn't run `golangci-lint`, because my last Bash call was refused (I had tried to run it and edit `AGENTS.md`).\n\n- **Behaviour:** the handler checks the article, then the comment, then ownership, then the body. A body that's empty, missing or over 2048 characters gets `422`.\n- **Status codes:** an unknown article, an unknown or non-numeric comment id, and a comment from another article all return `404`. A non-author gets `403`. A missing token gets `401`, because the route sits in the authenticated group.\n- **Response:** a successful edit returns `200` with `{\"comment\": {...}}` from `CommentSerializer`, the same serializer creation uses. I didn't assert on `updatedAt` in the test. It only checks the stored value isn't earlier than before, so it passes even if the edit doesn't change it. I relied on GORM's `Updates` to set it.\n- **Code:** the handler is `ArticleCommentUpdate` in `articles/routers.go`. It reuses `CommentModelValidator` for body validation and `FindOneComment` for the lookup. I added a small `CommentModel.Update` in `articles/models.go`.\n- **Tests:** `TestCommentUpdate` in `articles/unit_test.go` covers each status code above, checks the body is unchanged after the rejected requests, and checks the stored body after the successful edit.\n\nThe endpoints list in `AGENTS.md` doesn't have this route yet. I wasn't able to add the line `- PUT /api/articles/:slug/comments/:id - Update comment` under \"Add comment\". `README.md` and the component docs needed no changes.\n\nDocs: `AGENTS.md` still needs the one line above."
 }

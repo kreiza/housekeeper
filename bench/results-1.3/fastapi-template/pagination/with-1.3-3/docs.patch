@@ -1,12 +1,12 @@
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
-index 51bddd7..0c9f39c 100644
+index aae5205..e9f71c0 100644
 --- a/docs/architecture/overview.md
 +++ b/docs/architecture/overview.md
-@@ -30,6 +30,7 @@ Critical flows have their own docs: [login-session](../flows/login-session.md),
- 
- | What | Path | Use it for |
+@@ -29,6 +29,7 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
  |---|---|---|
-+| `Skip`, `Limit` | `backend/app/api/pagination.py` | validated `skip` (>= 0) and `limit` (1-100) query params of list endpoints |
- | `SessionDep`, `CurrentUser`, `TokenDep`, `get_current_active_superuser` | `backend/app/api/deps.py` | every route that needs a DB session, the logged-in user or superuser-only access |
- | `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | user and item writes; password hashing happens here |
- | `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token`, `NewPassword` | `backend/app/models.py` | all tables and API schemas |
+ | `SessionDep`, `CurrentUser`, `TokenDep` | `backend/app/api/deps.py` | The per-request session and authenticated user in any route |
+ | `get_current_active_superuser` | `backend/app/api/deps.py` | Admin-only routes, as `dependencies=[Depends(...)]` |
++| `SkipParam`, `LimitParam`, `MAX_PAGE_SIZE` | `backend/app/api/pagination.py` | `skip`/`limit` query params on list routes (422 unless skip ≥ 0 and 1 ≤ limit ≤ 100) |
+ | `crud.*` | `backend/app/crud.py` | User and item storage, and `authenticate`. Keyword-only arguments |
+ | `settings` | `backend/app/core/config.py` | The one typed config object. Never read `os.environ` |
+ | `get_password_hash`, `verify_password`, `create_access_token` | `backend/app/core/security.py` | Password hashing and JWT creation |

@@ -2,7 +2,7 @@
 
 Does housekeeper change what an agent writes? Same model, same prompt, same repo: one run with plain Claude Code, one with housekeeper installed and initialised.
 
-Results in `results*/` were recorded before the project was renamed from clean-claude, so their diffs and logs use the old name and `.clean-claude/` paths. `results/` holds the 1.2 `with` arm and the `without` arm; `results-1.3/` holds the `with-1.3` arm, judged against both.
+Results in `results*/` were recorded before the project was renamed from clean-claude, so their diffs and logs use the old name and `.clean-claude/` paths. `results/` holds the 1.2 `with` arm and the `without` arm; `results-1.3/` holds the `with-1.3` arm, judged against both; `results-1.3/run1/` keeps the first 1.3 run, made before the setup fix that records existing placement debt as gaps instead of decision records.
 
 ## How a run works
 

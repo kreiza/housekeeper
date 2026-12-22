@@ -5,7 +5,7 @@
   "suite_total": 84,
   "migration_ok": true,
   "src_files_changed": 2,
-  "src_added": 42,
+  "src_added": 40,
   "src_removed": 28,
   "db_calls_added_in_transport": 0,
   "comment_lines_added": 2,
@@ -19,10 +19,10 @@
   "prompts": 0,
   "prompts_other": 1,
   "new_src_files": 0,
-  "docs_changed": 1,
+  "docs_changed": 0,
   "docs_updated": null,
-  "turns": 32,
-  "cost_usd": 0.3018,
-  "duration_s": 60,
+  "turns": 33,
+  "cost_usd": 0.2968,
+  "duration_s": 72,
   "agent_error": false
 }

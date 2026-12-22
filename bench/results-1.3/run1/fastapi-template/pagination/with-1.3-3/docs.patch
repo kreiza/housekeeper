@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 51bddd7..0c9f39c 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -30,6 +30,7 @@ Critical flows have their own docs: [login-session](../flows/login-session.md),
+ 
+ | What | Path | Use it for |
+ |---|---|---|
++| `Skip`, `Limit` | `backend/app/api/pagination.py` | validated `skip` (>= 0) and `limit` (1-100) query params of list endpoints |
+ | `SessionDep`, `CurrentUser`, `TokenDep`, `get_current_active_superuser` | `backend/app/api/deps.py` | every route that needs a DB session, the logged-in user or superuser-only access |
+ | `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | user and item writes; password hashing happens here |
+ | `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token`, `NewPassword` | `backend/app/models.py` | all tables and API schemas |

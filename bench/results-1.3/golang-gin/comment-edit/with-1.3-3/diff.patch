@@ -1,20 +1,21 @@
 diff --git a/articles/models.go b/articles/models.go
-index 590d6c3..a7bef15 100644
+index 590d6c3..b09d13c 100644
 --- a/articles/models.go
 +++ b/articles/models.go
-@@ -162,6 +162,10 @@ func FindOneComment(condition *CommentModel) (CommentModel, error) {
- 	return model, err
+@@ -379,6 +379,11 @@ func (model *ArticleModel) Update(data interface{}) error {
+ 	return err
  }
  
 +func (model *CommentModel) Update(data interface{}) error {
-+	return common.GetDB().Model(model).Updates(data).Error
++	db := common.GetDB()
++	return db.Model(model).Updates(data).Error
 +}
 +
- func (self *ArticleModel) getComments() error {
+ func DeleteArticleModel(condition interface{}) error {
  	db := common.GetDB()
- 	err := db.Preload("Author.UserModel").Model(self).Association("Comments").Find(&self.Comments)
+ 	err := db.Where(condition).Delete(&ArticleModel{}).Error
 diff --git a/articles/routers.go b/articles/routers.go
-index 5a4c860..a1b35b5 100644
+index 5a4c860..4d5223e 100644
 --- a/articles/routers.go
 +++ b/articles/routers.go
 @@ -21,6 +21,7 @@ func ArticlesRegister(router *gin.RouterGroup) {
@@ -25,13 +26,12 @@ index 5a4c860..a1b35b5 100644
  	router.DELETE("/:slug/comments/:id", ArticleCommentDelete)
  }
  
-@@ -265,6 +266,42 @@ func ArticleCommentCreate(c *gin.Context) {
+@@ -265,6 +266,45 @@ func ArticleCommentCreate(c *gin.Context) {
  	c.JSON(http.StatusCreated, gin.H{"comment": serializer.Response()})
  }
  
 +func ArticleCommentUpdate(c *gin.Context) {
-+	slug := c.Param("slug")
-+	articleModel, err := FindOneArticle(&ArticleModel{Slug: slug})
++	articleModel, err := FindOneArticle(&ArticleModel{Slug: c.Param("slug")})
 +	if err != nil {
 +		c.JSON(http.StatusNotFound, common.NewErrorMessage("article", "not found"))
 +		return
@@ -47,8 +47,7 @@ index 5a4c860..a1b35b5 100644
 +		return
 +	}
 +	myUserModel := c.MustGet("my_user_model").(users.UserModel)
-+	articleUserModel := GetArticleUserModel(myUserModel)
-+	if commentModel.AuthorID != articleUserModel.ID {
++	if commentModel.AuthorID != GetArticleUserModel(myUserModel).ID {
 +		c.JSON(http.StatusForbidden, common.NewErrorMessage("comment", "forbidden"))
 +		return
 +	}
@@ -61,6 +60,11 @@ index 5a4c860..a1b35b5 100644
 +		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
 +		return
 +	}
++	commentModel, err = FindOneComment(&CommentModel{Model: gorm.Model{ID: commentModel.ID}})
++	if err != nil {
++		c.JSON(http.StatusUnprocessableEntity, common.NewError("database", err))
++		return
++	}
 +	serializer := CommentSerializer{c, commentModel}
 +	c.JSON(http.StatusOK, gin.H{"comment": serializer.Response()})
 +}
@@ -68,3 +72,65 @@ index 5a4c860..a1b35b5 100644
  func ArticleCommentDelete(c *gin.Context) {
  	slug := c.Param("slug")
  	articleModel, err := FindOneArticle(&ArticleModel{Slug: slug})
+diff --git a/articles/unit_test.go b/articles/unit_test.go
+index f386ef0..59887fd 100644
+--- a/articles/unit_test.go
++++ b/articles/unit_test.go
+@@ -937,6 +937,57 @@ func TestArticleFavoriteEndpoint(t *testing.T) {
+ 	asserts.Contains(w.Body.String(), `"favorited":false`, "Article should be unfavorited")
+ }
+ 
++func TestArticleCommentUpdate(t *testing.T) {
++	asserts := assert.New(t)
++	r := setupRouter()
++	user := createTestUser()
++	other := createTestUser()
++	au := GetArticleUserModel(user)
++	mkArticle := func() ArticleModel {
++		a := ArticleModel{
++			Slug:        fmt.Sprintf("comment-edit-%d", common.RandInt()),
++			Title:       "Comment Edit",
++			Description: "d",
++			Body:        "b",
++			Author:      au,
++			AuthorID:    au.ID,
++		}
++		SaveOne(&a)
++		return a
++	}
++	article, otherArticle := mkArticle(), mkArticle()
++	comment := CommentModel{ArticleID: article.ID, AuthorID: au.ID, Body: "old"}
++	test_db.Create(&comment)
++
++	put := func(slug string, id uint, uid uint, body string) *httptest.ResponseRecorder {
++		req, _ := http.NewRequest("PUT", fmt.Sprintf("/api/articles/%s/comments/%d", slug, id), bytes.NewBufferString(body))
++		req.Header.Set("Content-Type", "application/json")
++		if uid != 0 {
++			common.HeaderTokenMock(req, uid)
++		}
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, req)
++		return w
++	}
++	good := `{"comment":{"body":"new body"}}`
++
++	w := put(article.Slug, comment.ID, user.ID, good)
++	asserts.Equal(http.StatusOK, w.Code)
++	asserts.Contains(w.Body.String(), `"body":"new body"`)
++	asserts.Contains(w.Body.String(), `"author"`)
++	var got CommentModel
++	test_db.First(&got, comment.ID)
++	asserts.Equal("new body", got.Body)
++
++	asserts.Equal(http.StatusForbidden, put(article.Slug, comment.ID, other.ID, good).Code)
++	asserts.Equal(http.StatusUnauthorized, put(article.Slug, comment.ID, 0, good).Code)
++	asserts.Equal(http.StatusNotFound, put("no-such-slug", comment.ID, user.ID, good).Code)
++	asserts.Equal(http.StatusNotFound, put(article.Slug, comment.ID+1000, user.ID, good).Code)
++	asserts.Equal(http.StatusNotFound, put(otherArticle.Slug, comment.ID, user.ID, good).Code)
++	asserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, comment.ID, user.ID, `{"comment":{"body":""}}`).Code)
++	asserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, comment.ID, user.ID, `{}`).Code)
++}
++
+ func TestArticleCommentsEndpoint(t *testing.T) {
+ 	asserts := assert.New(t)
+ 
