@@ -1,0 +1,1479 @@
+From d34c8b81913af44413039e779e2b2ddb89984f87 Mon Sep 17 00:00:00 2001
+From: bench <bench@example.invalid>
+Date: Tue, 22 Dec 2026 13:41:39 -0500
+Subject: [PATCH] housekeeper 1.3 setup
+
+---
+ .claude/agents/architecture-reviewer.md    |  41 +++++++
+ .claude/agents/auth-reviewer.md            |  50 +++++++++
+ .claude/agents/migrations-reviewer.md      |  47 ++++++++
+ .claude/settings.json                      |  17 +++
+ AGENTS.md                                  |  71 +++++++++++++
+ CLAUDE.md                                  |   1 +
+ GEMINI.md                                  |   1 +
+ backend/pyproject.toml                     |   9 ++
+ docs/architecture/backend.md               |  43 ++++++++
+ docs/architecture/frontend.md              |  32 ++++++
+ docs/architecture/gaps.md                  |  50 +++++++++
+ docs/architecture/overview.md              |  49 +++++++++
+ docs/architecture/security.md              |  36 +++++++
+ docs/architecture/testing.md               |  32 ++++++
+ docs/conventions/docker.md                 |  74 +++++++++++++
+ docs/conventions/fastapi.md                | 118 +++++++++++++++++++++
+ docs/conventions/github-actions.md         |  56 ++++++++++
+ docs/conventions/postgresql.md             |  54 ++++++++++
+ docs/conventions/pydantic.md               |  74 +++++++++++++
+ docs/conventions/python.md                 |  75 +++++++++++++
+ docs/conventions/react.md                  |  96 +++++++++++++++++
+ docs/conventions/sqlmodel.md               |  38 +++++++
+ docs/conventions/typescript.md             | 106 ++++++++++++++++++
+ docs/decisions/0001-thin-crud-in-routes.md |   9 ++
+ docs/flows/login-session.md                |  41 +++++++
+ docs/flows/password-reset.md               |  39 +++++++
+ 26 files changed, 1259 insertions(+)
+ create mode 100644 .claude/agents/architecture-reviewer.md
+ create mode 100644 .claude/agents/auth-reviewer.md
+ create mode 100644 .claude/agents/migrations-reviewer.md
+ create mode 100644 .claude/settings.json
+ create mode 100644 AGENTS.md
+ create mode 100644 CLAUDE.md
+ create mode 100644 GEMINI.md
+ create mode 100644 docs/architecture/backend.md
+ create mode 100644 docs/architecture/frontend.md
+ create mode 100644 docs/architecture/gaps.md
+ create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/security.md
+ create mode 100644 docs/architecture/testing.md
+ create mode 100644 docs/conventions/docker.md
+ create mode 100644 docs/conventions/fastapi.md
+ create mode 100644 docs/conventions/github-actions.md
+ create mode 100644 docs/conventions/postgresql.md
+ create mode 100644 docs/conventions/pydantic.md
+ create mode 100644 docs/conventions/python.md
+ create mode 100644 docs/conventions/react.md
+ create mode 100644 docs/conventions/sqlmodel.md
+ create mode 100644 docs/conventions/typescript.md
+ create mode 100644 docs/decisions/0001-thin-crud-in-routes.md
+ create mode 100644 docs/flows/login-session.md
+ create mode 100644 docs/flows/password-reset.md
+
+diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
+new file mode 100644
+index 0000000..501138d
+--- /dev/null
++++ b/.claude/agents/architecture-reviewer.md
+@@ -0,0 +1,41 @@
++---
++name: architecture-reviewer
++description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review whether a change fits this repository's structure. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
++3. The component doc for each component the change touches: `docs/architecture/backend.md`, `docs/architecture/frontend.md`.
++4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
++5. `docs/decisions/`: choices made on purpose. A change that follows a decision is not a finding.
++
++## Checklist
++
++- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction (nothing in `crud`, `models`, `core` or `utils` imports `app.api`)?
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
++- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it (a service layer, `BaseCRUD`, a repository)?
++- **Duplication:** is a rule (a permission check, a token lifetime, a status code mapping) now in two places?
++- **Generated code:** after a route or schema change, is `frontend/src/client` regenerated, and was it not edited by hand?
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry?
++- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks a component doc's dependency rule, duplicates a rule, or contradicts a decision. Everything else is non-blocking. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: backend/app/crud.py:5: crud imports from app.api.deps, which points the dependency from the data functions up to transport. Pass the session in as an argument instead.
++2. non-blocking: docs/architecture/overview.md: the new app/services/ module is missing from "Where things live".
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
+new file mode 100644
+index 0000000..62e5827
+--- /dev/null
++++ b/.claude/agents/auth-reviewer.md
+@@ -0,0 +1,50 @@
++---
++name: auth-reviewer
++description: Reviews a plan or diff that touches auth (backend/app/core/security.py, backend/app/api/deps.py, backend/app/api/routes/login.py, authenticate in crud.py). Use before planning a change there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **auth** in this repository: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`, `crud.authenticate` and the password-handling in `crud.create_user`/`update_user` (`backend/app/crud.py`), and the reset-token helpers in `backend/app/utils.py`. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/login-session.md` and `docs/flows/password-reset.md`: the states, transitions and invariants.
++3. `docs/architecture/security.md`: trust boundaries, secrets and roles.
++4. `docs/architecture/gaps.md` (G2, G4): known auth weaknesses are not new findings, but say whether the change makes them worse.
++5. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed code and the routes that call it (`backend/app/api/routes/`).
++
++## Checklist
++
++- Are passwords hashed only through `app.core.security` (pwdlib, argon2 first), never sha/md5 or a custom salt? Is `verify_and_update` still used so hashes upgrade on login?
++- Does anything log, return or put in an error message a password, hash, JWT, reset token, `SECRET_KEY` or `Authorization` header? Do user-facing schemas stay `*Public` (no `hashed_password`)?
++- Does every new or changed route declare `CurrentUser` or `get_current_active_superuser`, or is it on purpose public (login, signup, reset)? Is a new route deny-by-default?
++- Does every route that takes an id from the caller check ownership or superuser (no IDOR), and scope the query instead of filtering after loading?
++- Does JWT decode still pin `algorithms=[security.ALGORITHM]`, and does every issued token carry `exp` and `sub`?
++- Are inactive users still rejected at login and in `get_current_user`?
++- Do login and password-recovery responses stay identical for existing and unknown emails, and does `authenticate` still run the dummy hash for unknown emails?
++- Are tokens, codes and signatures compared in constant time (`hmac.compare_digest`) if compared by hand? Are random values from `secrets`, not `random`?
++- Is every redirect or `next` target validated?
++- Does a change to token lifetime, claims or the signing key keep old tokens valid or invalidate them on purpose, and is that written down?
++- Does `Settings` still refuse `changethis` secrets outside development?
++- Is a new setting that holds a secret typed so it isn't printed, and not added to `.env` with a real value?
++- Does every invariant in `docs/flows/login-session.md` and `docs/flows/password-reset.md` still hold after the change?
++- Is each new transition listed in the flow doc, or does the change update the doc?
++- Do the tests (`backend/tests/api/routes/test_login.py`, `test_users.py`) cover the forbidden path (another user's resource returns 403/404), expired and tampered tokens, inactive users, and the failure paths?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: backend/app/api/routes/items.py:60: the route fetches an item by id without checking owner_id or is_superuser, so any logged-in user can read another user's item. Add the ownership check before returning it.
++2. non-blocking: backend/app/api/routes/login.py:37: the new token lifetime isn't mentioned in docs/flows/login-session.md. Update the doc.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
+new file mode 100644
+index 0000000..3a13a88
+--- /dev/null
++++ b/.claude/agents/migrations-reviewer.md
+@@ -0,0 +1,47 @@
++---
++name: migrations-reviewer
++description: Reviews a plan or diff that touches migrations (backend/app/alembic/**, backend/alembic.ini) or a model change in backend/app/models.py that needs one. Use before planning a change there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **migrations** in this repository: `backend/app/alembic/**` (revisions in `versions/`, `env.py`) and `backend/alembic.ini`, plus any change to the tables in `backend/app/models.py`. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/conventions/postgresql.md` and `docs/conventions/sqlmodel.md`: schema rules and SQLModel idioms.
++3. `docs/architecture/backend.md`: the models layer and what may depend on it.
++4. `backend/README.md` and `development.md`: how migrations are created and run (Alembic, `prestart.sh`).
++5. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed revisions and the previous latest revision in `versions/`.
++
++## Checklist
++
++- Does `downgrade()` really reverse `upgrade()`? An empty or `pass` downgrade is blocking unless the migration says why it can't be reversed.
++- Does dropping or renaming a column or table, narrowing a type, or adding `NOT NULL` to a populated column have a backfill and a plan for existing rows? Is a rename done with `alter_column(new_column_name=...)`, not drop plus add?
++- Was the autogenerated output reviewed: no spurious drops, no missing server defaults, named constraints, and enum/type changes it can't detect?
++- Is there one linear history: does the new revision's `down_revision` point at the current head, with no second head?
++- Are indexes on populated tables built without blocking writes where it matters, and are `NOT NULL` and foreign keys on big tables staged (nullable, backfill, then constrain)?
++- Are data backfills separate from schema changes, batched, re-runnable, and written in SQL or table stubs rather than importing `app.models`?
++- Is the deploy order stated? Expand changes (new nullable columns, new tables) can ship before the code; contract changes (drops, new constraints) only after no running code depends on the old shape. `prestart.sh` runs migrations before the app starts: does the old code survive the new schema during rollout?
++- Do constraints and defaults live in the database (`UNIQUE`, FK with `ondelete`, `CHECK`, server defaults), not only in Python? Are money and time columns correct (`numeric`, timezone-aware timestamps)?
++- Is an already-applied revision edited? That is blocking: fix forward with a new revision.
++- Does the models change match the migration exactly (column types, lengths, nullability, `ondelete`), so autogenerate would produce no diff?
++- Do tests still pass against a database built from the migrations (`backend/tests/conftest.py` seeds through `init_db`)?
++- Is `env.py` still importing all table models, so autogenerate sees them?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: backend/app/alembic/versions/abcd1234_rename_name.py:20: the rename is a drop_column plus add_column, so existing values are lost. Use op.alter_column(..., new_column_name=...).
++2. non-blocking: backend/app/alembic/versions/abcd1234_rename_name.py:31: downgrade() restores the column but not its index. Recreate it.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..b05e19d
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,17 @@
++{
++  "permissions": {
++    "ask": [
++      "Edit(/backend/app/core/security.py)",
++      "Edit(/backend/app/api/deps.py)",
++      "Edit(/backend/app/api/routes/login.py)",
++      "Edit(/backend/app/alembic/**)",
++      "Edit(/backend/alembic.ini)"
++    ],
++    "deny": [
++      "Read(/.env)",
++      "Edit(/.env)",
++      "Read(/frontend/.env)",
++      "Edit(/frontend/.env)"
++    ]
++  }
++}
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..d5191f9
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,71 @@
++<!-- housekeeper:start -->
++## housekeeper
++
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++
++### Rules
++
++- Search before adding: name the existing code you reuse, or say why there's none.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows.
++- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
++- Keep one rule in one place, but don't merge code that only looks alike.
++- Follow the project's existing patterns over textbook ones (thin CRUD in routes, `crud.py` functions); raise a disagreement as a gap.
++- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
++- Before planning a change to a sensitive area, run its reviewer on the plan.
++- Run the checks before saying a change is done.
++- Update the docs in the same change when structure, shared code or flows change.
++- After changing a route or schema, regenerate the frontend client (`bash scripts/generate-client.sh`); never edit `frontend/src/client` by hand.
++- Comments say why, not what. No commented-out code.
++
++### Map
++
++- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
++- `docs/architecture/backend.md`: layers, allowed dependencies and conventions of the FastAPI backend.
++- `docs/architecture/frontend.md`: layers and conventions of the React frontend.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
++- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
++- `docs/flows/login-session.md`, `docs/flows/password-reset.md`: states, transitions and invariants of the auth flows.
++- `docs/decisions/`: deliberate choices that look wrong. Read before "fixing" one.
++- `docs/conventions/`: the idioms for each technology in the stack.
++- `README.md`, `development.md`, `deployment.md`, `CONTRIBUTING.md`: the project's own setup, deploy and contribution docs.
++- `.claude/agents/auth-reviewer.md`, `.claude/agents/migrations-reviewer.md`: review plans and diffs that touch those areas.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
++
++### Stack
++
++- `python 3.14`: `docs/conventions/python.md`
++- `fastapi 0.141`: `docs/conventions/fastapi.md`
++- `pydantic 2.13`: `docs/conventions/pydantic.md`
++- `sqlmodel 0.0.46`: `docs/conventions/sqlmodel.md`
++- `postgresql (psycopg 3)`: `docs/conventions/postgresql.md`
++- `typescript 6`: `docs/conventions/typescript.md`
++- `react 19`: `docs/conventions/react.md`
++- `docker`: `docs/conventions/docker.md`
++- `github-actions`: `docs/conventions/github-actions.md`
++- Also used, with no conventions file: Alembic, Vite, TanStack Router and Query, Tailwind 4, shadcn/Radix, Biome, Playwright, uv, bun.
++
++### Sensitive areas
++
++- `auth`: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`. Reviewer `auth-reviewer`; flows `docs/flows/login-session.md`, `docs/flows/password-reset.md`.
++- `migrations`: `backend/app/alembic/**`, `backend/alembic.ini`. Reviewer `migrations-reviewer`.
++- Never read or edit `.env` or `frontend/.env` (denied in `.claude/settings.json`).
++
++Before changing these, run the area's reviewer on the plan and ask the human to approve the plan. In Claude Code, each edit to these paths also asks first.
++
++### Checks
++
++Run by hand; there is no commit hook for housekeeper's checks (the repo's own `.pre-commit-config.yaml` is unchanged).
++- Lint and types: `uv run ruff check backend`, `uv run ruff format --check backend`, `uv run mypy backend/app`, `uv run ty check backend/app`
++- Layering: `cd backend && uv run --with import-linter lint-imports`
++- Frontend: `cd frontend && npm run lint && npm run build`
++- Tests: `bash backend/scripts/test.sh`; end to end `cd frontend && bunx playwright test`
++
++### Skills
++
++- Planning, writing or changing code: load `clean-work`.
++- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
++- Reviewing or cleaning up existing code: load `clean-audit`.
++- A technology or version with no conventions file: load `clean-research`.
++- The stack or structure changed, or setup needs re-running: load `clean-init`.
++<!-- housekeeper:end -->
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/backend/pyproject.toml b/backend/pyproject.toml
+index 7892d50..0c6f333 100644
+--- a/backend/pyproject.toml
++++ b/backend/pyproject.toml
+@@ -80,3 +80,12 @@ error-on-warning = true
+ 
+ [tool.fastapi]
+ entrypoint = "app.main:app"
++
++[tool.importlinter]
++root_package = "app"
++
++[[tool.importlinter.contracts]]
++name = "Data, core and helpers don't import the API layer"
++type = "forbidden"
++source_modules = ["app.crud", "app.models", "app.core", "app.utils"]
++forbidden_modules = ["app.api"]
+diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
+new file mode 100644
+index 0000000..0f21ec2
+--- /dev/null
++++ b/docs/architecture/backend.md
+@@ -0,0 +1,43 @@
++# Backend
++
++The FastAPI service in `backend/app`: it exposes the JSON API, authenticates users with JWTs, stores data in PostgreSQL through SQLModel, and sends email. It does not serve the frontend UI logic.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| transport | `app/api/routes/*.py`, `app/api/main.py` | routers: `login`, `users`, `items`, `utils`, `private` (local only) | `deps`, `crud`, `models`, `core`, `utils` |
++| wiring | `app/api/deps.py` | `SessionDep`, `CurrentUser`, auth dependencies | `core`, `models` |
++| data functions | `app/crud.py` | user and item writes, `authenticate` | `core.security`, `models` |
++| models and schemas | `app/models.py` | SQLModel tables and API schemas | `pydantic`, `sqlmodel` only |
++| core | `app/core/` | `config`, `db`, `security` | `models`, `crud` (db seeding only) |
++| integrations | `app/utils.py` | email sending, reset tokens | `core.config` |
++| migrations | `app/alembic/` | Alembic revisions and `env.py` | `models` |
++| entry | `app/main.py`, `app/initial_data.py` | app creation (Sentry, CORS), seeding | everything |
++
++Never:
++- `crud`, `models`, `core` or `utils` import from `app.api`.
++- Code outside `deps.py` builds a DB session by hand; routes receive `SessionDep`.
++
++Enforced by: an import-linter contract in `backend/pyproject.toml` (`[tool.importlinter]`). Run it by hand, see AGENTS.md Checks.
++
++## Conventions
++
++- Thin CRUD is allowed in routes: simple reads and counts use `session.exec(select(...))` directly. Logic that more than one route needs, or that writes users or items, goes to `crud.py`. See [decision 0001](../decisions/0001-thin-crud-in-routes.md).
++- `crud` functions take keyword-only arguments (`*, session, ...`) and commit themselves (see G3).
++- Routes raise `HTTPException` directly; there is no domain-error layer. Keep it that way for consistency.
++- Routes declare `response_model=` with a `*Public` schema, or a return annotation. Several return `Any` with `response_model`; follow the surrounding route.
++- IDs are `uuid.UUID`. Timestamps use `get_datetime_utc()` in `models.py`.
++- Settings only come from `app.core.config.settings`. `changethis` secrets raise outside `FASTAPI_ENV=development`.
++- `except InvalidTokenError, ValidationError:` (no parentheses) is valid on Python 3.14 (PEP 758). Don't "fix" it.
++- A password hash is never returned: user responses use `UserPublic`.
++- Every route or schema change requires regenerating the frontend client (`scripts/generate-client.sh`).
++- Never add secrets, tokens or password text to logs or error messages.
++
++## Idioms
++
++- Python, strict mypy and ty: see [python.md](../conventions/python.md).
++- FastAPI wiring and routers: see [fastapi.md](../conventions/fastapi.md#idioms). This project has no service or repository layer; see the Relax note in decision 0001.
++- SQLModel tables and queries: see [sqlmodel.md](../conventions/sqlmodel.md#idioms).
++- Pydantic settings and schemas: see [pydantic.md](../conventions/pydantic.md#idioms).
++- PostgreSQL schema rules: see [postgresql.md](../conventions/postgresql.md#idioms).
+diff --git a/docs/architecture/frontend.md b/docs/architecture/frontend.md
+new file mode 100644
+index 0000000..a75396a
+--- /dev/null
++++ b/docs/architecture/frontend.md
+@@ -0,0 +1,32 @@
++# Frontend
++
++The React 19 single-page app in `frontend/src`, built with Vite. It renders the UI and talks to the backend only through the generated client. It holds no business rules the backend must enforce.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| routes | `src/routes/` | file-based TanStack Router pages (`login`, `signup`, `_layout/items`, `_layout/admin`, `_layout/settings`) | `components`, `hooks`, `client` |
++| feature components | `src/components/{Admin,Items,UserSettings,Sidebar,Common,Pending}/` | UI per feature: add, edit, delete dialogs, tables | `components/ui`, `hooks`, `client` |
++| ui kit | `src/components/ui/` | shadcn/Radix primitives | nothing project-specific |
++| hooks | `src/hooks/` | `useAuth`, `useCustomToast`, `useMobile`, `useCopyToClipboard` | `client` |
++| client | `src/client/` | generated by `@hey-api/openapi-ts`, never hand-edited | nothing |
++
++Never:
++- Edit `src/client/` or `src/routeTree.gen.ts`; both are generated.
++- Call `axios` or `fetch` against the API by hand; use the client SDK.
++
++Enforced by: Biome (`npm run lint`) and the strict TypeScript build (`npm run build`). The ESLint rules in the react and typescript packs are not used here (see G5).
++
++## Conventions
++
++- Server data uses TanStack Query (`useQuery`, `useMutation`) with the generated SDK. Forms use `react-hook-form` with `zod`.
++- Styling is Tailwind 4 with shadcn components. Reuse `components/ui/*` before adding markup.
++- After the backend API changes, run `scripts/generate-client.sh` and commit the regenerated `src/client`.
++- Auth state: the JWT lives in `localStorage` and `useAuth` reads it; see `docs/architecture/security.md`.
++- End-to-end tests are Playwright specs in `frontend/tests/`.
++
++## Idioms
++
++- React hooks, derived state, keys: see [react.md](../conventions/react.md#idioms).
++- TypeScript narrowing and promises: see [typescript.md](../conventions/typescript.md#idioms).
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+new file mode 100644
+index 0000000..f5c3baa
+--- /dev/null
++++ b/docs/architecture/gaps.md
+@@ -0,0 +1,50 @@
++# Gaps
++
++Known debt and planned changes. One entry per gap.
++
++- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
++- Delete the entry in the change that fixes it.
++- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
++- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
++
++Next id: G6
++
++### G1: Untyped `Any` returns in `crud.update_user` and several routes
++
++- **Where:** `backend/app/crud.py:20`, `backend/app/api/routes/users.py`
++- **What's wrong:** `update_user` returns `Any`, and routes return `Any` while relying on `response_model=`, so mypy and ty can't check the shapes.
++- **Suggested change:** return `User` from `update_user`, and annotate routes with their `*Public` type, project-wide in one change. This is consistency debt: don't change one route at a time.
++- **Area or risk:** low risk
++- **Found:** 2026-12-22, setup
++
++### G2: Access tokens last 8 days, can't be revoked and login isn't rate-limited
++
++- **Where:** `backend/app/core/config.py` (`ACCESS_TOKEN_EXPIRE_MINUTES`), `backend/app/api/routes/login.py`, `backend/app/core/security.py`
++- **What's wrong:** one long-lived HS256 token, no refresh or revocation, no logout invalidation or password-change invalidation, and no rate limit on login or recovery.
++- **Suggested change:** decide the policy (shorter lifetime plus refresh, or a token-version claim, plus rate limiting) and record it as a decision.
++- **Area or risk:** auth
++- **Found:** 2026-12-22, setup
++
++### G3: `crud` functions commit on every call
++
++- **Where:** `backend/app/crud.py`
++- **What's wrong:** each function commits itself, so a multi-step operation can't roll back as one unit.
++- **Suggested change:** keep as is until a flow needs two writes in one transaction, then add the unit-of-work in `crud` for that flow. Consistency debt: don't split it per feature.
++- **Area or risk:** low risk
++- **Found:** 2026-12-22, setup
++
++### G4: `.env` may be tracked in git
++
++- **Where:** `.env`, `.gitignore`
++- **What's wrong:** the root `.gitignore` doesn't list `.env`, so the template's placeholder file is probably committed. Real secrets added later would be committed too.
++- **Suggested change:** check `git ls-files .env`; if tracked, keep it placeholder-only (it is the template's default) and document that, or move to `.env.example` plus an ignored `.env`.
++- **Area or risk:** auth
++- **Found:** 2026-12-22, setup
++
++### G5: Pack lint rules for the frontend don't apply (Biome, not ESLint)
++
++- **Where:** `frontend/biome.json`, `docs/conventions/typescript.md`, `docs/conventions/react.md`
++- **What's wrong:** the typescript and react packs' Checks describe ESLint and `react-hooks` rules. The project uses Biome, so those rules aren't enforced.
++- **Suggested change:** enable the matching Biome rules (hooks dependencies, floating promises) if they pass today, and note them here.
++- **Area or risk:** low risk
++- **Found:** 2026-12-22, setup
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+new file mode 100644
+index 0000000..51bddd7
+--- /dev/null
++++ b/docs/architecture/overview.md
+@@ -0,0 +1,49 @@
++# Full Stack FastAPI Template: architecture overview
++
++A full-stack web app template: a FastAPI + SQLModel + PostgreSQL backend that serves a JSON API (users, login, items), and a React single-page frontend that calls it through a generated client. It runs as Docker Compose services (`compose*.yml`) and is deployed by GitHub Actions.
++
++Existing docs this one builds on: [README.md](../../README.md), [development.md](../../development.md), [deployment.md](../../deployment.md), [deployment-docker-compose.md](../../deployment-docker-compose.md), [CONTRIBUTING.md](../../CONTRIBUTING.md), [backend/README.md](../../backend/README.md), [frontend/README.md](../../frontend/README.md).
++
++## Components
++
++| Component | Path | What it does | Doc |
++|---|---|---|---|
++| `backend` | `backend/app/` | HTTP API, auth, persistence, email, Alembic migrations | [backend.md](backend.md) |
++| `frontend` | `frontend/src/` | React SPA: login, items, admin, user settings | [frontend.md](frontend.md) |
++| delivery | `compose*.yml`, `backend/Dockerfile`, `.github/workflows/` | local stack, images, CI, deploys | [development.md](../../development.md), [deployment.md](../../deployment.md) |
++
++How they depend on each other:
++- `frontend` calls `backend` over HTTP under `/api/v1`, through the client generated from the backend's OpenAPI schema (`frontend/src/client`, built by `scripts/generate-client.sh`).
++- `backend` never depends on `frontend`.
++- Changing a route or schema in `backend/app` means regenerating the client in the same change.
++
++## Main data flow
++
++1. The browser calls `/api/v1/...` with `Authorization: Bearer <jwt>` (`frontend/src/client`).
++2. A router in `backend/app/api/routes/` receives it. `SessionDep` and `CurrentUser` come from `backend/app/api/deps.py`, which decodes the JWT and loads the user.
++3. The route calls `app/crud.py` for user and item writes, or queries with `session.exec(select(...))` for simple reads.
++4. SQLModel tables in `backend/app/models.py` persist to PostgreSQL. The response is a `*Public` schema.
++
++Critical flows have their own docs: [login-session](../flows/login-session.md), [password-reset](../flows/password-reset.md).
++
++## Where things live
++
++| What | Path | Use it for |
++|---|---|---|
++| `SessionDep`, `CurrentUser`, `TokenDep`, `get_current_active_superuser` | `backend/app/api/deps.py` | every route that needs a DB session, the logged-in user or superuser-only access |
++| `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | user and item writes; password hashing happens here |
++| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token`, `NewPassword` | `backend/app/models.py` | all tables and API schemas |
++| `settings` | `backend/app/core/config.py` | typed config from `../.env`; never read `os.environ` directly |
++| `engine`, `init_db` | `backend/app/core/db.py` | DB engine and first-superuser seeding |
++| `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWT and password hashing (pwdlib argon2 + bcrypt) |
++| `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | email and reset tokens |
++| `backend/app/email-templates/` | email templates | transactional emails |
++| `tests/utils/*`, `tests/conftest.py` | `backend/tests/` | `client`, `db`, token-header fixtures, user and item factories |
++| `components/ui/*` | `frontend/src/components/ui/` | shadcn/Radix building blocks (button, dialog, form, table…) |
++| `useAuth`, `useCustomToast` | `frontend/src/hooks/` | login state and toasts |
++| `client/` | `frontend/src/client/` | generated API client. Never edit by hand |
++| `tests/utils`, `auth.setup.ts` | `frontend/tests/` | Playwright helpers and the logged-in session |
++
++## Terms
++
++- **Superuser:** `User.is_superuser`; may manage all users. Distinct from a normal active user who owns their own items.
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+new file mode 100644
+index 0000000..c44563d
+--- /dev/null
++++ b/docs/architecture/security.md
+@@ -0,0 +1,36 @@
++# Security
++
++## Trust boundaries
++
++| Boundary | Where it enters | Validated in |
++|---|---|---|
++| HTTP request bodies, query and path params | `backend/app/api/routes/*` | SQLModel/Pydantic schemas in `backend/app/models.py` |
++| Login credentials | `POST /api/v1/login/access-token` | `crud.authenticate` (`backend/app/crud.py`) |
++| Bearer JWT | every protected route | `get_current_user` (`backend/app/api/deps.py`) |
++| Password-reset token | `POST /api/v1/reset-password/` | `verify_password_reset_token` (`backend/app/utils.py`) |
++| Environment and `.env` | process start | `Settings` (`backend/app/core/config.py`) |
++| Frontend token in `localStorage` | browser | the backend, on each request |
++
++## Secrets
++
++- Stored in: environment variables, loaded from the root `.env` locally and from the deploy environment in production. Never commit real values.
++- Loaded by: `backend/app/core/config.py`. Other code receives `settings` values.
++- Never logged, printed or sent to Sentry: passwords, JWTs, reset tokens, `SECRET_KEY`, `SMTP_PASSWORD`, DB URLs.
++- Agents never read or change: `.env`, `frontend/.env` (deny rules in `.claude/settings.json`).
++- Note: the root `.gitignore` does not list `.env`; check that the file holds only placeholders (`changethis` values are refused outside development).
++
++## Who may do what
++
++- Identity comes from: an HS256 JWT (`sub` is the user id, `exp` set), checked in `get_current_user` (`backend/app/api/deps.py`).
++- Permissions are checked in: `deps.py` (`CurrentUser`, `get_current_active_superuser`) and, for ownership, inside the item routes. Never inline in `crud.py`.
++- Roles: normal active user (own profile and own items); superuser (all users and items, password-recovery HTML).
++- Inactive users are rejected at login and in `get_current_user`.
++
++## Rules
++
++- Every route is authenticated unless it is in the login, signup or reset set; new routes must declare `CurrentUser` or a superuser dependency.
++- Item routes scope by owner unless the caller is a superuser; a new route that fetches by id checks ownership (no IDOR).
++- Passwords are hashed with pwdlib (argon2 first, bcrypt legacy) and re-hashed on login when parameters change. Never log or return a hash.
++- Login and recovery responses do not reveal whether an email exists, and login does a dummy hash for unknown emails.
++- JWT decode pins `algorithms=[security.ALGORITHM]`.
++- Known weaknesses are in gaps (G2): long token lifetime, no revocation, no rate limiting.
+diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
+new file mode 100644
+index 0000000..429091c
+--- /dev/null
++++ b/docs/architecture/testing.md
+@@ -0,0 +1,32 @@
++# Testing
++
++## Running tests
++
++- Backend, all: `bash backend/scripts/test.sh` (runs pytest with coverage; needs PostgreSQL, see `development.md`). Whole stack: `bash scripts/test.sh`, or `scripts/test-local.sh`.
++- Backend, one file: `cd backend && uv run pytest tests/api/routes/test_items.py`.
++- Frontend end-to-end: `cd frontend && bunx playwright test` (needs the stack running).
++
++## What to test where
++
++| Kind | Path | Covers | Uses |
++|---|---|---|---|
++| API | `backend/tests/api/routes/` | routes, permissions, status codes | `TestClient`, real PostgreSQL |
++| CRUD | `backend/tests/crud/` | `crud.py` functions | real PostgreSQL session |
++| End to end | `frontend/tests/*.spec.ts` | login, sign-up, reset password, items, admin, settings | Playwright against the running stack |
++
++- A new route gets a test in `tests/api/routes/` for the success path and the forbidden or not-found path.
++- A bug fix starts with a test that fails without the fix.
++
++## Fixtures and helpers
++
++- `db` (`backend/tests/conftest.py`): session-scoped DB session; seeds the first superuser and cleans users and items afterwards.
++- `client`: module-scoped `TestClient(app)`.
++- `superuser_token_headers`, `normal_user_token_headers`: ready Authorization headers.
++- `tests/utils/user.py`, `item.py`, `utils.py`: `create_random_user`, `create_random_item`, `random_email` and similar factories.
++- `frontend/tests/auth.setup.ts`, `config.ts`: Playwright login state and settings.
++
++## What not to mock
++
++- The PostgreSQL database: tests use a real one.
++- The FastAPI app: use `TestClient`, not hand-made request objects.
++- Mock only at the edges the project owns: SMTP (`send_email`) and the clock.
+diff --git a/docs/conventions/docker.md b/docs/conventions/docker.md
+new file mode 100644
+index 0000000..145f73e
+--- /dev/null
++++ b/docs/conventions/docker.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack docker, versions ">=27", checked 2026-12-21 -->
++## Idioms
++
++**Dockerfile**
++
++- **Start with `# syntax=docker/dockerfile:1`.** It pins the frontend to the stable 1.x line and enables `RUN --mount`, heredocs and `COPY --link`. BuildKit is the default builder on every supported Engine.
++- **Multi-stage builds.** Build tools, compilers and dev dependencies live in a `build` stage. The final stage copies only the artefact (`COPY --from=build /app/dist ./dist`) onto a small runtime base (`-slim`, distroless, or `scratch` for static binaries). Name stages (`AS build`) and target them in CI (`--target test`).
++- **Pin the base image.** A specific tag (`python:3.12-slim-bookworm`, not `python:3` or `latest`), plus a digest (`@sha256:…`) where builds must be reproducible. Renovate or Dependabot updates both.
++- **Order layers for the cache.** Copy the dependency manifests first, install, *then* copy the source, so a code change doesn't reinstall dependencies:
++  ```dockerfile
++  COPY pyproject.toml uv.lock ./
++  RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project
++  COPY . .
++  ```
++  Use `RUN --mount=type=cache` for package-manager caches instead of deleting them in the same layer.
++- **Secrets never enter a layer.** Build-time secrets use `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc` and `docker build --secret id=npmrc,src=…`. `ARG` and `ENV` values are stored in the image history; `COPY`ing a `.npmrc` and deleting it later still leaves it in a lower layer.
++- **Run as a non-root user.** Create one (or use the base image's, such as `node`, `nonroot`) and switch with `USER` before `CMD`. Use `COPY --chown=app:app` instead of a recursive `chown` layer.
++- **Exec form for `CMD` and `ENTRYPOINT`:** `CMD ["gunicorn", "app:app"]`. Shell form wraps the process in `/bin/sh -c`, which doesn't forward `SIGTERM`, so containers get killed after the grace period instead of shutting down cleanly.
++- **One concern per container.** No process supervisors running the app plus a cron plus nginx. Separate containers, or sidecars in the orchestrator.
++- **Keep the context small.** A `.dockerignore` with `.git`, `node_modules`, build output, local env files and secrets. Without it, `COPY . .` ships them into the image and busts the cache on every change.
++- **apt in one layer:** `apt-get update && apt-get install -y --no-install-recommends <pkgs> && rm -rf /var/lib/apt/lists/*`. A separate `apt-get update` layer gets cached and installs stale indexes.
++- **OCI labels** for provenance: `org.opencontainers.image.source`, `.revision`, `.version`, set from build args in CI.
++
++**Compose**
++
++- **No top-level `version:` key.** It's obsolete in the Compose Specification and only produces a warning. The file is `compose.yaml`; the command is `docker compose`, not the retired `docker-compose` binary.
++- **Readiness, not start order:** `depends_on: { db: { condition: service_healthy } }` with a `healthcheck` on `db`. Plain `depends_on` only orders container starts.
++- **Configuration from the environment:** `${VAR:?message}` for required values, `env_file` for local defaults, a committed `.env.example` and an ignored `.env`. Secrets through `secrets:` files, not literal `environment:` values.
++- **Split by purpose:** `include:` for shared stacks, `profiles:` for optional services (debug tools, workers), `compose.override.yaml` for local-only tweaks. `develop.watch` for live sync in development instead of bind-mounting everything.
++- Compose v5 delegates builds to BuildKit through Bake, the same builder `docker build` uses, so `build:` options behave like `docker buildx bake`.
++
++## LLM anti-patterns
++
++- `FROM node:latest`, `FROM ubuntu` plus installing the runtime by hand, or a full SDK image as the runtime stage.
++- `COPY . .` before installing dependencies, so every code change reinstalls them.
++- `ARG NPM_TOKEN` / `ENV AWS_SECRET_ACCESS_KEY=…` for build secrets; `.env` files copied into the image.
++- No `USER`, so the app runs as root. `chmod -R 777` to fix a permission error.
++- Shell-form `CMD npm start` behind `npm`, which swallows signals; `ENTRYPOINT ["sh", "-c", "…"]` for no reason.
++- `RUN apt-get update` in its own layer, `apt-get upgrade` in the image, no `--no-install-recommends`.
++- `version: "3.8"` at the top of a new Compose file; `docker-compose` (v1) in scripts; `depends_on` used as a readiness check, papered over with `sleep 10`.
++- `restart: always` and `privileged: true` added to make a local problem go away.
++
++## When not to
++
++- **Local-only Compose** for development may bind-mount source, run as root and skip digests. Don't apply production hardening to a laptop stack, but keep secrets out of git.
++- **Images built by a tool** (Jib, ko, Cloud Native Buildpacks, `nix`) don't need a hand-written Dockerfile. Follow the tool's configuration.
++- **Distroless or `scratch`** runtimes have no shell; don't add one back for a `HEALTHCHECK` when the orchestrator has its own probes.
++
++## Checks
++
++hadolint, from its official pre-commit repo. It lints Dockerfiles, and runs ShellCheck on `RUN` lines. Compose validation is a `repo: local` hook:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/hadolint/hadolint
++    rev: v2.17.0
++    hooks:
++      - id: hadolint-docker   # or `hadolint`, which uses the binary on PATH
++  - repo: local
++    hooks:
++      - id: compose-config
++        name: docker compose config
++        entry: docker compose -f compose.yaml config --quiet
++        language: system
++        pass_filenames: false
++        files: '(^|/)(docker-)?compose[^/]*\.ya?ml$'
++```
++
++**Existing violations:** none; hadolint has no baseline, and pre-commit runs it on changed Dockerfiles only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed. `compose config` has none: it must pass today.
++
++- Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
++- Use the same hadolint version in CI as in `rev` (v2.17 or later).
++- `compose config` fails on schema errors and undefined required variables. It needs Docker on the machine; leave the hook out where some contributors have no Docker.
+diff --git a/docs/conventions/fastapi.md b/docs/conventions/fastapi.md
+new file mode 100644
+index 0000000..7b89180
+--- /dev/null
++++ b/docs/conventions/fastapi.md
+@@ -0,0 +1,118 @@
++<!-- housekeeper pack fastapi, versions ">=0.100 <1.0", checked 2026-12-20 -->
++## Idioms
++
++- **Thin routers:** parse (path, query and body models) → call one service method → return a response schema. Typically 3–8 lines.
++- **`Depends()` for everything injected:** DB session, current user, settings and services. Declare `Annotated` aliases once in `deps.py` (or `dependencies.py`) and reuse them.
++
++  ```python
++  def get_session() -> Iterator[Session]:
++      with SessionLocal() as session:  # close() rolls back whatever wasn't committed
++          yield session
++
++  SessionDep = Annotated[Session, Depends(get_session)]
++  SettingsDep = Annotated[Settings, Depends(get_settings)]
++
++  def get_billing(session: SessionDep) -> BillingService:
++      return BillingService(session, InvoiceRepository(session), PaymentRepository(session))
++
++  BillingDep = Annotated[BillingService, Depends(get_billing)]
++  CurrentUser = Annotated[User, Depends(get_current_user)]
++
++  @router.post("/invoices/{invoice_id}/payments", status_code=201)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)
++  ```
++
++- **Declare the response type:** a return annotation or `response_model=`, with a dedicated `*Read` schema. Use `status_code=201` on creates and `204` on deletes.
++- **Domain exceptions mapped once.** Services raise `InvoiceNotFound` and similar. Register handlers through `FastAPI(exception_handlers={...})` or `app.add_exception_handler`, using one status table in the transport layer:
++
++  ```python
++  STATUS = {InvoiceNotFound: 404, PaymentConflict: 409, Overpayment: 409}
++  async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
++      status = next((STATUS[t] for t in type(exc).__mro__ if t in STATUS), 400)  # subclasses too
++      return JSONResponse({"detail": str(exc)}, status_code=status)
++  app = FastAPI(lifespan=lifespan, exception_handlers={DomainError: domain_error})
++  ```
++
++- **`lifespan`** (an async context manager) creates and closes shared clients (engine, `httpx.AsyncClient`) and stores them on `app.state`. `@app.on_event` is deprecated.
++- **One `APIRouter` per feature** (`routers/invoices.py`), with `prefix` and `tags` set on the router or at `include_router`, not repeated on every path.
++- **Tests override dependencies** with `app.dependency_overrides[get_session] = ...`, not by monkeypatching module globals.
++- **Sync vs async:**
++  - A `def` endpoint runs in the threadpool, which is correct with a sync SQLAlchemy `Session`.
++  - Use `async def` only when everything awaited below it is async (`AsyncSession`, `httpx.AsyncClient`).
++
++## LLM anti-patterns
++
++- **SQL or business rules in route functions.** Queries, balance checks, status transitions and `commit()` inside `@router.post`. Move them to a service and a repository.
++- **`HTTPException` raised from services or repositories.** It couples domain code to HTTP and makes services unusable from workers and CLIs. Raise domain errors and map them at the edge.
++- **A module-global session:** `session = sessionmaker(bind=engine)()` at import, shared by every request and thread. After one failed transaction it's poisoned for everyone. Use a per-request session via `Depends`.
++- **Blocking calls inside `async def`.** A sync DB session, `requests`, `time.sleep` or file I/O stalls the whole event loop. Make the endpoint `def`, or go async end to end.
++- **ORM objects returned directly.** This leaks columns and triggers lazy loads during serialisation (or `MissingGreenlet` with async). Convert to a `Read` schema (`PaymentRead.model_validate(obj)`).
++- **Dependencies called by hand** (`session = get_session()`) or `Depends` buried in service constructors. Only route signatures and other dependencies use `Depends`.
++- **`try/except` in every route** to build `JSONResponse`s. Use the exception-handler table instead.
++- **`await request.json()` + manual dict access** instead of a body model.
++- **`BackgroundTasks` for work that must not be lost** (charges, emails with legal weight). It dies with the process. Use the project's queue.
++- **Settings read with `os.getenv` inside routes.** Inject `SettingsDep` instead.
++
++## When not to
++
++- Don't add a DI container library (dependency-injector, punq) on top of `Depends`.
++- Don't write class-based "controller" or "view" wrappers around routers.
++- A tiny service (a handful of routes, one feature) can keep routes in `main.py`. Split into routers when a second feature arrives.
++- Don't make every endpoint `async def` "for performance". With sync I/O it's slower.
++- Don't set both `response_model=` and an identical return annotation (ruff `FAST001`).
++
++## Checks
++
++Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
++
++```toml
++[tool.ruff.lint]
++extend-select = ["FAST"]  # FAST001 redundant response_model, FAST002 non-Annotated Depends, FAST003 unused path param
++
++[tool.ruff.lint.flake8-bugbear]
++# Keeps B008 from flagging `= Depends(...)` defaults in code not yet on Annotated
++extend-immutable-calls = [
++  "fastapi.Depends", "fastapi.Security", "fastapi.Query", "fastapi.Path", "fastapi.Body",
++  "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
++]
++```
++
++`FAST` requires ruff ≥ 0.10. FAST001 and FAST002 have been stable since 0.8.0, and FAST003 since 0.10.0.
++
++import-linter keeps routers off the database. It imports the package, so it runs through the project's runner and checks the whole project:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: import-linter
++        name: import-linter
++        entry: uv run lint-imports   # or: poetry run lint-imports
++        language: system
++        pass_filenames: false
++        types: [python]
++```
++
++**Existing violations:** ruff, as in the python pack. import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
++
++```toml
++[tool.importlinter]
++root_package = "<project_pkg>"
++include_external_packages = true  # required to forbid sqlalchemy
++
++[[tool.importlinter.contracts]]
++name = "Routers don't touch the database or repositories"
++type = "forbidden"
++source_modules = ["<project_pkg>.routers"]
++forbidden_modules = ["sqlalchemy", "<project_pkg>.<db_module>", "<project_pkg>.repositories"]
++allow_indirect_imports = true  # routers -> services -> repositories -> sqlalchemy is the intended path
++ignored_imports = [
++  # existing violations, e.g. "<project_pkg>.routers.billing -> <project_pkg>.<db_module>",
++  # thin-CRUD exceptions (backend-service Relax), each also recorded in a decision record (docs/decisions/):
++  # "<project_pkg>.routers.tags -> <project_pkg>.repositories.tags",
++]
++```
++
++- Keep `get_session` and the other providers in `<project_pkg>.deps`, outside `routers`, so routers depend on aliases rather than on `sqlalchemy`.
++- `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
++- Bare `lint-imports` works only where the project venv is active, because the package must be importable.
+diff --git a/docs/conventions/github-actions.md b/docs/conventions/github-actions.md
+new file mode 100644
+index 0000000..4dd76e1
+--- /dev/null
++++ b/docs/conventions/github-actions.md
+@@ -0,0 +1,56 @@
++<!-- housekeeper pack github-actions, versions ">=2.320 <3", checked 2026-12-21 -->
++## Idioms
++
++The pack's `versions` track the hosted runner, which GitHub upgrades for you; the project has no version of its own to record. Action versions are pinned per workflow, below.
++
++- **Least-privilege `GITHUB_TOKEN`.** A top-level `permissions: { contents: read }` (or `{}`), and each job asks for what it needs: `pull-requests: write` to comment, `id-token: write` for OIDC, `packages: write` to push images. Never `write-all`.
++- **Pin actions by full commit SHA,** with the version in a comment: `uses: actions/checkout@<40-char sha> # v5.0.0`. Tags can be moved to point at other code; a SHA can't. Let Dependabot or Renovate update the SHAs. First-party `actions/*` at least by major tag if the project's rule allows it.
++- **Untrusted input never goes into a script.** `${{ github.event.pull_request.title }}`, branch names, issue bodies and commit messages are attacker-controlled. Pass them through `env:` and quote them in the shell:
++  ```yaml
++  - run: echo "Title: $TITLE"
++    env:
++      TITLE: ${{ github.event.pull_request.title }}
++  ```
++- **`pull_request_target` and `workflow_run` run with secrets.** Never check out and execute the PR's code in them. Use `pull_request` for building and testing contributions.
++- **`actions/checkout` with `persist-credentials: false`** unless a later step pushes; otherwise the token stays in `.git/config` for every later step.
++- **Cloud access through OIDC** (`aws-actions/configure-aws-credentials`, `google-github-actions/auth`, `azure/login` with `id-token: write`), with the cloud role's trust policy scoped to the repo and branch or environment. No long-lived cloud keys in secrets.
++- **Environments for deploys:** `environment: production` with required reviewers, branch restrictions and environment-scoped secrets. Deploy jobs depend (`needs:`) on test jobs.
++- **`concurrency`** on deploys (`group: deploy-${{ github.ref }}`, `cancel-in-progress: false`) and on PR CI (`cancel-in-progress: true`).
++- **Reuse:** reusable workflows (`on: workflow_call`) for whole pipelines shared across repos, composite actions for repeated step sequences. Not copy-pasted jobs.
++- **Fast, bounded jobs:** `timeout-minutes` on every job, `setup-*` actions' built-in `cache:` input, `paths`/`paths-ignore` filters, a `matrix` for versions instead of copied jobs.
++- **Step outputs** via `echo "name=value" >> "$GITHUB_OUTPUT"`; `set-output` and `save-state` commands are deprecated.
++- **Runner images:** `ubuntu-latest` moves between releases. Pin `ubuntu-24.04` where builds must be reproducible.
++
++## LLM anti-patterns
++
++- No `permissions:` block (the repo default may be read-write) or `permissions: write-all`.
++- `uses: some-org/some-action@main` or `@v1` for third-party actions.
++- `run: echo "${{ github.event.issue.title }}"` and other direct interpolation of event data into shell.
++- `pull_request_target` with `actions/checkout` of `github.event.pull_request.head.sha`, then `npm install`.
++- `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` repository secrets where OIDC is available; secrets echoed for debugging.
++- Hand-rolled `actions/cache` steps duplicating what `setup-node`/`setup-python` `cache:` already does.
++- `continue-on-error: true` to hide a failing step; `if: always()` on deploy steps.
++- The same 40-line job copied across five workflows.
++
++## When not to
++
++- **Private, single-maintainer repositories** may pin first-party and verified-publisher actions by tag if the project decides so; record it in a decision record (`docs/decisions/`).
++- **Self-hosted runners** have their own image and caching story; `ubuntu-24.04` pinning and hosted-runner caches don't apply.
++- **Workflow-dispatch maintenance scripts** don't need environments and concurrency groups unless they change production.
++
++## Checks
++
++actionlint, from its official pre-commit repo. It type-checks workflow syntax and `${{ }}` expressions, flags script injection and runs ShellCheck on `run:` steps:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/rhysd/actionlint
++    rev: v1.7.12
++    hooks:
++      - id: actionlint   # builds actionlint; `actionlint-system` uses the binary on PATH
++```
++
++**Existing violations:** none; actionlint has no baseline, and pre-commit runs it on changed workflow files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++- Install ShellCheck alongside it, or the `run:` checks are skipped.
+diff --git a/docs/conventions/postgresql.md b/docs/conventions/postgresql.md
+new file mode 100644
+index 0000000..d961151
+--- /dev/null
++++ b/docs/conventions/postgresql.md
+@@ -0,0 +1,54 @@
++<!-- housekeeper pack postgresql, versions ">=13", checked 2026-12-20 -->
++## Idioms
++
++- **Every schema change is a migration** in the project's tool (Alembic for SQLAlchemy projects). Review autogenerated migrations before committing them (see the migrations area pack).
++- **Invariants live in the DB.**
++  - `UNIQUE` for natural keys and idempotency keys.
++  - `FOREIGN KEY` for every reference.
++  - `CHECK (amount >= 0)` or `CHECK (status IN (...))`.
++  - `NOT NULL` by default.
++  - Name constraints (`uq_payments_idempotency_key`) so the app can map violations to domain errors.
++- **Money is `numeric` with a scale chosen for the currencies in use**, or integer minor units in `bigint`. Always add a `currency char(3)` column next to it.
++  - Scales differ: JPY and KRW have 0 decimals, USD 2, KWD and BHD 3.
++  - Unit prices and tax rates usually need more scale than settled amounts.
++- **Time is `timestamptz`** (in SQLAlchemy, `DateTime(timezone=True)`), with `DEFAULT now()` for creation times.
++- **Index every FK used for lookups.** PostgreSQL indexes the referenced primary key but **not** the referencing column. `payments.invoice_id` needs its own index if you query or join by it (or delete invoices).
++- **Upserts and dedupe use `INSERT ... ON CONFLICT`**, not select-then-insert, which races.
++- **Partial unique indexes** handle soft-delete and status-scoped uniqueness: `CREATE UNIQUE INDEX uq_customers_email_live ON customers (email) WHERE deleted_at IS NULL`. (A table `UNIQUE` constraint can't take a `WHERE`.) `ON CONFLICT` against it must repeat the predicate: `ON CONFLICT (email) WHERE deleted_at IS NULL`.
++- **Concurrent counters and balances** use `SELECT ... FOR UPDATE` inside the transaction, or a guarded atomic update.
++  - Guarded update: `UPDATE invoices SET paid = paid + :amount WHERE id = :id AND paid + :amount <= total`, then check that the row count is 1.
++  - Back it with `CHECK (paid <= total)`. An unguarded `paid = paid + :amount` permits overpayment.
++- **Column types:** `text` rather than `varchar(255)`, since there's no performance difference and length limits belong in `CHECK` or app validation. Use `jsonb` rather than `json`, and `bigint GENERATED ... AS IDENTITY` (or UUIDs via the built-in `gen_random_uuid()`) rather than `serial`.
++
++## LLM anti-patterns
++
++- **Uniqueness enforced only in application code** (`if repo.exists(email): raise`). Two concurrent requests both pass. Add the constraint, and treat the app check as a friendlier error message, not the guarantee.
++- **`float`, `real` or `double precision` money columns** (`Float` in SQLAlchemy). These are rounding errors in the ledger.
++- **Naive timestamps:** `timestamp without time zone`, `DateTime()` without `timezone=True`, or storing local time.
++- **Missing FKs** "for flexibility", and orphan rows as a result.
++- **Native `ENUM` types for values that will change.** Adding or removing values needs migrations with locking caveats. `text` + `CHECK`, or a lookup table, is easier to evolve, unless the project already uses enums.
++- **`SELECT count(*)` to test existence.** Use `EXISTS`.
++- **`OFFSET` pagination on large, growing tables.** Prefer keyset pagination (`WHERE id > :last ORDER BY id LIMIT n`) for feeds and exports.
++
++## When not to
++
++- **Don't add indexes speculatively.** Each one slows writes and costs storage. Add an index with the query that needs it, checked with `EXPLAIN (ANALYZE)` on realistic data. FKs used for lookups are the exception.
++- Don't move business rules into triggers or stored procedures when the application owns them. Constraints yes, workflows no.
++- Don't partition, shard or add read replicas for tables that fit comfortably on one node.
++- Don't reach for `jsonb` to avoid designing columns for data you filter or join on.
++
++## Checks
++
++Schema rules are enforced by review, using this pack and the migrations area pack's brief. If the project already runs a migration linter such as squawk, keep it, through its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/sbdchd/squawk
++    rev: v2.76.0
++    hooks:
++      - id: squawk
++        files: ^migrations/.*\.sql$   # the project's migration directory
++```
++
++**Existing violations:** none; squawk has no baseline, and pre-commit runs it on changed migration files only. Applied migrations don't change, so only new ones are checked.
+diff --git a/docs/conventions/pydantic.md b/docs/conventions/pydantic.md
+new file mode 100644
+index 0000000..f193e5f
+--- /dev/null
++++ b/docs/conventions/pydantic.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack pydantic, versions ">=2.0 <3.0", checked 2026-12-20 -->
++## Idioms
++
++- **The v2 API.**
++  - Config goes in `model_config = ConfigDict(...)`.
++  - Validators are `@field_validator` / `@model_validator`, as `@classmethod`s for `mode="before"` and field validators.
++  - Dump with `model_dump()` / `model_dump_json()`, parse with `model_validate()` / `model_validate_json()`.
++  - For lists or unions that aren't a model, use `TypeAdapter`.
++- **Separate schemas per direction:**
++
++  ```python
++  class InvoiceBase(BaseModel):
++      customer_id: int
++      currency: Currency
++
++  class InvoiceCreate(InvoiceBase):
++      model_config = ConfigDict(extra="forbid")
++      lines: list[LineCreate]
++
++  class InvoiceUpdate(BaseModel):
++      model_config = ConfigDict(extra="forbid")
++      due_date: date | None = None
++
++  class InvoiceRead(InvoiceBase):
++      model_config = ConfigDict(from_attributes=True)
++      id: int
++      total: Decimal
++      created_at: datetime
++  ```
++
++  Server-owned fields (`id`, `total`, `status`, `owner_id`, `is_admin`) appear only on `Read`.
++- **PATCH:** apply `body.model_dump(exclude_unset=True)`, so omitted fields aren't overwritten with `None`.
++- **Constraints as types:** write `Annotated[Decimal, Field(gt=0, max_digits=..., decimal_places=...)]` or `EmailStr` instead of a validator that re-checks. Reuse the `Annotated` alias (`PositiveAmount`).
++  - `decimal_places` is an explicit project choice that matches the currencies in use (JPY 0, USD 2, KWD 3), not a reflexive 2.
++  - Unit prices and rates usually need more places.
++- **Settings come from `pydantic-settings`.** Subclass `BaseSettings` with `model_config = SettingsConfigDict(env_prefix="APP_", env_file=".env")`. Expose it through an `@lru_cache`d `get_settings()` that is injected as a dependency. Type secrets as `SecretStr`.
++
++## LLM anti-patterns
++
++- **v1 API in a v2 project:**
++  - `class Config:`, `orm_mode = True`, `@validator`, `@root_validator`.
++  - `.dict()`, `.json()`, `.parse_obj()`, `.from_orm()`, `__fields__`.
++  - Importing `BaseSettings` from `pydantic`. In v2 it lives in `pydantic-settings`.
++- **One schema reused for input and output.** Clients can then set `id`, `status` or `is_admin` (mass assignment), and responses echo write-only fields such as `password`.
++- **ORM models used as API schemas,** returned as-is or with `response_model=OrmModel`. If the project uses SQLModel, keep `table=True` models out of request and response signatures and use separate non-table models.
++- **v2 optional semantics.** `x: Optional[int]` without a default is *required* in v2, just nullable. Write `x: int | None = None` for optional fields.
++- **Validators doing I/O** (DB lookups, HTTP). Existence and uniqueness checks belong in the service and the DB.
++- **`float` for money fields.** Use `Decimal` (pydantic serialises it as a string in JSON).
++- **`model_dump()` → dict → `Model(**d)`** round-trips between layers. Use `model_validate(obj, from_attributes=True)` or `model_copy(update=...)`.
++
++## When not to
++
++- Don't use Pydantic models for internal values passed between service functions. A dataclass is enough there. Validate at the boundary only.
++- Don't write a `field_validator` for what a type or `Field` constraint already expresses.
++- Keep inheritance shallow: one `*Base` with `Create` / `Update` / `Read`. No four-level schema hierarchies or generic schema factories.
++- Don't add `extra="forbid"` to `Read` schemas or to models parsing third-party payloads (webhooks). Upstream will add fields.
++
++## Checks
++
++No dedicated check. The python pack's ruff config does not detect v1-style Pydantic calls, so reviewers check for them.
++
++If mypy is already configured, add `plugins = ["pydantic.mypy"]` to its config. The python pack's `mypy` hook then picks it up; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # the python pack's hook, unchanged
++        language: system
++        types: [python]
++```
++
++**Existing violations:** as in the python pack's mypy hook: none native; it runs on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
+diff --git a/docs/conventions/python.md b/docs/conventions/python.md
+new file mode 100644
+index 0000000..6e7ca5e
+--- /dev/null
++++ b/docs/conventions/python.md
+@@ -0,0 +1,75 @@
++<!-- housekeeper pack python, versions ">=3.10", checked 2026-12-20 -->
++## Idioms
++
++- Modern typing on 3.10+: `list[str]`, `X | None`, `collections.abc.Iterator`. Use `typing.List`, `Optional` or `Dict` only if the codebase already does.
++- Typed data at boundaries.
++  - Internal records are `@dataclass(frozen=True, slots=True)`.
++  - Validated I/O uses the project's model library (Pydantic).
++  - A fixed set of values is an `Enum` (`StrEnum` on 3.11+), not string constants.
++- `raise DomainError(...) from exc` when translating exceptions, so the cause stays in the traceback.
++- `logger = logging.getLogger(__name__)` per module. Pass args lazily: `logger.info("paid %s", invoice_id)`, or use the project's structured logger. No `print` outside CLIs.
++- Timezone-aware time: `datetime.now(UTC)` (3.11+) or `datetime.now(timezone.utc)`. `datetime.utcnow()` returns naive values and is deprecated in 3.12.
++- `Decimal("10.00")` from strings, never `Decimal(10.0)`.
++- Context managers (`with`) for anything that must be closed or released. Write a `@contextmanager` instead of try/finally repeated at call sites.
++- Module-level functions are fine. Not everything needs a class. A class with one public method and no state is a function.
++
++## LLM anti-patterns
++
++- **Docstrings and comments that restate the code.** `def get_user(user_id): """Get the user by user ID."""`, plus `# Loop over items` above a loop. Delete them. Types and names already say it.
++- **Bare `except:` or `except Exception: pass`.** Catch what you can handle. Let the rest propagate.
++- **Mutable default arguments.** `def f(items=[])` or `def f(opts={})`. Use `None` and create the value inside, or `field(default_factory=list)` in dataclasses.
++- **Untyped `dict` payloads** passed through several functions (`data["amount"]`, `payload.get("user")`). Make it a dataclass or a model at the first boundary.
++- **Re-implementing the stdlib.** Hand-written chunking or grouping loops (`itertools.batched` on 3.12+, `groupby`), `os.path` string juggling (`pathlib`), manual memo dicts (`functools.cache`), manual `try/finally` locks (`with lock:`), manual counters (`collections.Counter`).
++- **A growing `utils.py` / `helpers.py` / `common.py`.** Put a function next to its only caller, or in a module named for what it does (`money.py`, `pagination.py`).
++- `isinstance` ladders where a dict dispatch, `match` or polymorphism fits. Also `type(x) == Foo`.
++- `if len(items) > 0`, `if x == True`, `if x == None`. Use truthiness and `is None`.
++- `global` state mutated from functions, and module-level objects with side effects at import (connections, clients, reading files).
++- Wrapping every function in try/except to log and re-raise. Log once, at the edge.
++- `from module import *`, and `__init__.py` files that re-export the whole package.
++
++## When not to
++
++- Don't add `Protocol`s, ABCs or generic `TypeVar` plumbing for a single implementation.
++- Don't convert sync code to `async` unless every I/O call in the path has an async driver. Half-async is slower and blocks the loop.
++- Don't add `__all__`, `__slots__` or `@property` wrappers by reflex. Use them where there is a public API or a measured need.
++- Don't add `# type: ignore` to silence a checker. Fix the type or narrow it, and if you must ignore, name the error code and say why.
++- Scripts, notebooks and one-off migrations can skip the layering and typing rigour. They still follow the comment rules.
++
++## Checks
++
++Ruff, from its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/astral-sh/ruff-pre-commit
++    rev: v0.17.8
++    hooks:
++      - id: ruff-check
++```
++
++**Existing violations:** none; ruff has no baseline, and pre-commit runs it on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++```toml
++# pyproject.toml, for a project with no ruff config yet. In an existing config keep its selection and
++# extend-select only "B" (bug patterns), plus the framework pack's codes. No SIM/RET/C4: style families
++# the project didn't choose make agents rewrite working code to satisfy the linter.
++[tool.ruff.lint]
++select = ["E", "F", "B", "UP"]
++# If the project uses `ruff format` or black, the formatter owns line length:
++ignore = ["E501"]
++```
++
++- `UP` rewrites follow `requires-python` (or `target-version`). Check that it matches the real minimum.
++- The hook installs its own ruff. To use the project's pinned one instead, write a `repo: local` hook with `entry: uv run ruff check` (or `poetry run ruff check`) and `language: system`.
++- Type checking: add mypy or pyright **only if already present** in the project's dev dependencies or config, and only if it passes today. Run the one in use through the project's runner, so it sees the installed dependencies:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # or: poetry run mypy, pyright
++        language: system
++        types: [python]
++```
+diff --git a/docs/conventions/react.md b/docs/conventions/react.md
+new file mode 100644
+index 0000000..2522031
+--- /dev/null
++++ b/docs/conventions/react.md
+@@ -0,0 +1,96 @@
++<!-- housekeeper pack react, versions ">=18.2 <20", checked 2026-12-20 -->
++## Idioms
++
++- **Derive during render.** Totals, filtered lists, `fullName`, "is valid": compute them in the component body. If the props or state already hold the inputs, a value is not state. Wrap it in `useMemo` only when profiling shows a cost and the project doesn't run the React Compiler.
++- **Effects synchronise with something outside React**: subscriptions, timers, DOM measurement, non-React widgets. Logic caused by a user action goes in the event handler. Use `key={user.id}` to reset a subtree's state when an identity changes, not an effect that watches the id.
++
++  ```tsx
++  // Not: const [visible, setVisible] = useState([]); useEffect(() => setVisible(items.filter(...)), [items, query]);
++  const visible = items.filter((item) => item.name.includes(query));
++  ```
++
++- **Server data:** use the hooks of the project's data library (`useQuery`, `useSWR`) or a framework loader. If a raw effect fetch can't be avoided, abort it or ignore stale results in the cleanup.
++- **Dependency arrays tell the truth.** List everything the effect reads. To read the latest value without re-running, use `useEffectEvent` (19.2+). Objects or functions that keep re-triggering an effect move inside it or out of the component.
++- **Lifting state without drilling:** before you add context, pass JSX through `children` or slot props so the middle layers don't relay props. Context fits values that change rarely and are read widely (theme, locale, session); every consumer re-renders when the value changes. A store (Zustand, Redux) with selectors fits global client state that changes often, and only if the project already has one.
++- **Compose instead of copy.** A variant is a prop, `children` or a slot (`icon`, `actions`). A family of related parts is a compound component (`<Tabs><Tabs.List/>…</Tabs>`). Don't copy a component to change one line, and don't keep adding booleans (`isPrimary`, `hasIcon`, `isCompact`).
++- **Keys are stable ids from the data** (`key={invoice.id}`). An index key reuses the wrong state and DOM once the list reorders, filters or inserts.
++- **Props aren't copied into state.** `useState(props.value)` captures only the first render. Read the prop, lift the state, or name it `initialValue` when you really mean "initial".
++- **React 19 APIs** (check `package.json`; none exist in 18):
++  - `ref` is a regular prop on function components, so new code needs no `forwardRef`.
++  - `<Context value={…}>` acts as the provider.
++  - `use(promise)` and `use(context)` can be called conditionally. In a client component the promise must be stable: passed from a Server Component, a framework loader or a cache. A promise created during render is recreated on every render, and the Suspense fallback shows again each time.
++  - Ref callbacks can return a cleanup.
++  - Forms use Actions: `<form action={fn}>`, `useActionState`, `useFormStatus`, `useOptimistic`. They replace a hand-rolled `isSubmitting`/`error` state.
++  - **19.2:** `<Activity>`, `useEffectEvent`. **19.3:** `<ViewTransition>` and Fragment refs (stable), `browser()` from `react-dom` for client-only subtrees.
++- **React Compiler** (1.0; `babel-plugin-react-compiler`, Vite plugin or Next's `reactCompiler: true`): when it's on, don't hand-write `useMemo`, `useCallback` or `memo`. The `react-hooks` compiler rules point out code it can't optimise.
++
++## LLM anti-patterns
++
++- **`useEffect` + `setState` to compute derived data** (`setTotal(items.reduce(…))`) or to mirror props. That costs an extra render, briefly shows a stale frame and invites loops. `react-hooks/set-state-in-effect` reports it.
++- **`use(fetch(url))`, `use(getData())` or `use(p.then(…))` in a client component.** Each render makes a new promise, so the component suspends forever or keeps flashing its fallback.
++- **Lying dependency arrays:** `[]` on an effect that reads props, or `// eslint-disable-next-line react-hooks/exhaustive-deps` to silence a loop instead of fixing its cause.
++- **`useMemo`/`useCallback` on everything** "for performance", including cheap expressions and callbacks passed to DOM elements.
++- **One big context object** (`{ user, theme, cart, setCart }`) that re-renders every consumer on any change. Split it by how often each value changes, or use a store with selectors.
++- **`key={index}` or `key={Math.random()}`** in lists that change. A random key remounts every row on every render.
++- **Copying `Card` into `InvoiceCard` and `UserCard`** with a few lines changed, instead of one component with slots.
++- **Components defined inside components.** They remount and lose state on every parent render (`react-hooks/static-components`).
++- **Version mix-ups:** `forwardRef`, `Context.Provider` or `defaultProps` on function components in new React 19 code. Or `use`, `useActionState` or ref-as-prop in an 18 codebase.
++
++## When not to
++
++- Effects are correct for subscriptions (`useSyncExternalStore` for external stores), focus or scroll management, measuring layout, third-party widgets and analytics. Don't contort those into render logic.
++- Index keys are fine for static lists that never reorder and whose rows hold no state.
++- Passing a prop through two levels is fine. Don't add context or a store to save one hop.
++- Manual memoization is fine where profiling shows it helps, or where a non-compiled library needs a stable reference.
++- Don't convert class components, `forwardRef` or `Context.Provider` in an unrelated change.
++- Prototypes and one-off demo pages don't need the data-library or composition rules.
++
++## Checks
++
++The typescript pack's `eslint` hook covers React, unchanged; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: eslint   # the typescript pack's hook
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++```
++
++**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the rules below, run `npx eslint --suppress-all` again so only new violations fail.
++
++Extend the typescript pack's config in place. The hooks plugin goes into the existing TS and JS objects. Client UI gets one layering object; if the backend-service pack's transport object is also loaded, keep the two objects' globs disjoint:
++
++```js
++import reactHooks from "eslint-plugin-react-hooks";   // 7.x: configs.flat.recommended is the flat preset
++
++// TS object and JS object: append to their existing `extends`, and add one rule.
++extends: [/* ...existing, */ reactHooks.configs.flat.recommended],
++rules: { /* ...existing, */ "react-hooks/exhaustive-deps": "error" },
++
++const CLIENT_FORBIDDEN = [
++  "**/server/**", "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**",
++  "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
++];
++
++{
++  // Client UI (SPA): no persistence and no server code.
++  files: ["src/components/**", "src/features/**", "src/hooks/**", "src/pages/**"],
++  rules: {
++    "no-restricted-imports": ["error", { patterns: [{
++      group: CLIENT_FORBIDDEN,
++      allowTypeImports: true,
++      message: "Client UI runs in the browser: call the API, not the server or the database.",
++    }] }],
++  },
++},
++```
++
++- `flat.recommended` (eslint-plugin-react-hooks 7.x) contains `rules-of-hooks`, `exhaustive-deps` (warn by default; set to error above) and the compiler rules (`set-state-in-effect`, `static-components`, `purity`, `refs`, `immutability`…). Use `configs.recommended` only with legacy eslintrc. It works on ESLint 9 and 10.
++- **Service files:** without the prisma pack, `*.service.ts` files under these globs (e.g. `src/features/billing/billing.service.ts`) are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
++- **Layering:** a component that imports `../server/billing`, `@/lib/db` or `@prisma/client` fails. `import type` and imports of `@/api/client` pass. Backend transport files (`src/routes/**`) keep the backend-service pack's object, so `../server/app` stays legal there. In a Next.js App Router app, components can be server code: the nextjs pack replaces this object.
++- Index keys aren't covered by `react-hooks`. `eslint-plugin-react` (`react/no-array-index-key`) and `eslint-plugin-jsx-a11y` declare peer support only up to ESLint 9 (7.37.5, 6.10.2). Add them only on ESLint 9, and only if the project doesn't already have them.
+diff --git a/docs/conventions/sqlmodel.md b/docs/conventions/sqlmodel.md
+new file mode 100644
+index 0000000..54708e3
+--- /dev/null
++++ b/docs/conventions/sqlmodel.md
+@@ -0,0 +1,38 @@
++<!-- housekeeper pack sqlmodel, versions ">=0.0.45 <1.0", checked 2026-12-22 -->
++<!-- Drafted by clean-research from the SQLModel skill bundled in .claude/skills/sqlmodel (which follows the official SQLModel docs). Approved during setup without a separate web pass. -->
++## Idioms
++
++- **Import from `sqlmodel`:** `Field, Relationship, Session, SQLModel, select, col, func, delete`. Don't use SQLAlchemy's `declarative_base()`, `Mapped[...]`, `mapped_column()`, `relationship()` or `sessionmaker()` in normal code.
++- **Table models are `SQLModel, table=True`** with `Field()`. UUID keys use `Field(default_factory=uuid.uuid4, primary_key=True)`.
++- **Split model pattern for FastAPI:** `XBase` (shared fields), `X(XBase, table=True)`, `XCreate` (input), `XUpdate` (all optional, for PATCH), `XPublic` (output). Keep request and response-only fields out of table models. Never put a `table=True` class in a route signature or `response_model`.
++- **Queries:** `session.exec(select(...))`, never `session.execute` or `session.query`, and no `.scalars()` after selecting models. Primary-key lookup is `session.get(Model, id)`. Finish with `.all()`, `.first()`, `.one()` or `.one_or_none()`.
++- **Writes:** `session.add(obj)`, `session.commit()`, `session.refresh(obj)` when the caller needs DB defaults or generated ids.
++- **Build table rows from schemas** with `Model.model_validate(schema, update={...})`. For PATCH, `schema.model_dump(exclude_unset=True)` then `db_obj.sqlmodel_update(data, update=extra)`.
++- **Sessions:** open with `Session(engine)`, per request through a `yield` dependency. No `sessionmaker`.
++- **Datetimes (0.0.45+):** annotate `datetime`; SQLModel picks `UTCDateTime` and returns aware UTC values. Don't add `sa_type=DateTime(timezone=True)`; it bypasses that handling. Generate with `Field(default_factory=lambda: datetime.now(UTC))`. Supply aware datetimes in writes and filters.
++- **Relationships:** `Relationship(back_populates=...)`, link tables as `SQLModel, table=True` with composite primary keys and `link_model=`. Cascades pair `Relationship(cascade_delete=True)` with `Field(foreign_key=..., ondelete="CASCADE")`. `ondelete="SET NULL"` needs a nullable FK.
++- **Schema changes go through Alembic.** `SQLModel.metadata.create_all` is for tests and examples only, and only after every table model is imported.
++- **SQLAlchemy escape hatches** (`sa_type`, `sa_column`, `sa_column_kwargs`, `sa_relationship_kwargs`) only for one column or option SQLModel can't express. Don't drop to SQLAlchemy style for a whole model.
++
++## LLM anti-patterns
++
++- `session.query(...)`, `session.execute(select(...)).scalars()`, `sessionmaker`, or `Mapped[...]` columns in SQLModel code.
++- Using the table model as the request body or response model: clients can then set `id`, `owner_id` or `is_superuser`, and responses expose `hashed_password`.
++- `Optional[int]` primary keys with a default on a non-table schema, or required `id` on `Create` schemas.
++- `DateTime(timezone=True)` overrides, `datetime.utcnow()` and naive `datetime.now()`.
++- Relying on `create_all` instead of a migration; editing an applied migration.
++- Direct `Model(**data)` construction from untrusted input: it skips validation. Use `model_validate`.
++- Calling `session.commit()` inside helpers that a caller needs to compose into one transaction (see gap G3).
++- Lazy-loading relationships while serialising: return `XPublic` schemas built with `model_validate`, not table rows.
++
++## When not to
++
++- Don't add a repository or `BaseCRUD[T]` layer over SQLModel for a handful of operations. This project's `crud.py` functions are enough.
++- Don't split table models across files without `TYPE_CHECKING` imports and string annotations; keep related tables together (this project keeps them in `app/models.py`).
++- Don't convert existing SQLAlchemy-style code in unrelated changes.
++
++## Checks
++
++None dedicated. mypy (strict) and ty type-check models; Alembic autogenerate output is reviewed by the migrations reviewer.
++
++**Existing violations:** none known.
+diff --git a/docs/conventions/typescript.md b/docs/conventions/typescript.md
+new file mode 100644
+index 0000000..4a23ff7
+--- /dev/null
++++ b/docs/conventions/typescript.md
+@@ -0,0 +1,106 @@
++<!-- housekeeper pack typescript, versions ">=5.0 <8", checked 2026-12-20 -->
++## Idioms
++
++- **Plain JS projects get the same rules** minus the types: JSDoc types only where the project already uses `checkJs`, and the promise and module rules below apply in full.
++- **Narrow, don't assert.** `typeof`, `in`, `instanceof`, discriminated unions (`kind: "card" | "bank"`) and user-defined guards (`(x): x is Invoice`) give the compiler proof. `as` gives it a promise you might break.
++- **`unknown` at every boundary.** `JSON.parse`, `res.json()`, `req.body`, message payloads, `catch (err)`. Parse once into a typed value with the schema library the project already uses (zod, valibot, class-validator, ajv). If there is none, write a small guard; don't add a library for one boundary.
++
++  ```ts
++  const InvoiceCreate = z.object({ customerId: z.string().uuid(), amountMinor: z.number().int().positive() });
++  type InvoiceCreate = z.infer<typeof InvoiceCreate>;   // one source of truth: no hand-written twin interface
++  const body = InvoiceCreate.parse(req.body);            // unknown in, typed out
++  ```
++
++- **`satisfies`** (4.9+) checks a literal against a type without widening it: `const STATUS = { ... } satisfies Record<DomainErrorCode, number>`.
++- **Union literals over `enum`.** `type Status = "draft" | "paid"` or `as const` objects with `(typeof X)[keyof typeof X]`. They erase to nothing, work with `erasableSyntaxOnly` (5.8+) and Node's built-in type stripping, and don't produce numeric reverse mappings. Keep `enum` where the codebase already standardised on it.
++- **Exhaustive switches:** a `default` that assigns to `never` (`const _exhaustive: never = s`), or the `switch-exhaustiveness-check` rule. Adding a union member then breaks the build where it matters.
++- **Every promise is awaited, returned, or explicitly handed off** (`void queue.start()` with a comment why, or `.catch(log)`). Parallel work is `await Promise.all(items.map(fn))`, or `Promise.allSettled` when one failure must not cancel the rest. Sequential work is `for (const x of items) await fn(x)`.
++- **Import from the owning module**, not through an `index.ts` that re-exports a whole folder. Package entry points (`exports` in a library's `package.json`) are the one place a barrel belongs.
++- **Reuse map before new types.** Before declaring `interface User`, look for it: the shared/contracts package in a monorepo, the generated client (Prisma, OpenAPI, GraphQL codegen), the schema's `z.infer`. Derive variants with `Pick`, `Omit`, `Partial` and indexed access instead of copy-pasting fields.
++- **`import type`** for type-only imports (`verbatimModuleSyntax` makes it mandatory and keeps ESM output honest).
++- **Errors:** throw `Error` subclasses with a `cause` (`new PaymentFailed("…", { cause: err })`). In `catch (err)`, `err` is `unknown`; narrow with `instanceof` before reading `.message`.
++
++### Version notes
++
++- **TypeScript 6.0** changed the defaults to `strict: true`, `module: esnext`, `types: []` (list `"node"` etc. explicitly) and `rootDir` = the tsconfig's directory; **7.0** (native Go compiler, July 2026) keeps them. 6.0 deprecated and 7.0 removes: `baseUrl`, `target: es5`, `downlevelIteration`, `moduleResolution: node`/`node10`/`classic`, `module: amd/umd/system/none`, and `false` for `esModuleInterop`, `allowSyntheticDefaultImports` and `alwaysStrict`. Don't write tsconfigs with them; use `moduleResolution: "nodenext"` (Node) or `"bundler"` (Vite, esbuild, Next).
++- **TS 7 ships no compiler API**, so typescript-eslint (peer `typescript <6.1` as of 8.76) can't load it. The official side-by-side setup keeps `typescript` aliased to `@typescript/typescript6` for tools and installs 7 as `@typescript/native`; `tsc` comes from 7, `tsc6` from 6. Follow whichever the project has.
++
++## LLM anti-patterns
++
++- **`any` and `as` to make red squiggles go away:** `as any`, `as unknown as T`, `(err as Error).message`, `{} as Invoice`. Each hides a real gap. Fix the type, narrow, or parse.
++- **Non-null `!` sprinkled on lookups** (`map.get(id)!`, `arr.find(...)!`). Handle the missing case or throw a domain error.
++- **Hand-written interfaces that duplicate an existing type:** the DTO, the Prisma model, the API client's response type. They drift silently. Import or derive.
++- **Floating promises:** `sendEmail(user)` without `await` in an async handler. Errors become unhandled rejections (which crash Node by default) and the caller moves on before the work is done.
++- **`async` callbacks in `forEach`, `filter`, `some`, `reduce`.** `forEach` ignores the returned promises: nothing is awaited and errors escape. `filter(async ...)` keeps everything, because a promise is truthy.
++- **`await` in a loop over independent calls** where `Promise.all` was intended, or `Promise.all` over thousands of items with no concurrency limit (use the project's limiter, e.g. `p-limit`).
++- **`new Promise` around something that already returns a promise** (the explicit-construction anti-pattern). Wrap only callback APIs, or use `util.promisify` / the `node:*/promises` modules.
++- **New `index.ts` barrels in every folder.** They create import cycles, slow test startup and type checking, and defeat tree-shaking in some bundlers.
++- **`enum` for a set of strings in a codebase that uses unions**, and numeric enums serialised over the wire.
++- **`Function`, `Object`, `{}` as types**, `@ts-ignore` without a reason (use `// @ts-expect-error <why>`, which fails once the error is gone), and `// eslint-disable` for the whole file.
++
++## When not to
++
++- Don't add a validation library to a project that has none just for one boundary. A type guard is enough.
++- `as const`, `as` on DOM lookups (`as HTMLInputElement` after a known selector) and test fixtures (`partial as Invoice` in a unit test) are fine.
++- Don't rewrite existing `enum`s to unions in an unrelated change.
++- Fire-and-forget is legitimate for telemetry and background jobs started at boot. Mark it with `void` and a `.catch`.
++- Scripts and one-off migrations can skip the layering checks. They still await their promises.
++
++## Checks
++
++ESLint (flat config with typescript-eslint) and `tsc`, as `repo: local` hooks so they use the project's installed versions and plugins:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: local
++    hooks:
++      - id: eslint
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++      - id: tsc
++        name: tsc
++        entry: npx tsc --noEmit
++        language: system
++        pass_filenames: false
++        types_or: [ts, tsx]
++```
++
++**Existing violations:** ESLint's native bulk suppressions (ESLint ≥ 9.24). Run `npx eslint --fix --suppress-all` once and commit `eslint-suppressions.json`; later runs report only new violations. `--pass-on-unpruned-suppressions` (≥ 9.28) keeps a fixed violation from failing the commit; run `npx eslint --prune-suppressions` now and then to drop them. Only rules set to `"error"` are suppressed. `tsc` has none: wire it only if it passes today.
++
++`recommendedTypeChecked` brings `no-floating-promises`, `no-misused-promises` (async in `forEach`), `no-explicit-any` and the `no-unsafe-*` family.
++
++```js
++// eslint.config.mjs (ESLint 9+/10, flat config only). Merge into the existing config.
++import js from "@eslint/js";
++import { defineConfig } from "eslint/config";
++import tseslint from "typescript-eslint";
++
++export default defineConfig(
++  { ignores: ["dist/", "coverage/", "**/generated/"] },
++  {
++    files: ["**/*.{ts,tsx,mts,cts}"],
++    extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
++    languageOptions: { parserOptions: { projectService: true } },
++    rules: {
++      "@typescript-eslint/switch-exhaustiveness-check": "error",
++      "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "as", objectLiteralTypeAssertions: "never" }],
++    },
++  },
++  {
++    // Plain JS: no type info, so only non-type-aware rules.
++    files: ["**/*.{js,mjs,cjs,jsx}"],
++    extends: [js.configs.recommended],
++    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },  // or every .jsx file is a parsing error
++    rules: { "no-promise-executor-return": "error" },
++  },
++);
++```
++
++- Use `npx tsc -b` for project references, and the project's runner (`pnpm exec`, `yarn`) instead of `npx`. `tsc` checks the whole project, so the hook passes no file names.
++- `types_or` doesn't tag `.mts`/`.cts` files. If the project has them, use `files: '\.(m|c)?[jt]sx?$'` instead.
++- **Plain JS:** the TS object's `files` doesn't match `.js`, and `no-floating-promises`/`no-misused-promises` need type information. The JS object above keeps what works without types (`no-async-promise-executor` from `recommended`, `no-promise-executor-return`). To get the promise rules in JS, enable `allowJs` + `checkJs` in tsconfig and add the JS globs to the type-checked object.
++- Rule options don't merge across config objects: if two objects match one file, the later one's options for a rule replace the earlier one's.
++- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.
+diff --git a/docs/decisions/0001-thin-crud-in-routes.md b/docs/decisions/0001-thin-crud-in-routes.md
+new file mode 100644
+index 0000000..dfb8347
+--- /dev/null
++++ b/docs/decisions/0001-thin-crud-in-routes.md
+@@ -0,0 +1,9 @@
++# 0001: Routes may query the database directly for simple reads
++
++Date: 2026-12-22. Status: accepted.
++
++**Context:** The backend has no service or repository layer. Routes such as `read_users` run `session.exec(select(...))` for counts and listings, while `crud.py` holds user and item writes. It looks like logic in the transport layer, but it is the template's style and the backend-service pack's "thin CRUD" relaxation applies.
++
++**Decision:** Simple reads and counts may stay in route functions. Anything with a business rule, a write to users or items, a second caller, or a side effect goes to `crud.py`. Don't add a service or repository layer, a `BaseCRUD` class or domain-error mapping for this reason alone.
++
++**Consequences:** Don't "fix" existing routes by moving their queries. Revisit when a second feature needs the same query or a route grows rules, at which point a service layer is introduced project-wide through `clean-audit`, not for one route.
+diff --git a/docs/flows/login-session.md b/docs/flows/login-session.md
+new file mode 100644
+index 0000000..603b4b5
+--- /dev/null
++++ b/docs/flows/login-session.md
+@@ -0,0 +1,41 @@
++# Flow: login and session
++
++A user posts email and password, receives a JWT, and sends it as a bearer token on later requests. It starts at `POST /api/v1/login/access-token` and ends when the token expires. There is no logout on the server.
++
++Code: `backend/app/api/routes/login.py`, `backend/app/api/deps.py`, `backend/app/core/security.py`, `crud.authenticate` in `backend/app/crud.py`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| anonymous | authenticated (token issued) | valid email and password, user active | `login.py` `login_access_token`, `crud.authenticate` |
++| anonymous | anonymous | wrong password or unknown email (400) | `crud.authenticate` returns `None` |
++| anonymous | anonymous | inactive user (400) | `login.py` |
++| authenticated | authenticated | request with valid bearer token | `deps.get_current_user` |
++| authenticated | rejected | invalid or expired token (403), user missing (404), user inactive (400) | `deps.get_current_user` |
++| authenticated | superuser access | `is_superuser` true | `deps.get_current_active_superuser` (403 otherwise) |
++
++Terminal states: token expired (`ACCESS_TOKEN_EXPIRE_MINUTES`, default 8 days).
++
++## Invariants
++
++- The token is HS256, signed with `settings.SECRET_KEY`, carries `sub` (user id) and `exp`, and decode pins `algorithms=[security.ALGORITHM]`.
++- Every protected route resolves the user through `get_current_user`; an inactive user never passes.
++- Unknown-email login still runs a password verification against `DUMMY_HASH`, so response time doesn't reveal accounts.
++- Wrong email and wrong password give the same 400 message.
++- Hashes are upgraded on login when `verify_and_update` returns a new hash.
++- A password hash or token is never logged or returned.
++
++## Idempotency and retries
++
++- Login can run any number of times; each call issues a new independent token. Nothing is revoked.
++- Retried by: the user or the frontend. No rate limit (gap G2).
++- On failure halfway: no state change except a possible hash upgrade commit.
++
++## Money and time rules
++
++- Time: `exp` is UTC (`datetime.now(UTC)`); lifetime from `ACCESS_TOKEN_EXPIRE_MINUTES`.
++
++## External systems
++
++- None. The frontend stores the token (`frontend/src/hooks/useAuth.ts`) and sends it on each call.
+diff --git a/docs/flows/password-reset.md b/docs/flows/password-reset.md
+new file mode 100644
+index 0000000..92b213a
+--- /dev/null
++++ b/docs/flows/password-reset.md
+@@ -0,0 +1,39 @@
++# Flow: password reset
++
++A user asks for a reset link by email, then submits a new password with the emailed token. It starts at `POST /api/v1/password-recovery/{email}` and ends at `POST /api/v1/reset-password/`.
++
++Code: `backend/app/api/routes/login.py`, `generate_password_reset_token` and `verify_password_reset_token` in `backend/app/utils.py`, `crud.update_user`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| no request | token emailed | recovery request for an existing email | `login.py` `recover_password` |
++| no request | no request | recovery request for an unknown email (same 200 message) | `login.py` |
++| token emailed | password changed | valid token, existing active user | `login.py` `reset_password`, `crud.update_user` |
++| token emailed | token emailed | invalid, expired or unknown-user token (400, same "Invalid token") | `login.py` |
++| token emailed | rejected | user inactive (400) | `login.py` |
++
++Terminal states: password changed; token expiry (`EMAIL_RESET_TOKEN_EXPIRE_HOURS`, 48).
++
++## Invariants
++
++- The recovery response is identical whether or not the email exists.
++- The reset token is a signed JWT with `exp` and `sub` = email, verified with `SECRET_KEY`; the new password is hashed in `crud.update_user`.
++- An unknown user and an invalid token return the same error.
++- `password-recovery-html-content` is superuser-only and is the one route that exposes a reset link in a response.
++- Tokens, links and new passwords are never logged.
++
++## Idempotency and retries
++
++- Steps that can run twice: both calls. A reset token isn't single-use: it can be replayed until it expires (gap G2).
++- Retried by: the user. No rate limit on recovery.
++- On failure halfway: the email may be sent without the user acting; the password only changes on a committed `update_user`.
++
++## Money and time rules
++
++- Time: token expiry is 48 hours, UTC.
++
++## External systems
++
++- SMTP (`send_email`, `backend/app/utils.py`): we send the reset link; delivery isn't verified. Skipped when `settings.emails_enabled` is false.
+-- 
+2.56.1
+

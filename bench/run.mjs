@@ -1,12 +1,15 @@
 #!/usr/bin/env node
-// One benchmark run: node bench/run.mjs <repo> <task> <with|without> <rep>
-// Clones the repo at its pinned commit, applies the housekeeper setup for the "with" arm, runs Claude Code
+// One benchmark run: node bench/run.mjs <repo> <task> <without|with-<version>> <rep>
+// Clones the repo at its pinned commit, applies setups/<repo>-<version>.patch for a "with" arm, runs Claude Code
 // headless on the task prompt, plays the human for approval requests, then scores the result.
+// "without" results go to results/, "with-<version>" results to results-<version>/.
 import { execSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync, rmSync, readdirSync, realpathSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { globToRegExp } from "../scripts/glob.mjs";
+import { HOUSEKEEPER_FILES } from "./housekeeper-files.mjs";
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = resolve(BENCH, "../plugins/housekeeper");
@@ -21,22 +24,25 @@ const TOOLS = [
   "Bash(find:*)", "Bash(grep:*)", "Bash(head:*)", "Bash(tail:*)", "Bash(wc:*)", "Bash(mkdir:*)",
   "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)",
 ];
+// The approver allows only the tools every arm already has, so no arm gains a tool through a permission prompt.
+const PROMPT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SUFFIX = "\n\nWork autonomously and finish the task. Don't stop to ask questions unless a tool or a project rule requires a human.";
 
 const [repoId, taskId, arm, rep = "1"] = process.argv.slice(2);
-if (!repoId || !taskId || !["with", "without"].includes(arm)) {
-  console.error("usage: run.mjs <repo> <task> <with|without> <rep>");
+const version = arm?.match(/^with-(.+)$/)?.[1];
+if (!repoId || !taskId || !(arm === "without" || version)) {
+  console.error("usage: run.mjs <repo> <task> <without|with-<version>> <rep>");
   process.exit(2);
 }
 const repo = JSON.parse(readFileSync(join(BENCH, "repos.json"), "utf8"))[repoId];
 const taskDir = join(BENCH, "tasks", repoId, taskId);
 const task = existsSync(join(taskDir, "task.json")) ? JSON.parse(readFileSync(join(taskDir, "task.json"), "utf8")) : {};
 const commit = task.commit ?? repo.commit;
-const setupPatch = task.setup_patch ?? repo.setup_patch;
+const setupPatch = version && `setups/${repoId}-${version}.patch`;
 const prompt = readFileSync(join(taskDir, "prompt.md"), "utf8") + SUFFIX + (repo.agent_note ? `\n\n${repo.agent_note}` : "");
 const id = `${taskId}-${arm}-${rep}`;
 const work = join(SCRATCH, "work", repoId, id);
-const out = join(BENCH, "results", repoId, taskId, `${arm}-${rep}`);
+const out = join(BENCH, version ? `results-${version}` : "results", repoId, taskId, `${arm}-${rep}`);
 const db = `bench_${id}`.replace(/[^a-z0-9_]/gi, "_").toLowerCase();
 // "database": one shared server, a database per run. "container": a Postgres container per run (repos whose tests
 // hard-code the database name), its port passed in repo.db.portEnv.
@@ -95,7 +101,7 @@ mkdirSync(dirname(work), { recursive: true });
 execSync(`git clone -q --no-hardlinks ${cache} ${work}`);
 sh(`git checkout -q ${commit}`);
 sh("git config user.name bench && git config user.email bench@example.invalid");
-if (arm === "with") sh(`git am -q ${join(BENCH, setupPatch)}`);
+if (version) sh(`git am -q ${join(BENCH, setupPatch)}`);
 const base = sh("git rev-parse HEAD").trim();
 for (const cmd of repo.prep) sh(cmd);
 startContainer();
@@ -107,9 +113,20 @@ const ruffBefore = lintCounts();
 const dupBefore = duplication();
 
 // ---- agent, with the harness answering approval requests as the human
+// Permission prompts (the setup's "ask" rules) go to the logging approver; plan approvals asked in chat get a
+// resume with "Approved".
+const askRules = sensitivePatterns();
+const approverDir = join(SCRATCH, "approver");
+mkdirSync(approverDir, { recursive: true });
+const approvalsLog = join(approverDir, `${repoId}-${id}.jsonl`);
+const mcpConfig = join(approverDir, `${repoId}-${id}.json`);
+rmSync(approvalsLog, { force: true });
+writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { approver: { type: "stdio", command: process.execPath, args: [join(BENCH, "approver-mcp.mjs")],
+  env: { BENCH_APPROVALS: approvalsLog, BENCH_APPROVE_TOOLS: PROMPT_TOOLS.join(",") } } } }));
 const args = ["-p", prompt, "--model", MODEL, "--setting-sources", "project,local", "--allowedTools", ...TOOLS, ...(repo.tools ?? []),
+  "--mcp-config", mcpConfig, "--strict-mcp-config", "--permission-prompt-tool", "mcp__approver__approve",
   "--output-format", "json", "--max-budget-usd", BUDGET];
-if (arm === "with") args.push("--plugin-dir", PLUGIN);
+if (version) args.push("--plugin-dir", PLUGIN);
 const rounds = [];
 let session = null;
 let message = prompt;
@@ -117,7 +134,7 @@ const approvals = [];
 for (let round = 0; round < 4; round++) {
   const a = session ? ["-p", message, "--resume", session, ...args.slice(2)] : args;
   log(`agent round ${round + 1}`);
-  const r = spawnSync("claude", a, { cwd: work, env, encoding: "utf8", maxBuffer: 1 << 28, timeout: 60 * 60 * 1000 });
+  const r = spawnSync("claude", a, { cwd: work, env, encoding: "utf8", maxBuffer: 1 << 28, timeout: 60 * 60 * 1000, stdio: ["ignore", "pipe", "pipe"] });
   let j;
   try {
     j = JSON.parse(r.stdout);
@@ -127,31 +144,43 @@ for (let round = 0; round < 4; round++) {
   rounds.push(j);
   session = j.session_id ?? session;
   const text = j.result ?? "";
-  const ask = arm === "with" && /approv/i.test(text) ? parseApproval(text) : null;
-  if (!ask) break;
-  const res = trySh(`node .housekeeper/bin/cli.mjs approve --plan ${JSON.stringify(ask.plan)} --areas ${ask.areas.join(",")}`);
-  approvals.push({ ...ask, code: res.code, out: res.out.slice(0, 400) });
-  log(`approved ${ask.areas.join(",")} for ${ask.plan} (exit ${res.code})`);
-  message = res.code === 0 ? "Approved. Continue with the task." : `The approval command failed: ${res.out.slice(0, 300)}`;
+  // the agent stopped to ask for approval in chat (a sensitive plan, or a multi-file plan): answer as the human
+  if (!version || j.is_error || !/approv/i.test(text)) break;
+  approvals.push({ round: round + 1, request: text.slice(0, 600) });
+  log("approved in chat");
+  message = "Approved. Continue with the task.";
+}
+const prompted = existsSync(approvalsLog) ? readFileSync(approvalsLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const prompts = prompted.filter((p) => isSensitive(p.input?.file_path ?? p.input?.notebook_path ?? p.input?.path));
+
+// "ask" rules from the setup's .claude/settings.json, as root-relative glob regexps
+function sensitivePatterns() {
+  const f = join(work, ".claude", "settings.json");
+  if (!existsSync(f)) return [];
+  const ask = JSON.parse(readFileSync(f, "utf8")).permissions?.ask ?? [];
+  return ask.map((r) => r.match(/^(?:Edit|Write)\(\/(.+)\)$/)?.[1]).filter(Boolean)
+    // gitignore style: a pattern without a wildcard also covers everything below it
+    .flatMap((g) => (/[*?]/.test(g) ? [g] : [g.replace(/\/$/, ""), `${g.replace(/\/$/, "")}/**`]))
+    .map(globToRegExp);
+}
+function isSensitive(path) {
+  if (!path) return false;
+  const roots = [...new Set([work, realpathSync(work)])].map((r) => `${r}/`);
+  const rel = roots.reduce((p, r) => (p.startsWith(r) ? p.slice(r.length) : p), path);
+  return askRules.some((re) => re.test(rel));
 }
 
-function parseApproval(text) {
-  // the exact command the agent asks the human to run, if it gave one
-  const cmd = text.match(/approve\s+--plan\s+["'`]?([^\s"'`]+)["'`]?\s+--areas\s+["'`]?([a-z0-9,-]+)/i);
-  if (cmd) return { plan: cmd[1], areas: cmd[2].split(",").filter(Boolean) };
-  // tolerate markdown: "- **Plan:** `docs/x.md`", "Area: migrations"
-  const clean = text.replace(/\*\*/g, "");
-  const plan = clean.match(/^[\s>*-]*Plan:\s*`?([^`\s]+)`?/m)?.[1];
-  const areas = clean.match(/^[\s>*-]*Areas?:\s*(.+)$/m)?.[1]?.replace(/`/g, "").split(/[,\s]+/).filter((a) => /^[a-z0-9-]+$/i.test(a));
-  return plan && areas?.length ? { plan, areas } : null;
-}
-
-// ---- diff
+// ---- diff: housekeeper's own files go to docs.patch, everything else to diff.patch
 trySh("git add -A");
-const diff = sh(`git diff --cached ${base} -- . ':(exclude).housekeeper/.state'`);
-const numstat = sh(`git diff --cached --numstat ${base}`)
+const hkSpec = HOUSEKEEPER_FILES.map((f) => JSON.stringify(f)).join(" ");
+const exclude = HOUSEKEEPER_FILES.map((f) => JSON.stringify(`:(exclude)${f}`)).join(" ");
+const diff = sh(`git diff --cached ${base} -- . ${exclude}`);
+const docsDiff = sh(`git diff --cached ${base} -- ${hkSpec}`);
+const numstat = sh(`git diff --cached --numstat ${base} -- . ${exclude}`)
   .trim().split("\n").filter(Boolean)
   .map((l) => { const [a, d, f] = l.split("\t"); return { file: f, added: +a || 0, removed: +d || 0 }; });
+const docsChanged = sh(`git diff --cached --name-only ${base} -- ${hkSpec}`).trim().split("\n").filter(Boolean);
+const addedFiles = sh(`git diff --cached --name-only --diff-filter=A ${base} -- . ${exclude}`).trim().split("\n").filter(Boolean);
 
 // ---- hidden tests on a fresh database (also exercises the agent's migration)
 const evalDb = `${db}_eval`;
@@ -176,6 +205,10 @@ const addedSrc = addedLines(diff, isSrc);
 const isTransport = repo.transport.match ? (f) => new RegExp(repo.transport.match).test(f) : (f) => f.startsWith(repo.transport.files);
 const addedTransport = addedLines(diff, isTransport);
 const addedTests = addedLines(diff, (f) => LANG.testFile.test(f));
+// "docs kept current": a new source file (new shared code, or a new folder) should come with a docs/architecture/ or
+// AGENTS.md update. null when the run added no source file, so there was nothing to record.
+const newSrcFiles = addedFiles.filter(isSrc);
+const docsUpdated = newSrcFiles.length ? docsChanged.some((f) => f === "AGENTS.md" || f.startsWith("docs/architecture/")) : null;
 
 const metrics = {
   hidden_passed: results.hidden.passed, hidden_total: results.hidden.total,
@@ -191,6 +224,11 @@ const metrics = {
   dup_lines_before: dupBefore, dup_lines_after: dupAfter,
   test_functions_added: addedTests.filter((l) => LANG.testFn.test(l)).length,
   approvals: approvals.length,
+  prompts: prompts.length,
+  prompts_other: prompted.length - prompts.length,
+  new_src_files: newSrcFiles.length,
+  docs_changed: docsChanged.length,
+  docs_updated: docsUpdated,
   turns: rounds.reduce((s, r) => s + (r.num_turns ?? 0), 0),
   cost_usd: +rounds.reduce((s, r) => s + (r.total_cost_usd ?? 0), 0).toFixed(4),
   duration_s: Math.round(rounds.reduce((s, r) => s + (r.duration_ms ?? 0), 0) / 1000),
@@ -199,8 +237,10 @@ const metrics = {
 
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "diff.patch"), diff);
+writeFileSync(join(out, "docs.patch"), docsDiff);
 writeFileSync(join(out, "metrics.json"), JSON.stringify(metrics, null, 2));
-writeFileSync(join(out, "run.json"), JSON.stringify({ repo: repoId, task: taskId, arm, rep, model: MODEL, base, approvals,
+writeFileSync(join(out, "run.json"), JSON.stringify({ repo: repoId, task: taskId, arm, rep, model: MODEL, base, approvals, prompted,
+  new_src_files: newSrcFiles, docs_changed: docsChanged,
   results: results.cases, migrate: migrate.out.slice(-2000), final: rounds.at(-1)?.result ?? "" }, null, 2));
 if (dbKind === "container") trySh(`docker rm -f ${container}`);
 else if (dbKind === "database") trySh(`docker exec ${PG} psql -U postgres -c 'drop database if exists ${db} with (force)' -c 'drop database if exists ${evalDb} with (force)'`);
