@@ -14,7 +14,7 @@ detect:
 
 - **Plain JS projects get the same rules** minus the types: JSDoc types only where the project already uses `checkJs`, and the promise and module rules below apply in full.
 - **Narrow, don't assert.** `typeof`, `in`, `instanceof`, discriminated unions (`kind: "card" | "bank"`) and user-defined guards (`(x): x is Invoice`) give the compiler proof. `as` gives it a promise you might break.
-- **`unknown` at every boundary.** `JSON.parse`, `res.json()`, `req.body`, message payloads, `catch (err)`. Parse once into a typed value with the schema library the project already uses (zod, valibot, class-validator, ajv). If there is none, write a small guard; don't add a library for one endpoint.
+- **`unknown` at every boundary.** `JSON.parse`, `res.json()`, `req.body`, message payloads, `catch (err)`. Parse once into a typed value with the schema library the project already uses (zod, valibot, class-validator, ajv). If there is none, write a small guard; don't add a library for one boundary.
 
   ```ts
   const InvoiceCreate = z.object({ customerId: z.string().uuid(), amountMinor: z.number().int().positive() });
@@ -41,7 +41,7 @@ detect:
 - **`any` and `as` to make red squiggles go away:** `as any`, `as unknown as T`, `(err as Error).message`, `{} as Invoice`. Each hides a real gap. Fix the type, narrow, or parse.
 - **Non-null `!` sprinkled on lookups** (`map.get(id)!`, `arr.find(...)!`). Handle the missing case or throw a domain error.
 - **Hand-written interfaces that duplicate an existing type:** the DTO, the Prisma model, the API client's response type. They drift silently. Import or derive.
-- **Floating promises:** `sendEmail(user)` without `await` in a request handler. Errors become unhandled rejections (which crash Node by default) and the response returns before the work is done.
+- **Floating promises:** `sendEmail(user)` without `await` in an async handler. Errors become unhandled rejections (which crash Node by default) and the caller moves on before the work is done.
 - **`async` callbacks in `forEach`, `filter`, `some`, `reduce`.** `forEach` ignores the returned promises: nothing is awaited and errors escape. `filter(async ...)` keeps everything, because a promise is truthy.
 - **`await` in a loop over independent calls** where `Promise.all` was intended, or `Promise.all` over thousands of items with no concurrency limit (use the project's limiter, e.g. `p-limit`).
 - **`new Promise` around something that already returns a promise** (the explicit-construction anti-pattern). Wrap only callback APIs, or use `util.promisify` / the `node:*/promises` modules.
@@ -114,4 +114,4 @@ export default defineConfig(
 - `types_or` doesn't tag `.mts`/`.cts` files. If the project has them, use `files: '\.(m|c)?[jt]sx?$'` instead.
 - **Plain JS:** the TS object's `files` doesn't match `.js`, and `no-floating-promises`/`no-misused-promises` need type information. The JS object above keeps what works without types (`no-async-promise-executor` from `recommended`, `no-promise-executor-return`). To get the promise rules in JS, enable `allowJs` + `checkJs` in tsconfig and add the JS globs to the type-checked object.
 - Rule options don't merge across config objects: if two objects match one file, the later one's options for a rule replace the earlier one's.
-- To enforce component boundaries with lint, see the domain pack's Structure section.
+- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.

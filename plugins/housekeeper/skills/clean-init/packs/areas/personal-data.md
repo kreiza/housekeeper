@@ -22,7 +22,7 @@ Review every change under these paths against this list. Treat a "no" as a block
   - All transport uses TLS, including internal service calls and connections to the database, queue and backups.
   - New copies are findings: caches, search indexes, data-warehouse loads, backups, exports, test databases.
 - **Reads are access-checked and audited, not only writes.**
-  - Every endpoint or query that returns personal data checks that this caller may see this subject's record (object-level authorisation), not only that they're logged in.
+  - Every entry point or query that returns personal data checks that this caller may see this subject's record (object-level authorisation), not only that they're logged in.
   - Reads of special-category or health records, bulk reads and exports write an audit entry: who, which subject or query, when, why if the system records a reason. Audit logs hold ids, not the data itself.
   - Admin, support and "impersonate" tools are in scope.
 - **Retention and deletion paths exist.**

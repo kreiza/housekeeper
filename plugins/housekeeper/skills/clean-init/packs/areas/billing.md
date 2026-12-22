@@ -1,21 +1,21 @@
 ---
 id: billing
 layer: area
-summary: Review brief for code that moves, stores or computes money
+summary: Review brief for the code that handles the money flow, where money is charged, moved, stored or computed
 detect:
-  paths: ["**/billing/**", "**/*billing*", "**/payment*", "**/invoice*", "**/stripe*"]
+  paths: ["**/billing/**", "**/Billing/**", "**/payments/**", "**/*billing*", "**/*Billing*", "**/payment*", "**/Payment*", "**/invoice*", "**/Invoice*", "**/stripe*"]
 ---
 ## Review brief
 
-Review every change under these paths against this list. Treat a "no" as a blocking finding unless a decision record (`docs/decisions/`) records an exception.
+Review every change to the code that handles the money flow against this list. Treat a "no" as a blocking finding unless a decision record (`docs/decisions/`) records an exception.
 
 - **Money type.**
-  - Amounts are `Decimal` or integer minor units (cents), never `float`.
+  - Amounts are a decimal type (`Decimal`, `BigDecimal`, C# `decimal`) or integer minor units (cents), never a binary float.
   - This holds in models, schemas, DB columns, function signatures, and arithmetic like `amount * 1.0`.
   - Every amount travels with its currency. No bare `amount: Decimal` crossing a function boundary.
   - Totals over mixed currencies are an error, not a sum.
 - **Rounding is explicit and happens once.**
-  - The rounding mode is named, and amounts are quantized to the currency's exponent (`amount.quantize(Decimal(1).scaleb(-exponent), ROUND_HALF_EVEN)` or the project's rule).
+  - The rounding mode is named, and amounts are quantized to the currency's exponent (for example Python's `amount.quantize(Decimal(1).scaleb(-exponent), ROUND_HALF_EVEN)`, Java's `setScale(exponent, RoundingMode.HALF_EVEN)`, or the project's rule).
   - Minor-unit conversion uses the currency's ISO 4217 exponent (JPY 0, USD 2, KWD 3), never a hard-coded `100`.
   - Unit prices and tax rates may carry more precision. Round when the amount is settled.
   - It's applied at a defined point (per line or per invoice, as the business decides), not in each intermediate step.
@@ -63,8 +63,9 @@ Review every change under these paths against this list. Treat a "no" as a block
 
 Init proposes these defaults. The project confirms or edits them in the area's reviewer.
 
-- `**/billing/**`
-- `**/*billing*`
-- `**/payment*`
-- `**/invoice*`
-- `**/stripe*`
+Hints for common layouts. Keep the ones that match this repo and add its own names.
+
+- `**/billing/**`, `**/payments/**` (package or module folders)
+- `**/Billing/**`, `**/*Billing*`, `**/Payment*`, `**/Invoice*` (C# and Java projects and class files)
+- `**/*billing*`, `**/payment*`, `**/invoice*` (file names such as `invoice_billing.go` or `payment.ts`)
+- `**/stripe*` (payment provider adapters)

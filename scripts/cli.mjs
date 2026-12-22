@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 import { realpathSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve, join } from "node:path";
+import { resolve, join, relative } from "node:path";
 import { loadPacks, validatePacks, INDEX_FILE } from "./packs.mjs";
 import { renderIndex } from "./index.mjs";
 import { validateSkills } from "./skills-check.mjs";
 import { runFreshness } from "./freshness.mjs";
+import { findWebTerms, neutralScope } from "./neutral.mjs";
 
 // Each handler takes args and returns an exit code (or a promise of one). Later tasks add commands here.
 export const commands = {
@@ -44,6 +45,28 @@ export const commands = {
       return 1;
     }
     console.log("ok: skills valid");
+    return 0;
+  },
+  "check-neutral"(args) {
+    const dir = args.find((a) => !a.startsWith("--"));
+    if (!dir) {
+      console.error("usage: check-neutral <pluginDir>");
+      return 2;
+    }
+    if (!existsSync(join(resolve(dir), "skills"))) {
+      console.error(`no skills directory in: ${dir}`);
+      return 2;
+    }
+    const files = neutralScope(resolve(dir));
+    const hits = files.flatMap((f) =>
+      findWebTerms(readFileSync(f, "utf8")).map((h) => `${join(dir, relative(resolve(dir), f))}:${h.line}: "${h.term}"`),
+    );
+    if (hits.length) {
+      console.log(hits.join("\n"));
+      console.log("reword these lines neutrally; mark a line <!-- neutral-ok --> only when the term is one example among three or more domains");
+      return 1;
+    }
+    console.log(`ok: ${files.length} files use neutral wording`);
     return 0;
   },
   index(args) {

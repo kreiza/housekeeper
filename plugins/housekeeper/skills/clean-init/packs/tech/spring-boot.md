@@ -84,7 +84,7 @@ detect:
 
 ## Checks
 
-**ArchUnit**, in the java pack's single `archunit` hook (store setup as in the java pack). In Spring projects, this rule **replaces** the java pack's `transport_does_not_touch_persistence`: delete that field. Both of its lists are a strict superset of the java pack's.
+**ArchUnit**, in the java pack's single `archunit` hook (store setup as in the java pack). In Spring projects, add this rule next to the java pack's core rule, in the same test class.
 
 ```yaml
   - repo: local
@@ -99,8 +99,8 @@ detect:
 
 **Existing violations:** ArchUnit's native baseline, `FreezingArchRule`, as in the java pack.
 
-- **Transport:** any `@Controller`/`@RestController` (so package-by-feature layouts are covered), plus everything in the java pack's transport packages (functional `RouterFunction` handlers, WebFlux handlers).
-- **Persistence:** the java pack's packages, plus `org.springframework.orm`/`r2dbc`, Spring Data repositories, `@Repository` beans, MyBatis `@Mapper` interfaces and `@Entity` types. Spring Data's `Pageable`/`Page` (`org.springframework.data.domain`) stay allowed.
+- **Transport:** any `@Controller`/`@RestController` (so package-by-feature layouts are covered), plus the `..web..`, `..controller..` and `..rest..` packages (functional `RouterFunction` handlers, WebFlux handlers).
+- **Persistence:** JDBC, JPA, jOOQ, Jdbi and MyBatis packages, plus `org.springframework.orm`/`r2dbc`, Spring Data repositories, `@Repository` beans, MyBatis `@Mapper` interfaces and `@Entity` types. Spring Data's `Pageable`/`Page` (`org.springframework.data.domain`) stay allowed.
 - **Server-rendered MVC** (Thymeleaf, JSP) where entities are form-backing `@ModelAttribute`s: drop the `@Entity` clause, or the whole app freezes. The rule still blocks repositories in controllers. Keep `@InitBinder` `setAllowedFields(...)` on every form.
 
 ```java

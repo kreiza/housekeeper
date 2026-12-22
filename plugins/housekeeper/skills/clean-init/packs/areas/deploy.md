@@ -22,7 +22,7 @@ Review every change under these paths against this list. Treat a "no" as a block
   - Helm charts, Terraform providers and modules have version constraints, and the lock file (`.terraform.lock.hcl`) is committed.
 - **Resources are bounded.**
   - Every container sets CPU and memory requests, and a memory limit.
-  - Liveness and readiness probes exist and point at the right endpoints. A probe change can take a whole service down.
+  - Liveness and readiness probes exist and check the right thing (a health path, port or command). A probe change can take a whole service down.
 - **There is a rollback path.**
   - The change can be undone by redeploying the previous version: the previous image or chart version still exists, and the deploy isn't one-way.
   - Schema or data changes that a rollback can't undo are flagged, and ordered expand-then-contract with the migrations area.

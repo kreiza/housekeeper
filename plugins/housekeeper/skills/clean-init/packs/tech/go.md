@@ -114,4 +114,4 @@ linters:
 - The hook uses `language: golang`, so pre-commit builds golangci-lint at `rev`. Keep `rev` in step with the version CI uses.
 - `--fix` rewrites files during the commit; review the diff it leaves before committing again.
 - `go vet` runs the full vet suite (`printf`, `copylocks`, `lostcancel`, `waitgroup`, `hostport`), and some checks follow the `go` line.
-- To enforce component boundaries with lint, see the domain pack's Structure section. Keep every depguard rule in this one `.golangci.yml`.
+- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one. Keep every depguard rule in this one `.golangci.yml`.

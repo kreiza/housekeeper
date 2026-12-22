@@ -6,7 +6,7 @@ versions: ">=17"
 upstream: endoflife:eclipse-temurin
 checked: 2026-12-20
 applies: ["**/*.java"]
-summary: Records, Optional only as a return type, exceptions that keep their cause and current-LTS idioms for Java, with ArchUnit layering and PMD checks
+summary: Records, Optional only as a return type, exceptions that keep their cause and current-LTS idioms for Java, with ArchUnit boundary and PMD checks
 detect:
   files: [pom.xml, build.gradle, build.gradle.kts, "**/pom.xml", "**/build.gradle", "**/build.gradle.kts"]
 ---
@@ -71,7 +71,7 @@ detect:
 - Use older idioms on older release levels. A Java 17 codebase has no `switch` patterns, and preview features need `--enable-preview` on every compile and run.
 - Records are not JPA entities (they are final and have no no-arg constructor); see the jpa-hibernate pack. A record with ten optional components is better as a class with a builder.
 - Declaring a checked exception is right when callers really handle it (a parser's `ParseException`, a retryable client error). Don't wrap it just to avoid the `throws`.
-- Libraries, CLIs and batch jobs without transport and persistence packages skip the layering rule.
+- Projects with no separate core package skip the boundary rule.
 
 ## Checks
 
@@ -98,28 +98,26 @@ repos:
 
 **Existing violations:** ArchUnit's native baseline: `FreezingArchRule` records existing violations in `archunit_store/` (commit it). Later runs fail only on new ones, and fixed ones drop out of the store automatically. PMD has none: pre-commit runs it on changed files only (appended after `-d`). When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
 
-**ArchUnit layering test.** In Spring projects, the spring-boot pack's rule replaces this one: delete this field rather than keeping both. Its lists are a superset of these.
+**ArchUnit boundary test.** It encodes one component boundary of the kind the domain pack's Structure section describes: the core, which holds the rules, doesn't depend on packages that do I/O or drive a UI. Rename the packages to this project's. Framework packs (spring-boot) add their own rule to the same class.
 
 ```java
 // src/test/java/com/example/ArchitectureTest.java (test dep: com.tngtech.archunit:archunit-junit5)
 @AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
-  static final String[] TRANSPORT = {"..web..", "..controller..", "..rest.."};
-  static final String[] PERSISTENCE = {"..repository..", "..persistence..", "org.hibernate..",
-      "java.sql..", "javax.sql..", "org.jooq..", "org.jdbi..", "org.mybatis..", "org.apache.ibatis..", "..mapper..",
-      "org.springframework.jdbc.."};
+  static final String[] CORE = {"..core..", "..domain.."};
+  static final String[] IO_AND_UI = {"..persistence..", "..adapter..", "..ui..", "java.sql..", "javax.sql..",
+      "java.net.http..", "javax.swing..", "javafx..", "org.hibernate.."};
 
   @ArchTest
-  static final ArchRule transport_does_not_touch_persistence = FreezingArchRule.freeze(
-      noClasses().that().resideInAnyPackage(TRANSPORT)
-          .should().dependOnClassesThat().resideInAnyPackage(PERSISTENCE)
-          .because("transport calls services; only repositories touch persistence"));
+  static final ArchRule core_does_no_io = FreezingArchRule.freeze(
+      noClasses().that().resideInAnyPackage(CORE)
+          .should().dependOnClassesThat().resideInAnyPackage(IO_AND_UI)
+          .because("the core holds the rules; adapters do the I/O and the UI"));
 }
 ```
 
 - Every JVM pack's ArchUnit rule lives in the same test class and runs through this single `archunit` hook; keep the entry that matches the build. `..persistence..` also matches `jakarta.persistence` and `javax.persistence` (`EntityManager`, `@PersistenceContext`).
 - Create the store once, then commit it. Set `freeze.store.default.allowStoreCreation=true` in `src/test/resources/archunit.properties`, or pass `-Darchunit.freeze.store.default.allowStoreCreation=true` (Maven passes it through; Gradle's test JVM doesn't). Then remove the setting: without it, a missing store fails the build (`StoreInitializationFailedException`) instead of silently freezing everything.
-- `..mapper..` is for MyBatis mapper interfaces. If that package holds MapStruct DTO mappers, which controllers may use, remove it and rely on `org.apache.ibatis..` (and on `@Mapper` in the spring-boot rule).
 - A brand-new frozen rule records whatever violates it on its first run. Accept current violations deliberately with `-Darchunit.freeze.refreeze=true`.
 
 **PMD 7.** The ruleset covers the exception anti-patterns (swallowed, flattened or raw exceptions, `printStackTrace`) plus a few hygiene rules. `Optional` misuse, records, sealed switches and stream style have no PMD rule here; review covers them.

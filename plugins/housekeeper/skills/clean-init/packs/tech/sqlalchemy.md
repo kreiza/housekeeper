@@ -61,6 +61,7 @@ detect:
   Back the guard with `CHECK (paid <= total)` in the DB.
 - **`expire_on_commit=False`** on the sessionmaker when objects are read after commit (always with `AsyncSession`).
 - **`text()` only with bound parameters:** `text("... WHERE id = :id")` with `{"id": invoice_id}`.
+- **Alembic migrations** (see the migrations area pack). Its sensitive paths include `alembic/**` when the folder isn't `migrations/`. Review autogenerate output: a rename comes out as drop + add, so use `op.alter_column(..., new_column_name=...)`. Build indexes with `postgresql_concurrently=True` inside `with op.get_context().autocommit_block():`. Keep one head: the new revision's `down_revision` is the current head. Data migrations use `op.execute` or table stubs, never application models.
 
 ## LLM anti-patterns
 

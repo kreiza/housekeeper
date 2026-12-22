@@ -36,7 +36,7 @@ detect:
 
 ## LLM anti-patterns
 
-- **Sync over async:** `.Result`, `.Wait()` or `.GetAwaiter().GetResult()` on a `Task` in request or library code. In ASP.NET Core it starves the thread pool under load; with a `SynchronizationContext` (WPF, WinForms, old ASP.NET) it deadlocks. `Task.Run(() => SyncIo())` in a request handler to "make it async" is the same waste.
+- **Sync over async:** `.Result`, `.Wait()` or `.GetAwaiter().GetResult()` on a `Task` in request or library code. In ASP.NET Core it starves the thread pool under load; with a `SynchronizationContext` (WPF, WinForms, old ASP.NET) it deadlocks. `Task.Run(() => SyncIo())` in an async method to "make it async" is the same waste.
 - **`async void`** anywhere except UI event handlers. Exceptions escape to the process and callers can't await it. Return `Task`. A fire-and-forget `_ = DoAsync();` in a web app needs a hosted service or a queue instead.
 - **Dropped `CancellationToken`:** accepting `ct` and then calling `SaveChangesAsync()`, `GetAsync(url)` or `Task.Delay(ms)` without it (CA2016).
 - **Nullable warnings silenced instead of fixed:**
@@ -104,4 +104,4 @@ Compiler warnings (nullable `CS86xx`, `CS9113`, `CS9124`), the SDK's `CA` rules,
 
 - Tune severities in `.editorconfig` (`dotnet_diagnostic.CA2016.severity = warning`). Set the threading package's `JoinableTaskFactory` rules to `none` in apps that don't use it, and set `VSTHRD200` (the `Async` suffix) to match the project's naming.
 - `tests/MyApp.ArchTests` is a placeholder: point `--project` at the test project (the MTP form of `dotnet test`). xunit.v3 on the .NET 10+ SDK runs on Microsoft.Testing.Platform: `dotnet test` needs `{ "test": { "runner": "Microsoft.Testing.Platform" } }` in `global.json`, and the test project needs `<OutputType>Exe</OutputType>`.
-- To enforce component boundaries with lint, see the domain pack's Structure section.
+- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.

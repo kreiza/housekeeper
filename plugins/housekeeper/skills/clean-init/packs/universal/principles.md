@@ -32,7 +32,7 @@ Each line is what the principle asks of a diff. The limits are under `When not t
 
 - Comment *why*: a constraint, a workaround with its ticket, a non-obvious invariant. Never restate *what* the next line does.
 - No commented-out code. Delete it; git keeps history.
-- Docstrings only on public APIs (exported functions, library entry points, endpoints whose docs are generated). Skip them on private helpers whose name and types already say it.
+- Docstrings only on public APIs (exported functions, library entry points, anything whose reference docs are generated from them). Skip them on private helpers whose name and types already say it.
 - No banner comments, section dividers or `# end of function`.
 - Don't leave notes to the reviewer or narrate the change (`# changed to use the new service`). That belongs in the commit message.
 
