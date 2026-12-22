@@ -115,3 +115,9 @@ test("decision template: only for a human's choice, never to permit placement de
   assert.match(hint, /only for a choice the human made in the setup proposal or later/i);
   assert.match(hint, /never to permit placement debt/);
 });
+
+test("AGENTS rules and principles: debt listed in gaps.md is not a pattern to follow", () => {
+  assert.match(read("agents-section.md"), /existing patterns over textbook ones[^\n]*debt listed in `?docs\/architecture\/gaps\.md`? is not a pattern to follow/i);
+  const principles = readFileSync(join(templates, "../packs/universal/principles.md"), "utf8");
+  assert.match(principles, /follow the convention[^\n]*debt listed in `?gaps\.md`? is not a pattern to follow/i);
+});

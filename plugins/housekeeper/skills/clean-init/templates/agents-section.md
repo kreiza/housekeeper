@@ -11,7 +11,7 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
 - Put code in the layer or module the component doc says, and depend only in the directions it allows.
 - Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
 - Keep one rule in one place, but don't merge code that only looks alike.
-- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap.
+- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
 - Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
 - Before planning a change to a sensitive area, run its reviewer on the plan.
 - Run the checks before saying a change is done.
