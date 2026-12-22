@@ -45,7 +45,7 @@ The pack's `versions` track the hosted runner, which GitHub upgrades for you; th
 
 ## When not to
 
-- **Private, single-maintainer repositories** may pin first-party and verified-publisher actions by tag if the project decides so; record it in a decision record (`docs/decisions/`).
+- **Private, single-maintainer repositories** may pin first-party and verified-publisher actions by tag if the human decides so; record it in a decision record (`docs/decisions/`).
 - **Self-hosted runners** have their own image and caching story; `ubuntu-24.04` pinning and hosted-runner caches don't apply.
 - **Workflow-dispatch maintenance scripts** don't need environments and concurrency groups unless they change production.
 

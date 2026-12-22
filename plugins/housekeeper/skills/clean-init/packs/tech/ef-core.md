@@ -68,7 +68,7 @@ detect:
 
 - If the project already has repositories (e.g. per-aggregate interfaces in a clean-architecture layout), follow them: add methods that return materialised results or DTOs, not `IQueryable`. Don't rip them out as a drive-by.
 - Tracking queries are right when the same unit of work modifies the entities. `AsNoTracking` there makes `SaveChanges` do nothing.
-- Runtime `MigrateAsync()` at startup is acceptable for single-instance apps, demos and tests (9+ takes a database lock). Record the decision in a decision record (`docs/decisions/`). `EnsureCreated` is fine for throwaway test databases and SQLite in-memory tests.
+- Runtime `MigrateAsync()` at startup is acceptable for single-instance apps, demos and tests (9+ takes a database lock). If the human chooses it, record that in a decision record (`docs/decisions/`). `EnsureCreated` is fine for throwaway test databases and SQLite in-memory tests.
 - Dapper alongside EF is fine for heavy read queries if the project already uses it. Same layering rule, same parameterisation rule.
 
 ## Checks

@@ -122,7 +122,7 @@ forbidden_modules = ["sqlalchemy", "<project_pkg>.<db_module>", "<project_pkg>.r
 allow_indirect_imports = true  # routers -> services -> repositories -> sqlalchemy is the intended path
 ignored_imports = [
   # existing violations, e.g. "<project_pkg>.routers.billing -> <project_pkg>.<db_module>",
-  # thin-CRUD exceptions (backend-service Relax), each also recorded in a decision record (docs/decisions/):
+  # thin-CRUD exceptions (backend-service Relax), each also listed in the component doc's Conventions:
   # "<project_pkg>.routers.tags -> <project_pkg>.repositories.tags",
 ]
 ```

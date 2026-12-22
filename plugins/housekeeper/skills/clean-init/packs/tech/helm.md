@@ -48,7 +48,7 @@ detect:
 
 ## When not to
 
-- **Third-party charts** are consumed through values, not forked. Fork only when upstream can't be configured, and record why in a decision record (`docs/decisions/`).
+- **Third-party charts** are consumed through values, not forked. Fork only when upstream can't be configured and the human agrees; record why in a decision record (`docs/decisions/`).
 - **One small app with one environment** can use plain manifests or Kustomize; a chart adds templating for no reuse.
 - **Helm 3 repositories** keep Helm 3 flags until the project migrates; don't switch flag names in a pipeline that still runs Helm 3.
 

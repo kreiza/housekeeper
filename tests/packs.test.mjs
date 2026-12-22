@@ -235,3 +235,14 @@ test("thin-CRUD exceptions still keep storage calls out of the handler", () => {
   const backend = loadPacks(real).find((p) => p.id === "backend-service");
   assert.match(backend.body, /Thin CRUD may skip the service layer\.\*\*[^\n]*never calls the session, the ORM's query API or SQL itself/);
 });
+
+test("thin-CRUD exceptions are recorded in the component doc, not a decision record", () => {
+  const real = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
+  const bad = [];
+  for (const p of loadPacks(real)) {
+    for (const line of p.body.split("\n").filter((l) => /thin[- ]crud/i.test(l))) {
+      if (/decision record|docs\/decisions/i.test(line)) bad.push(`${p.path}: ${line.trim().slice(0, 70)}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});

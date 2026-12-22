@@ -113,7 +113,7 @@ ignored_imports = [
 ]
 ```
 
-- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`) go in that contract's `ignored_imports` and are recorded in a decision record (`docs/decisions/`).
+- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`) go in that contract's `ignored_imports` and are listed in the component doc's Conventions.
 - A layer that isn't in parentheses must exist, or lint-imports fails with `Missing layer`. Wrap any layer the project doesn't have yet.
 - Feature-package layouts (`<project_pkg>/billing/{router,service,repository}.py`) use `containers = ["<project_pkg>.billing", ...]` with `layers = ["router", "service", "repository"]`.
 - `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.

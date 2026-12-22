@@ -100,7 +100,7 @@ forbidden_modules = ["sqlalchemy", "flask_sqlalchemy", "<project_pkg>.<db_module
 allow_indirect_imports = true  # blueprints -> services -> repositories -> db is the intended path
 ignored_imports = [
   # existing violations, e.g. "<project_pkg>.blueprints.billing -> <project_pkg>.<db_module>",
-  # thin-CRUD exceptions (backend-service Relax), each also recorded in a decision record (docs/decisions/):
+  # thin-CRUD exceptions (backend-service Relax), each also listed in the component doc's Conventions:
   # "<project_pkg>.blueprints.tags -> <project_pkg>.repositories.tags",
 ]
 ```
