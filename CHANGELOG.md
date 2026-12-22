@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0 (2026-12-22)
+
+**Docs first, Markdown only.** The plugin is now skills, packs and templates, all Markdown. It ships no hooks and no scripts, and needs no Node. What it writes into a repo is documentation a team would keep anyway.
+
+- **Setup writes plain docs.** `docs/architecture/` (an overview with "Where things live", one doc per component, `security.md`, `testing.md`, `gaps.md`), flow docs for the sensitive paths, decision records for deliberate choices that look wrong, and `docs/conventions/<tech>.md` for the stack. `AGENTS.md` becomes a short index of them. Setup proposes create, extend or link for each file, so existing architecture docs and ADRs are extended, never duplicated.
+- **Pack layers land where they're used.** Technology packs are copied to `docs/conventions/`, with a header line recording the pack, its range and its `checked` date; re-running setup uses it to offer updates. Domain packs fold into the architecture docs, area packs into the reviewers, `principles` into the `AGENTS.md` rules. Each domain pack gains a `## Structure` section, so a game, a CLI or firmware gets its own vocabulary for layers.
+- **Safeguards are reviewer agents plus Claude Code ask rules.** Each sensitive area gets a read-only `.claude/agents/<area>-reviewer.md`, and there's an `architecture-reviewer`. Sensitive paths become `Edit(/<pattern>)` ask rules merged into `.claude/settings.json`, so Claude Code itself prompts before each edit. Approval is per edit, or per session with "don't ask again", instead of once per plan.
+- **Checks run through pre-commit** or a plain git hook. Existing violations use each tool's own baseline, or pre-commit's changed-files-only default, with old violations recorded as gaps. housekeeper's own ratchet is gone.
+- **Gaps.** Agents record debt they notice outside a task in `gaps.md` instead of fixing it there. `clean-work` deletes an entry when a change fixes it, and `clean-audit` writes its findings there, after checking the decision records.
+- **Five skills.** `using-housekeeper` is removed; `clean-init` triggers on "set up housekeeper", and the `AGENTS.md` Skills section says which skill to load when.
+- **Neutral wording.** The shared skills, templates, universal, area and language packs no longer lean on web vocabulary. A maintainer lint (`npm run check-neutral`) keeps it that way in CI.
+- Maintainer tooling (pack and skill checks, the pack index, freshness, the neutral lint) lives in repo-root `scripts/` and isn't installed with the plugin.
+
+### Migrating from 1.x
+
+1.3 has no hooks, so there's no session-start notice. Instead:
+
+1. Update the plugin (`/plugin marketplace update housekeeper`, then `/plugin update housekeeper@housekeeper`, then restart Claude Code; or `npx skills update`).
+2. In each repo, say *"set up housekeeper"*. Starting any task works too: `clean-work` sees `.housekeeper/` and offers to migrate before it plans or edits.
+3. Review the proposal. It maps `profile.md` to the overview, component docs and `AGENTS.md` Stack; `safeguards.json` to ask rules and reviewers, keeping your own review docs where they are; `checks.json` to pre-commit hooks, with baselines moved to the tools' own where possible; and the packs to `docs/conventions/` by layer.
+4. Approve. Nothing is deleted before you do, and `.housekeeper/` is removed only after the new files are written. The old hook entry in your pre-commit config and the old `AGENTS.md` section are replaced.
+5. Run `pre-commit install` once if you chose the pre-commit framework, and correct the flow docs, since reviewers rely on them.
+
+If you decline, the old sensitive areas aren't guarded until you migrate: 1.3 doesn't read `.housekeeper/`.
+
 ## 1.2.2 (2026-12-21)
 
 - The plugin folder has its own README, covering what housekeeper runs, reads and sends, as Anthropic's plugin directory requires.

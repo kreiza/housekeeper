@@ -5,12 +5,11 @@
 [![Release](https://img.shields.io/github/v/release/kreiza/housekeeper?label=release&color=0969da)](https://github.com/kreiza/housekeeper/releases)
 [![CI](https://github.com/kreiza/housekeeper/actions/workflows/ci.yml/badge.svg)](https://github.com/kreiza/housekeeper/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/kreiza/housekeeper?color=0969da)](LICENSE)
-![Node 18+](https://img.shields.io/badge/node-18%2B-0969da)
 ![Works with](https://img.shields.io/badge/works%20with-Claude%20Code%20·%20Codex%20·%20Cursor%20·%20Gemini%20·%20Copilot-555)
 
 I built a billing platform with an AI agent. The tests passed, the endpoints worked, and every bit of logic lived in the router files. There were no `Depends()`, no repositories, and comments narrating nearly every line. The agent hadn't broken a single textbook principle. It had just never looked at how FastAPI, or my project, wanted things done.
 
-housekeeper is the colleague who *has* looked. It learns your stack and your project's layout, turns the rules it can into checks that fail on commit, and keeps an eye on the code where a mistake costs money.
+housekeeper is the colleague who *has* looked. It writes down how your project is built, in plain docs your team can read too, turns the rules it can into checks that fail on commit, and puts a reviewer on the code where a mistake costs money. It's all Markdown: the plugin ships no hooks and no scripts, and needs no runtime.
 
 <p align="center">
   <picture>
@@ -18,15 +17,15 @@ housekeeper is the colleague who *has* looked. It learns your stack and your pro
     <img alt="Blind judge preferences with and without housekeeper: overall 22 to 6, reuse 16 to 0, fit 20 to 4, simplicity 17 to 2, readability 18 to 2, correctness 4 to 7, tests 5 to 8." src="assets/benchmark-light.svg" width="720">
   </picture>
   <br>
-  <sub>Blind A/B on 5 open-source repos (Python, Go, TypeScript; from starter apps to a 300k-line platform), 30 pairs. Same model, same prompt.<br>
+  <sub>housekeeper 1.2. Blind A/B on 5 open-source repos (Python, Go, TypeScript; from starter apps to a 300k-line platform), 30 pairs. Same model, same prompt.<br>
   An AI judge saw both diffs without knowing which was which. <a href="bench/results/REPORT.md">Full report</a>.</sub>
 </p>
 
-Read the bottom two rows too: housekeeper doesn't make the agent more *correct*, and plain Claude wrote slightly better tests. What it changes is where the code goes and what it reuses. It costs about 1.6× as much per task.
+Read the bottom two rows too: housekeeper doesn't make the agent more *correct*, and plain Claude wrote slightly better tests. What it changes is where the code goes and what it reuses. In 1.2 it cost about 1.6× as much per task. The 1.3 numbers come with the benchmark re-run.
 
 ## Same task, same model, real output
 
-From the benchmark. The task was "let users filter items by tag" in the [FastAPI full-stack template](https://github.com/fastapi/full-stack-fastapi-template). Both snippets are trimmed and reflowed to fit; the logic is untouched.
+From the 1.2 benchmark. The task was "let users filter items by tag" in the [FastAPI full-stack template](https://github.com/fastapi/full-stack-fastapi-template). Both snippets are trimmed and reflowed to fit; the logic is untouched.
 
 **Without housekeeper**, the query is built inside the route, with a comment and its own tag normalisation:
 
@@ -78,23 +77,45 @@ Across three runs each, the plain agent added database calls to routes every tim
 npx skills add kreiza/housekeeper -a codex   # or -a cursor, -a gemini, -a copilot
 ```
 
-Then, in any repo, say *"set up housekeeper"*. Requires Node 18 or newer, with no npm dependencies; without Node, housekeeper says so at session start and its safeguards and checks stay off. (`skills` CLI flags vary between versions; check `npx skills --help`.)
+Then, in any repo, say *"set up housekeeper"*. There's no runtime to install: the plugin is skills, packs and templates, all Markdown. The checks it sets up use your project's own linters, through [pre-commit](https://pre-commit.com) or a plain git hook. (`skills` CLI flags vary between versions; check `npx skills --help`.)
 
 ## How it works
 
-**It starts with a proposal, not a lecture.** Say *"set up housekeeper"* and the agent reads your repo: the stack and its versions, how the code is layered, and where the money and passwords live. It comes back with one proposal: your layers, the packs for your stack, the checks it wants to run and the areas it wants to guard. Nothing is written until you say yes. If your project does something unusual on purpose, that becomes the rule. If it does something unusual by accident, that's written down as debt, not as a convention to copy.
+**It starts with a proposal, not a lecture.** Say *"set up housekeeper"* and the agent reads your repo: the stack and its versions, the components and how each one is layered, and where the money and passwords live. It comes back with one proposal, file by file: which docs it will create, which of your existing docs it will extend or just link, the conventions for your stack, the checks and the areas it wants to guard. Nothing is written until you say yes. If your project does something unusual on purpose, that becomes the rule, with a decision record when it would otherwise look like debt. If it does something unusual by accident, that's written down as a gap, not as a convention to copy.
 
-**Then you just work.** Before writing anything, the agent looks for code that already does it. New code goes in the layer it belongs to, using the framework's real idioms. Checks run on commit, but only *new* violations fail, so a messy repo isn't blocked on day one. It just stops getting messier. When the work is done, the agent updates the project profile in the same change (new shared helpers, new folders, upgraded dependencies), so the next task starts from a map that's still true.
+**What you get is documentation, not a tool install.** `AGENTS.md` becomes a short index (rules, a map of the docs, the stack, the sensitive areas, the checks) that every major agent reads. Behind it sit plain docs a new teammate would want anyway: an overview with a "Where things live" table, one doc per component (the layers of a web service, the scenes and systems of a game, the commands and core of a CLI, the drivers and update path of firmware), the flows sensitive code lives on, known debt in `gaps.md`, and your stack's conventions in `docs/conventions/`. If you already have an architecture doc or ADRs, setup adds to them instead of starting a parallel set.
 
-**Touch billing, and it stops to ask.** Changes to sensitive areas (billing, auth, migrations, deploys, personal data) get a focused AI review against that area's checklist, then your approval, once per plan. If you already have `docs/billing.md` or `security.md`, those become the checklist. In Claude Code a hook enforces this, so the agent can't just say it asked.
+**Then you just work.** Before writing anything, the agent looks for code that already does it. New code goes in the layer its component doc says, using the framework's real idioms. Checks run on commit through pre-commit or a plain git hook, using each tool's own baseline or changed files only, so a messy repo isn't blocked on day one. It just stops getting messier. Debt the agent notices outside the task goes into `gaps.md` instead of a surprise refactor. When the work is done, the agent updates the docs in the same change, so the next task starts from a map that's still true.
 
-**And when you're ready to clean up.** Say *"audit this codebase"* to get a ranked list of what an agent without judgement left behind: logic in routers, near-duplicate helpers, abstractions nobody needed, comments narrating the code. You get a step-by-step plan, and nothing is edited until you approve it.
+**Touch billing, and it stops to ask.** Each sensitive area (billing, auth, migrations, deploys, personal data, a firmware update path, save-game migration) gets its own reviewer agent. Before a change there, the reviewer reads the plan against the area's checklist and your flow docs, and you approve the plan. If you already have `docs/billing.md` or `security.md`, the reviewer reads those first. In Claude Code, `ask` rules in `.claude/settings.json` make Claude Code itself prompt you on every edit to those paths, so the agent can't just say it asked.
 
-Setup writes `AGENTS.md` (read by every major agent), a `.housekeeper/` folder (packs, checks and safeguards, committed so teammates and CI get them too), and an optional pre-commit hook.
+**And when you're ready to clean up.** Say *"audit this codebase"* to get a ranked list of what an agent without judgement left behind: work in the wrong layer, near-duplicate helpers, abstractions nobody needed, comments narrating the code. Findings go into `gaps.md`, checked against your decision records first, and you get a step-by-step plan. Nothing is edited until you approve it.
+
+<details>
+<summary>Everything setup can write</summary>
+
+```
+AGENTS.md                          short index, in a marked housekeeper section
+CLAUDE.md, GEMINI.md               "@AGENTS.md" pointer
+docs/architecture/overview.md      components, data flow, where things live
+docs/architecture/<component>.md   layers and conventions per component
+docs/architecture/security.md      trust boundaries and secrets, if there are any
+docs/architecture/testing.md       how to test, what not to mock
+docs/architecture/gaps.md          known debt
+docs/flows/<flow>.md               1 to 3 flows the sensitive code lives on
+docs/decisions/NNNN-<title>.md     deliberate choices that look wrong
+docs/conventions/<tech>.md         your stack's packs, with their versions
+.claude/agents/*-reviewer.md       one per sensitive area, plus architecture
+.claude/settings.json              ask rules, merged into what's there
+.pre-commit-config.yaml            or a plain .git/hooks/pre-commit
+```
+
+Each row is proposed as create, extend or link, and only when it applies.
+</details>
 
 ## What's inside
 
-Six short skills (`clean-init`, `clean-work`, `clean-audit`, `clean-safeguard`, `clean-research`, `using-housekeeper`) and 45 packs. Guidance is stacked in four layers: universal principles, then your **domain**, then your **technologies** (with version ranges), then your **sensitive areas**. Your project's own conventions beat all four.
+Five short skills (`clean-init`, `clean-work`, `clean-safeguard`, `clean-audit`, `clean-research`), 45 packs and the templates for the docs above. Guidance is stacked in four layers: universal principles, then your **domain**, then your **technologies** (with version ranges), then your **sensitive areas**. Only the technology packs are copied into your repo, as `docs/conventions/<tech>.md`, because they carry versions. The rest is folded in where it's used: domains into the architecture docs, areas into the reviewers, principles into the `AGENTS.md` rules. Your project's own conventions beat all four.
 
 <details>
 <summary>All packs</summary>
@@ -108,7 +129,7 @@ Six short skills (`clean-init`, `clean-work`, `clean-audit`, `clean-safeguard`, 
 Version ranges are in [docs/coverage.md](docs/coverage.md).
 </details>
 
-No pack for your stack, or your version is outside a pack's range? The agent researches the official docs once and commits a pack for your project. A weekly freshness check flags packs that fall behind new releases.
+No pack for your stack, or your version is outside a pack's range? The agent researches the official docs once and commits a conventions file for your project. Re-running setup offers updates when the plugin's packs move on.
 
 ## Works with superpowers
 
@@ -116,18 +137,19 @@ housekeeper doesn't plan. [superpowers](https://github.com/obra/superpowers) doe
 
 ## What it won't do
 
-- **Make the model smarter.** Correctness was a wash in the benchmark. housekeeper changes where code goes, not whether it works.
-- **Enforce safeguards outside Claude Code.** Other agents get the skills, `AGENTS.md` and the checks, but the approval step there is a strongly worded instruction, not a hook.
+- **Make the model smarter.** Correctness was a wash in the 1.2 benchmark. housekeeper changes where code goes, not whether it works.
+- **Enforce safeguards outside Claude Code.** Other agents get the skills, the docs, the reviewer checklists and the checks, but nothing prompts them before an edit: the approval step there is a strongly worded instruction.
+- **Stop a determined script.** Claude Code's ask rules cover its edit tools, not every shell command that could write a file. The reviewer and your approval of the plan are the backstop.
 - **Rewrite your codebase uninvited.** The audit writes a plan, and you decide what runs.
-- **Come free.** Expect about 1.6× the cost per task. Most of it goes on looking before writing, and on reviews when sensitive code is involved.
+- **Come free.** In 1.2 it cost about 1.6× per task. Most of it goes on looking before writing, and on reviews when sensitive code is involved.
 
 <details>
 <summary>Agent support</summary>
 
 | Agent | Support |
 |---|---|
-| Claude Code | Full: skills, hooks that enforce safeguards, tested |
-| Codex, Cursor, Gemini CLI, Copilot | Skills, `AGENTS.md` and checks. Safeguards are instructions, not enforced |
+| Claude Code | Full: skills, reviewer subagents, ask rules that Claude Code enforces, tested |
+| Codex, Cursor, Gemini CLI, Copilot | Skills, `AGENTS.md`, the docs and checks. Reviewers run as checklists; safeguards are instructions, not enforced |
 | Others reading `SKILL.md` or `AGENTS.md` | Best effort |
 </details>
 
@@ -143,23 +165,27 @@ housekeeper doesn't plan. [superpowers](https://github.com/obra/superpowers) doe
 
 **Other agents:** `npx skills update`.
 
-**Your repos** keep their own copy of the scripts and packs in `.housekeeper/`, so CI and teammates work without the plugin. Updating the plugin doesn't change those copies. When they're out of date, the agent tells you at session start; re-run *"set up housekeeper"* to review and approve each change. See [CHANGELOG.md](CHANGELOG.md).
+**Your repos** keep their own docs, reviewers and conventions files, so teammates and other agents work without the plugin. Updating the plugin doesn't change them. Re-run *"set up housekeeper"* to see which conventions files are behind the plugin's packs, and approve each update.
+
+**Coming from 1.x?** 1.3 drops the `.housekeeper/` folder, the hooks and the Node requirement. Say *"set up housekeeper"*, or just start a task: `clean-work` notices `.housekeeper/` and offers the migration first. The proposal shows how the profile, safeguards, checks and packs map onto the new docs, ask rules, reviewers and pre-commit hooks, file by file. Nothing is deleted before you approve, and `.housekeeper/` goes only after the new files are written. Until you migrate, the old sensitive areas aren't guarded. See [CHANGELOG.md](CHANGELOG.md).
 </details>
 
 ## Docs
 
-- [Safeguards and approval](docs/safeguards.md): how approval works, what's protected, known limits.
+- [Safeguards and approval](docs/safeguards.md): reviewers, ask rules, how approval works, known limits.
 - [Coverage and freshness](docs/coverage.md): pack versions and how packs stay current.
 - [Pack format](docs/pack-format.md): how to write or fix a pack.
 - [Benchmark](bench/README.md): the harness, tasks and every run, so you can check my numbers.
 
 ## Contributing
 
-The most useful contribution is a pack for a stack you know well. A pack is a short Markdown file. Read [docs/pack-format.md](docs/pack-format.md), then run:
+The most useful contribution is a pack for a stack you know well. A pack is a short Markdown file. Read [docs/pack-format.md](docs/pack-format.md), then run the maintainer checks (Node 18 or newer, no npm dependencies; the plugin itself needs neither):
 
 ```bash
-npm test && npm run check-packs && npm run check-skills
+npm test && npm run check-packs && npm run check-skills && npm run check-neutral && npm run check-index
 ```
+
+`check-neutral` keeps the shared skills, templates and general packs free of one architecture's vocabulary, so a game or a firmware project isn't told about routers. `check-index` makes sure `packs/INDEX.md` matches the packs; regenerate it with `node scripts/cli.mjs index plugins/housekeeper/skills/clean-init/packs > plugins/housekeeper/skills/clean-init/packs/INDEX.md`.
 
 ## License
 

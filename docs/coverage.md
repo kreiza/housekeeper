@@ -2,7 +2,9 @@
 
 ## Coverage
 
-45 packs ship today. Technologies with no pack, or with a version outside a pack's range, go through `clean-research`. Ratchet checks read three output formats: plain lines, SARIF and ESLint JSON. Outdated tech packs are flagged by the weekly check described in [Keeping packs current](#keeping-packs-current).
+45 packs ship today. Technologies with no pack, or with a version outside a pack's range, go through `clean-research`, which writes a conventions file for the project. Each technology pack's Checks section gives pre-commit entries for its tools and names the tool's own baseline for existing violations. Outdated tech packs are flagged by the weekly check described in [Keeping packs current](#keeping-packs-current).
+
+Only technology packs are copied into a repo, as `docs/conventions/<tech>.md`. Domain packs are folded into the architecture docs, area packs into the reviewer agents, and `principles` into the `AGENTS.md` rules.
 
 | Layer | Packs |
 |---|---|
@@ -61,4 +63,12 @@ To refresh a pack:
 
 1. Re-verify it against the official docs and release notes for the current stable release.
 2. Update the content and `versions`. Don't just widen the range: check that the idioms still hold for the new release.
-3. Bump `checked` to today, then run `npm run check-packs`, `npm test` and `npm run check-freshness`.
+3. Bump `checked` to today, then run `npm run check-packs`, `npm run check-neutral`, `npm run check-index`, `npm test` and `npm run check-freshness`. CI runs all of them except freshness on every push.
+
+Repos pick up a refreshed pack when setup is re-run. Each `docs/conventions/<tech>.md` starts with a header that records the pack, its range and its `checked` date:
+
+```
+<!-- housekeeper pack fastapi, versions ">=0.100 <1.0", checked 2026-12-21 -->
+```
+
+When the plugin's pack has a newer date or a different range, or the project's version has left the recorded range, setup shows the diff and offers the update.

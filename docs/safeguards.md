@@ -1,46 +1,59 @@
 # Safeguards and approval
 
-Sensitive areas (billing, auth, migrations, deploy, personal data, or your own) are listed in `.housekeeper/safeguards.json`. Each has paths and a **brief**: the checklist the reviewer goes through.
+Sensitive areas are the code where one bad edit costs money, data or trust: billing in a web service, auth, migrations, deploy config, personal data, a firmware update path, save-game migration in a game, or an area of your own. Setup proposes them, and you approve each one. Each area gets three things:
 
-## Briefs
+- a line under "Sensitive areas" in `AGENTS.md`: its paths, its reviewer and its flow doc;
+- a **reviewer agent**, `.claude/agents/<area>-reviewer.md`;
+- **ask rules** in `.claude/settings.json`, one `Edit(/<pattern>)` per path.
 
-- **A pack brief** is the `## Review brief` section of an area pack, e.g. `.housekeeper/packs/billing.md`.
-- **A project doc** is your own review guide, e.g. `docs/billing.md` or `security.md`. Init finds these and proposes them. It's read whole, and it wins over a pack.
-- An area can have both: `"brief": ["docs/billing.md", ".housekeeper/packs/billing.md"]`. Your doc comes first. Pack items it contradicts are skipped.
-- A doc with no matching pack becomes a custom area (`security`, `payments-provider`…).
+There's also `.claude/agents/architecture-reviewer.md`, which checks a plan or diff against the component docs, "Where things live", `gaps.md` and the decision records.
+
+## Reviewers
+
+A reviewer is a read-only subagent (`tools: Read, Grep, Glob`). Its file has:
+
+- **Read first:** the area's flow docs, `docs/architecture/security.md`, `docs/decisions/`, and your own review docs.
+- **Checklist:** the area pack's review brief, rewritten with your paths, flows and names.
+- **Output:** findings marked `blocking` or `non-blocking`, each with `path:line`, and a last line that is exactly `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`.
+
+Your own review docs win. If you have `docs/billing.md`, `SECURITY.md` or a review checklist in `CONTRIBUTING.md`, setup links it from the reviewer's "Read first", and the reviewer drops pack items your doc contradicts. A doc with no matching pack becomes a custom area named after it.
+
+The reviewers are plain files you own. Edit the checklists when your flows change; re-running setup never rewrites a section you wrote.
 
 ## How approval works
 
-1. The agent edits a file in a sensitive area. On Claude Code the hook **denies** the edit and points to `clean-safeguard`.
-2. `clean-safeguard` runs a focused AI review against the area's briefs, one line per item (`PASS`, `FINDING` or `N/A`), and shows you the result.
-3. You approve the plan's scope. The agent runs `approve --plan <file> --areas <ids>`, which raises a native permission prompt you must accept. The model can't fake it.
-4. Approval is **once per plan**. Edits inside the approved areas then go ahead without stopping. Touching a sensitive area outside the plan starts a new review and approval.
-5. An approval lasts until `approve --clear`, a new session, or 24 hours, whichever comes first. Resuming, clearing or compacting a session keeps it.
+1. The agent plans a change. If any file in the plan matches an area's paths, `clean-safeguard` takes over before any edit. Only path matches count: a change that merely sounds like billing isn't in the billing area.
+2. It runs the area's reviewer on the plan, or on the proposed diff for a small change, and shows you the findings and the verdict line as they are.
+3. `BLOCK` means no edits in the area. The agent fixes the plan and runs the reviewer again. Only you can override a `BLOCK`, by saying so in chat.
+4. You approve the plan. With superpowers, the approved plan already carries the reviewer's verdict, so there's no second stop.
+5. In Claude Code, each edit to a sensitive path then prompts you, because of the ask rules. "Yes, and don't ask again" lets that kind of edit through until the session ends.
+6. If the final diff departs from the reviewed plan (other files, another approach), the reviewer runs again on the diff before the change counts as done.
 
-If an approved superpowers plan already lists the area and its review, that approval counts. There's no second stop.
+## Ask rules
 
-## Always protected
+Setup merges rules like these into `.claude/settings.json`, keeping every existing key and rule:
 
-These always prompt you, whatever has been approved:
+```json
+{"permissions": {"ask": ["Edit(/src/billing/**)", "Edit(/firmware/update/**)", "Edit(/Assets/Scripts/Save/**)"]}}
+```
 
-- edits to `.housekeeper/safeguards.json`, `checks.json`, `bin/`, `packs/` and `baselines/`;
-- edits to your project review docs used as briefs (e.g. `docs/billing.md`), so an agent can't weaken the checklist before the review;
-- `ratchet --update`, which changes the recorded baseline;
-- `git commit` or `git push` with `--no-verify` (or `git commit -n`).
+- One `Edit(...)` rule covers Claude Code's Edit, Write and NotebookEdit tools.
+- Patterns use gitignore syntax, anchored to the repo root with a leading `/`.
+- Ask beats allow: a broad `Edit` allow doesn't skip the prompt.
+- Setup can also add `deny` rules for secret files it finds, such as `.env` files, approved path by path.
+
+The agent never edits `.claude/settings.json` to loosen a rule, and never edits a reviewer to get a better verdict. If a rule is wrong, it tells you.
 
 ## Where checks run
 
-`node .housekeeper/bin/cli.mjs run-checks` runs every check. Init asks where it should run:
+The checks you approve run through the [pre-commit](https://pre-commit.com) framework (`.pre-commit-config.yaml`), a plain `.git/hooks/pre-commit`, a CI step you add yourself, or not at all, in which case the commands are listed in `AGENTS.md`. Setup recommends pre-commit when the repo already uses it, and a plain git hook otherwise. A plain hook isn't committed, so each clone installs it again.
 
-- **Pre-commit hook**: the default when the repo uses the [pre-commit](https://pre-commit.com) framework. Without it, init offers a plain `.git/hooks/pre-commit`. That file isn't committed, so each clone installs it again.
-- **CI**: add the one command to any pipeline (GitHub Actions, GitLab, Jenkins…). housekeeper writes no pipeline files.
-- Both, or neither.
+Existing violations don't block day one. Each tool uses its own baseline where it has one (ESLint bulk suppressions, golangci-lint `--new-from-merge-base`, detekt baselines…); otherwise pre-commit checks changed files only, and the old violations are recorded in `gaps.md`.
 
 ## Limits
 
-- Shell enforcement is a best-effort substring check. A determined model can get past it with variable expansion or by running a script. Checks and human review are the backstop.
-- The hook doesn't cover MCP filesystem tools.
-- The hook needs Node 18+. Without it, the hook can't read the safeguards: every edit goes through, and session start warns (the user and the agent) that safeguards and checks are off in this repo.
-- Off Claude Code, safeguards and approvals are instructions plus checks, not enforced.
-- Approvals live locally in `.housekeeper/.state/` (gitignored).
+- Ask rules cover Claude Code's edit tools and the Bash redirections it can analyse. A script or an indirect shell command can still write these paths. The reviewer and your approval of the plan are the backstop, and the agent is told never to write a declined file another way.
+- In `dontAsk` mode and headless `claude -p` runs, nobody answers the prompt, so the edit is refused.
+- MCP filesystem tools aren't covered by `Edit(...)` rules.
+- Agents other than Claude Code ignore `.claude/settings.json`. They get the `AGENTS.md` rules, the reviewer files as checklists, and the checks. Their approval step is an instruction, not enforced.
 - Planned: CI-side safeguards for non-Claude agents, such as flagging PRs that touch sensitive areas or generating CODEOWNERS.

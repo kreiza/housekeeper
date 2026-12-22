@@ -2,6 +2,22 @@
 
 A pack is one Markdown file of knowledge for one layer. Packs are thin: ≤ 150 lines, and only what models get wrong. Do not restate what models already know. Packs propose; the project's own conventions decide.
 
+Packs live in the plugin, under `plugins/housekeeper/skills/clean-init/packs/`. In a user's repo they land by layer:
+
+- **Technology packs** are copied to `docs/conventions/<id>.md`: the body without its frontmatter, after a header line that records where it came from. Re-running setup reads that line to offer updates.
+
+  ```
+  <!-- housekeeper pack fastapi, versions ">=0.100 <1.0", checked 2026-12-21 -->
+  ```
+
+- **Domain packs** aren't copied. Setup folds their Structure, priorities and what to relax into `docs/architecture/overview.md` and the component docs.
+- **Area packs** aren't copied. Their review brief becomes the checklist of the area's reviewer agent, `.claude/agents/<area>-reviewer.md`, rewritten with the project's paths and flows.
+- **`principles`** is folded into the `AGENTS.md` Rules.
+
+`clean-research` writes conventions files in the same place, with the same header and no frontmatter. They aren't packs. One that covers a version outside a plugin pack's range keeps the technology's file name, and its header id is `<pack id>-<major>-<minor>` of the project version (`go-1-21` for Go 1.21.13), so re-running setup can tell it from the plugin's pack.
+
+Write each pack so it still reads well in that form: a technology pack is a file a teammate opens, and an area brief is a checklist a reviewer answers item by item.
+
 Validate with `npm run check-packs` (runs `check-packs plugins/housekeeper/skills/clean-init/packs`; exit 1 lists errors, exit 2 means the directory doesn't exist).
 
 ## Frontmatter
@@ -24,7 +40,7 @@ detect:
 
 | Field | Rules |
 |---|---|
-| `id` | Required. kebab-case. Must equal the file name without `.md`. **Globally unique**: vendoring flattens packs to `.housekeeper/packs/<id>.md`, so two packs with one id collide even in different subdirectories. |
+| `id` | Required. kebab-case. Must equal the file name without `.md`. **Globally unique**: technology packs are copied to `docs/conventions/<id>.md`, so two packs with one id collide even in different subdirectories. |
 | `layer` | Required. `universal`, `domain`, `technology` or `area`. |
 | `summary` | Required. One line. |
 | `kind` | Technology only, required: `language`, `framework`, `library` or `tool` (infrastructure and delivery tools such as Docker, Terraform or GitHub Actions). |
@@ -32,8 +48,7 @@ detect:
 | `upstream` | Technology only (rejected on other layers), required. Where new releases show up: `npm:<pkg>`, `pypi:<pkg>`, `maven:<group>:<artifact>`, `nuget:<id>`, `go:<module>`, `crates:<crate>`, `github:<owner>/<repo>` (the latest GitHub release; set `GITHUB_TOKEN` to raise the rate limit), or `endoflife:<product>` for languages and runtimes (endoflife.date product ids such as `python`, `go`, `rust`, `kotlin`, `dotnet`, `eclipse-temurin`, `postgresql`). See Freshness. |
 | `checked` | Technology only (rejected on other layers), required. A real calendar date `YYYY-MM-DD`, not in the future: the day a person or agent last verified the pack against the upstream docs. |
 | `extends` | List of pack ids. Every id must exist. A `framework` must extend at least one pack. |
-| `replaces` | Optional, kebab-case pack id. Only on a project pack written by `clean-research` for a version outside a plugin pack's `versions`. Its id is `<plugin-id>-<major>-<minor>` of the project version (`fastapi-0-75` with `replaces: fastapi`). `clean-init` doesn't vendor the replaced pack, and the profile's Packs table lists the replacement in its place. Packs for technologies with no plugin pack keep a plain id that must not collide with a plugin pack id. |
-| `applies` | Optional, `technology` and `domain` only (areas use `## Sensitive paths`). Non-empty inline list of non-empty glob strings: the default "Applies to" for the pack in the profile's Packs table, e.g. `["**/*.py"]`. `clean-init` narrows it to where the technology lives in the repo. `detectPacks` returns it. |
+| `applies` | Optional, `technology` and `domain` only (areas use `## Sensitive paths`). Non-empty inline list of non-empty glob strings: the files the pack usually applies to, e.g. `["**/*.py"]`. |
 | `detect` | Optional map with `files`, `contains`, `paths` (see Detection). |
 
 ### Frontmatter subset
@@ -70,7 +85,7 @@ The parser is a minimal built-in one, not YAML:
 | `crates` | `crates.io/api/v1/crates/<crate>`, `max_stable_version` |
 | `endoflife` | `endoflife.date/api/<product>.json`, newest cycle's `latest` |
 
-It prints one line per pack: `OK`, `OUTDATED` (latest not in `versions`), `STALE` (`checked` older than 180 days by default) or `ERROR` (lookup failed). Exit 1 if any pack is OUTDATED or STALE, 2 if lookups failed and nothing is OUTDATED or STALE, 0 otherwise. A weekly workflow runs it on this repository; see the README's "Keeping packs current".
+It prints one line per pack: `OK`, `OUTDATED` (latest not in `versions`), `STALE` (`checked` older than 180 days by default) or `ERROR` (lookup failed). Exit 1 if any pack is OUTDATED or STALE, 2 if lookups failed and nothing is OUTDATED or STALE, 0 otherwise. A weekly workflow runs it on this repository; see [Keeping packs current](coverage.md#keeping-packs-current).
 
 ## Sections per layer
 
@@ -84,6 +99,8 @@ Each is a `## ` heading in the body, spelled exactly.
 | `area` | `Review brief`, `Sensitive paths` |
 
 Every pack is ≤ 150 lines. Pack bodies must not mention the 1.2 runtime that 1.3 removed (`.housekeeper/`, `checks.json`, `safeguards.json`, `cli.mjs`, `run-checks`, the ratchet, the project profile); `check-packs` reports `references removed 1.2 machinery`. Point at the generated docs instead: the component doc, a decision record (`docs/decisions/`), a gap in `docs/architecture/gaps.md`, or the area's reviewer.
+
+The universal pack, the area packs and the language packs (`kind: language`) are shared by every kind of project, so `npm run check-neutral` keeps web-architecture vocabulary out of them (routers, controllers, endpoints, service layer, ORM models and a few framework names). Write examples that work for a game, a CLI or firmware too. Web structure belongs in `backend-service`, `frontend-app` and the web framework packs. Frontmatter `detect:` and `applies:` values and the globs under `## Sensitive paths` are skipped. Reword rather than mark; `<!-- neutral-ok -->` skips a line only when it truly has to name a term.
 
 ### Structure (domain packs)
 
@@ -101,8 +118,10 @@ A framework pack that adds no tool reuses its language pack's hook: it shows tha
 
 ## Detection
 
+`packs/INDEX.md` lists every pack's detection rules in one table. Setup reads it and matches the repo's manifests itself; nothing runs. Regenerate it after changing a pack (`node scripts/cli.mjs index <packsDir> > <packsDir>/INDEX.md`); CI fails when it's out of date (`npm run check-index`).
+
 - `universal` packs always apply.
-- `detect.files`: globs matched against each file's path **relative to the repo root**. `pyproject.toml` matches only the root file. Use `**/pyproject.toml` to match at any depth. The file walk is limited to depth 3.
+- `detect.files`: globs matched against each file's path **relative to the repo root**. `pyproject.toml` matches only the root file. Use `**/pyproject.toml` to match at any depth.
 - `detect.contains`: optional strings, matched case-insensitively against the content of files matched by `files`. With `contains`, a file must match a `files` glob **and** contain at least one string. `contains` without `files` matches nothing.
 - `detect.paths`: globs matched against the **full** tree (no depth limit). Typical for `area` packs, e.g. `["**/billing*"]`.
 - A pack matches if `files` (with `contains`) or `paths` hits.
@@ -111,7 +130,7 @@ A framework pack that adds no tool reuses its language pack's hook: it shows tha
 
 ## Composition order
 
-Selected packs are expanded through `extends` (transitively), then ordered by layer (`universal`, `domain`, `technology`, `area`), then by `extends` depth (a pack after the packs it extends), then by id. Later packs are more specific. Project files in `.housekeeper/` beat all of them.
+Selected packs are expanded through `extends` (transitively), then ordered by layer (`universal`, `domain`, `technology`, `area`), then by `extends` depth (a pack after the packs it extends), then by id. Later packs are more specific. The project's own docs (the component docs, the decision records, its own review docs) beat all of them.
 
 ## Examples
 
