@@ -7,13 +7,15 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
 
 ### Rules
 
+At most 10: replace, don't append.
+
 - Search before adding: name the existing code you reuse, or say why there's none.
 - Put code in the layer or module the component doc says, and depend only in the directions it allows.
 - Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
 - Keep one rule in one place, but don't merge code that only looks alike.
-- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
+- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check the code you model on is missing is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
 - Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
-- Before planning a change to a sensitive area, run its reviewer on the plan.
+- Before editing a sensitive area, run its reviewer on the plan.
 - Run the checks before saying a change is done.
 - Update the docs in the same change when structure, shared code or flows change.
 - Comments say why, not what. No commented-out code.
@@ -39,15 +41,15 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
 
 ### Sensitive areas
 
-<!-- One line per area: paths, reviewer, flow doc. Examples: billing, auth, firmware update, save-game migration. -->
-- `<area>`: `<paths>`. Reviewer `<area>-reviewer`; flow `docs/flows/<flow>.md`.
+<!-- One line per area: paths, the sensitive functions in mixed files (from the reviewer's checklist), reviewer, flow doc. Examples: billing, auth, firmware update, save-game migration. -->
+- `<area>`: `<paths>`; functions `<file>:<function>`. Reviewer `<area>-reviewer`; flow `docs/flows/<flow>.md`.
 
-Before changing these, run the area's reviewer on the plan and ask the human to approve the plan. In Claude Code, each edit to these paths also asks first.
+Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
 
 ### Checks
 
 <!-- How to run the approved checks by hand. At most 5 lines. -->
-- `pre-commit run --all-files` <!-- or the commands themselves, one per line -->
+- `pre-commit run --files <changed files>` <!-- or the commands themselves, one per line. Audits run them on all files. -->
 - The same checks run on every commit. Fix what fails; don't skip the hook.
 
 ### Skills

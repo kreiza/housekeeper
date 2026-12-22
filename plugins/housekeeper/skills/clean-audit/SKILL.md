@@ -9,7 +9,7 @@ Find what makes this codebase hard to work in, with evidence, and write a ranked
 
 ## 1. Make sure the project is set up
 
-If `AGENTS.md` has no housekeeper section, tell the human the audit needs setup, and offer to run `clean-init` first. Continue only after setup is done and approved. The audit measures the code against the docs setup writes.
+If `.housekeeper/` exists in the repository root, the repo was set up with housekeeper 1.x: offer to run `clean-init` to migrate it first, and wait for the answer. If `AGENTS.md` has no housekeeper section, tell the human the audit needs setup, and offer to run `clean-init` first. Continue only after setup is done and approved. The audit measures the code against the docs setup writes.
 
 ## 2. Read what's already known
 

@@ -26,7 +26,7 @@ Each line is what the principle asks of a diff. The limits are under `When not t
 - **SRP:** don't split a 30-line cohesive function into five one-caller helpers. Extract when a piece has its own name in the domain, or a second caller.
 - **YAGNI:** it doesn't excuse skipping things the task already implies: input validation, transactions, error handling at boundaries.
 - **KISS:** simple doesn't mean flattening the project's layering. A handler that writes SQL "because it's shorter" breaks the structure the next change relies on.
-- **Least surprise:** if the project's convention is worse than the textbook, follow the convention and raise it separately. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
+- **Least surprise:** if the project's convention for naming, layout, error shape and libraries is worse than the textbook, follow the convention and raise it separately. A check the code you model on is missing is a bug, not a convention. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
 
 ## Comments
 

@@ -66,7 +66,7 @@ function compare(v) {
   const runsOf = (repo, task, arm) => {
     const dir = dirOf(repo, task, arm);
     if (!existsSync(dir)) return [];
-    return readdirSync(dir).filter((d) => new RegExp(`^${arm.replace(".", "\\.")}-\\d+$`).test(d) && existsSync(join(dir, d, "metrics.json")))
+    return readdirSync(dir).filter((d) => new RegExp(`^${arm.replaceAll(".", "\\.")}-\\d+$`).test(d) && existsSync(join(dir, d, "metrics.json")))
       .map((d) => JSON.parse(readFileSync(join(dir, d, "metrics.json"), "utf8")));
   };
   const judged = (file) => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : []);

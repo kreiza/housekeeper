@@ -1,6 +1,6 @@
 ---
 name: <area>-reviewer
-description: Reviews a plan or diff that touches <area> (<paths>). Use before planning a change there, and on the diff before saying it is done. Read-only.
+description: Reviews a plan or diff that touches <area> (<paths>). Use before editing there, and on the diff before saying it is done. Read-only.
 tools: Read, Grep, Glob
 ---
 <!-- Written to .claude/agents/<area>-reviewer.md, one per sensitive area (e.g. billing, auth, firmware update, save-game migration). Fill the checklist from the area pack's review brief, adapted to this project's paths, flows and names. Delete these hints. -->

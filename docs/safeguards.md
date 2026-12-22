@@ -22,7 +22,7 @@ The reviewers are plain files you own. Edit the checklists when your flows chang
 
 ## How approval works
 
-1. The agent plans a change. If any file in the plan matches an area's paths, `clean-safeguard` takes over before any edit. Only path matches count: a change that merely sounds like billing isn't in the billing area.
+1. The agent plans a change. If any file in the plan matches an area's paths, `clean-safeguard` takes over before any edit. A change that adds or alters a function the area's line in `AGENTS.md` names (a sensitive function in a mixed file), or adds another check of the same kind, gets the reviewer too, without the approval step or edit prompts. A change that merely sounds like billing isn't in the billing area.
 2. It runs the area's reviewer on the plan, or on the proposed diff for a small change, and shows you the findings and the verdict line as they are.
 3. `BLOCK` means no edits in the area. The agent fixes the plan and runs the reviewer again. Only you can override a `BLOCK`, by saying so in chat.
 4. You approve the plan. With superpowers, the approved plan already carries the reviewer's verdict, so there's no second stop.
@@ -52,7 +52,7 @@ Existing violations don't block day one. Each tool uses its own baseline where i
 
 ## Limits
 
-- Ask rules cover Claude Code's edit tools and the Bash redirections it can analyse. A script or an indirect shell command can still write these paths. The reviewer and your approval of the plan are the backstop, and the agent is told never to write a declined file another way.
+- Ask rules cover Claude Code's edit tools only. Bash can still write these paths, through a redirect, a script or a copy. The reviewer and your approval of the plan are the backstop, and the agent is told never to write a declined file another way.
 - In `dontAsk` mode and headless `claude -p` runs, nobody answers the prompt, so the edit is refused.
 - MCP filesystem tools aren't covered by `Edit(...)` rules.
 - Agents other than Claude Code ignore `.claude/settings.json`. They get the `AGENTS.md` rules, the reviewer files as checklists, and the checks. Their approval step is an instruction, not enforced.

@@ -36,6 +36,9 @@ function session(env) {
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
       return reply;
     },
+    raw(line) {
+      child.stdin.write(line + "\n");
+    },
     notify(method) {
       child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method }) + "\n");
     },
@@ -90,5 +93,16 @@ test("a denied command refuses only that call and names the commands that still 
   } finally {
     await s.close();
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a malformed line gets a parse error and the approver keeps serving", async () => {
+  const s = session({});
+  try {
+    s.raw("{not json");
+    const ping = await s.request("ping", {});
+    assert.deepEqual(ping.result, {});
+  } finally {
+    await s.close();
   }
 });

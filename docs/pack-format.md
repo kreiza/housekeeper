@@ -45,7 +45,7 @@ detect:
 | `summary` | Required. One line. |
 | `kind` | Technology only, required: `language`, `framework`, `library` or `tool` (infrastructure and delivery tools such as Docker, Terraform or GitHub Actions). |
 | `versions` | Technology only (`check-packs` rejects it on other layers), required. A range in the grammar below (`3.x`, `>=0.100 <1`). `check-packs` rejects anything else. A project version outside the range sends the agent to `clean-research`. |
-| `upstream` | Technology only (rejected on other layers), required. Where new releases show up: `npm:<pkg>`, `pypi:<pkg>`, `maven:<group>:<artifact>`, `nuget:<id>`, `go:<module>`, `crates:<crate>`, `github:<owner>/<repo>` (the latest GitHub release; set `GITHUB_TOKEN` to raise the rate limit), or `endoflife:<product>` for languages and runtimes (endoflife.date product ids such as `python`, `go`, `rust`, `kotlin`, `dotnet`, `eclipse-temurin`, `postgresql`). See Freshness. |
+| `upstream` | Technology only (rejected on other layers), required. Where new releases show up: `npm:<pkg>`, `pypi:<pkg>`, `maven:<group>:<artifact>`, `nuget:<id>`, `go:<module>`, `crates:<crate>`, `github:<owner>/<repo>` (the latest GitHub release; set `HOUSEKEEPER_GITHUB_TOKEN` to raise the rate limit), or `endoflife:<product>` for languages and runtimes (endoflife.date product ids such as `python`, `go`, `rust`, `kotlin`, `dotnet`, `eclipse-temurin`, `postgresql`). See Freshness. |
 | `checked` | Technology only (rejected on other layers), required. A real calendar date `YYYY-MM-DD`, not in the future: the day a person or agent last verified the pack against the upstream docs. |
 | `extends` | List of pack ids. Every id must exist. A `framework` must extend at least one pack. |
 | `applies` | Optional, `technology` and `domain` only (areas use `## Sensitive paths`). Non-empty inline list of non-empty glob strings: the files the pack usually applies to, e.g. `["**/*.py"]`. |
@@ -134,7 +134,7 @@ Selected packs are expanded through `extends` (transitively), then ordered by la
 
 ## Examples
 
-Universal (`plugins/housekeeper/skills/clean-init/packs/universal/minimal.md`):
+Universal (a made-up minimal pack; the real one is `plugins/housekeeper/skills/clean-init/packs/universal/principles.md`):
 
 ```
 ---

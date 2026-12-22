@@ -141,6 +141,7 @@ const descriptionOf = (text) => text.match(/^description: (.*)$/m)[1];
 const workText = readSkill("clean-work");
 // clean-work's first step: from its heading to the next step heading.
 const workFirstStep = (bodyOf(workText).match(/^## 1\.[\s\S]*?(?=^## 2\.)/m) || [""])[0];
+const auditFirstStep = (bodyOf(readSkill("clean-audit")).match(/^## 1\.[\s\S]*?(?=^## 2\.)/m) || [""])[0];
 const MACHINERY = /\.housekeeper\b|cli\.mjs|ratchet|run-checks|safeguards\.json|checks\.json|profile\.md|project profile|approve --|docs\/housekeeper\//;
 
 test("no skill references 1.2 machinery", () => {
@@ -151,6 +152,7 @@ test("no skill references 1.2 machinery", () => {
     // The two places allowed to name the 1.x layout: clean-init's migration (and its trigger) and clean-work's first step.
     if (name === "clean-init") text = bodyOf(text).replace(migration, "");
     if (name === "clean-work") text = text.replace(workFirstStep, "");
+    if (name === "clean-audit") text = text.replace(auditFirstStep, "");
     assert.doesNotMatch(text, MACHINERY, `${name}/SKILL.md`);
     const templates = join(skillsDir, name, "templates");
     if (!existsSync(templates)) continue;
@@ -284,4 +286,36 @@ test("clean-work checks reused code against the task's edge cases", () => {
   assert.match(step3, /fix it in the shared place[\s\S]{0,120}gap[\s\S]{0,60}guard/);
   const step6 = body.match(/^## 6\.[\s\S]*?(?=^## 7\.)/m)[0];
   assert.match(step6, /\*\*Duplication:\*\*[^\n]*reused code[^\n]*edge cases/);
+});
+
+test("a change to a function an area names, or a new check of that kind, runs the reviewer", () => {
+  const work = bodyOf(workText), safeguard = bodyOf(readSkill("clean-safeguard"));
+  const plan = work.match(/^## 2\.[\s\S]*?(?=^## 3\.)/m)[0];
+  const find = safeguard.match(/^## 1\.[\s\S]*?(?=^## 2\.)/m)[0];
+  for (const t of [plan, find]) {
+    assert.match(t, /adds or alters a function[^\n]*Sensitive areas/);
+    assert.match(t, /new instance of the same kind of check/);
+    assert.match(t, /reviewer on the plan or diff/);
+    assert.match(t, /ask[^\n]*(prompts|rules)[^\n]*paths/i);
+  }
+  assert.doesNotMatch(work, /Only the paths count/);
+  assert.doesNotMatch(safeguard, /Only path matches count/);
+});
+
+test("clean-work: modelling on a sibling copies its bugs too", () => {
+  const body = bodyOf(workText);
+  const step3 = body.match(/^## 3\.[\s\S]*?(?=^## 4\.)/m)[0];
+  assert.match(step3, /model on a sibling \(a handler, a command, a migration, a scene script\)/);
+  const step6 = body.match(/^## 6\.[\s\S]*?(?=^## 7\.)/m)[0];
+  assert.match(step6, /\*\*Duplication:\*\*[^\n]*code you modelled on/);
+});
+
+test("clean-audit offers the 1.x migration first", () => {
+  assert.match(auditFirstStep, /`\.housekeeper\/` exists[^\n]*`clean-init`/);
+});
+
+test("clean-init: plain hook runs changed-files checks on staged files, and a re-run merges", () => {
+  assert.match(initBody, /staged-files form/);
+  assert.doesNotMatch(initBody, /replace what's between them/);
+  assert.match(initBody, /If `AGENTS\.md` has the markers, merge into the section between them/);
 });

@@ -23,3 +23,15 @@ test("plugin README says nothing runs", () => {
   assert.match(text, /no hooks/);
   assert.match(text, /no scripts/);
 });
+
+test("safeguards doc: Bash can still write sensitive paths", () => {
+  const text = read("docs/safeguards.md");
+  assert.doesNotMatch(text, /Bash redirections it can analyse/);
+  assert.match(text, /Bash can still write these paths/);
+});
+
+test("pack-format doc: real references and the scoped token variable", () => {
+  const text = read("docs/pack-format.md");
+  assert.doesNotMatch(text, /universal\/minimal\.md/);
+  assert.doesNotMatch(text, /(?<!HOUSEKEEPER_)GITHUB_TOKEN/);
+});

@@ -62,11 +62,13 @@ function handle({ id, method, params }) {
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 createInterface({ input: process.stdin }).on("line", (line) => {
   if (!line.trim()) return;
-  const msg = JSON.parse(line);
-  if (msg.id === undefined) return; // notifications need no reply
+  let msg;
   try {
+    msg = JSON.parse(line);
+    if (msg.id === undefined) return; // notifications need no reply
     send({ id: msg.id, result: handle(msg) });
   } catch (e) {
+    if (!msg) return send({ id: null, error: { code: -32700, message: `parse error: ${e.message}` } });
     send({ id: msg.id, error: { code: e.code ?? -32603, message: e.message ?? String(e) } });
   }
 });
