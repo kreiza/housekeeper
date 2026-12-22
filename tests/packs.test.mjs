@@ -12,6 +12,8 @@ const cli = fileURLToPath(new URL("../scripts/cli.mjs", import.meta.url));
 let dir;
 
 const TECH = "## Idioms\nx\n## LLM anti-patterns\nx\n## When not to\nx\n## Checks\nx\n";
+const structure = (n) => `## Structure\n\n${Array.from({ length: n }, (_, i) => `- line ${i + 1}`).join("\n")}\n\n`;
+const DOMAIN = `## Priorities\nx\n${structure(10)}## Relax\nx\n## LLM anti-patterns\nx\n`;
 function pack(name, fm, body) {
   writeFileSync(join(dir, `${name}.md`), `---\nid: ${name}\n${fm}\nsummary: s\n---\n${body}`);
 }
@@ -126,7 +128,7 @@ test("technology packs need upstream, a real checked date and a parseable versio
   assert.match(mk(fm({ versions: '"^1.2"' })), /versions/);
   assert.match(mk(fm({ upstream: '"pip:x"' })), /upstream/);
   assert.match(mk(fm({ upstream: "maven:only-group" })), /upstream/);
-  assert.equal(mk("", "domain", "## Priorities\nx\n## Relax\nx\n## LLM anti-patterns\nx\n"), "");
+  assert.equal(mk("", "domain", DOMAIN), "");
   assert.equal(mk("", "area", "## Review brief\nx\n## Sensitive paths\nx\n"), "");
   assert.equal(mk("", "universal", "## Principles\nx\n## When not to\nx\n"), "");
 });
@@ -141,7 +143,7 @@ test("F5: applies items must be non-empty strings", () => {
 });
 
 test("F5: upstream/checked/versions are only for technology packs", () => {
-  const domain = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, body: "## Priorities\nx\n## Relax\nx\n## LLM anti-patterns\nx\n", lines: 10 };
+  const domain = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, body: DOMAIN, lines: 30 };
   assert.deepEqual(validatePacks([domain]), []);
   for (const key of ["upstream", "checked", "versions"]) {
     assert.match(validatePacks([{ ...domain, [key]: "x" }]).join("\n"), new RegExp(`${key} is only allowed on technology packs`));
@@ -165,4 +167,28 @@ test("tool kind and github upstream are valid; unknown kind is not", () => {
   assert.equal(errs.length, 2, errs.join("\n"));
   assert.match(errs[0], /^u\.md: kind must be one of language, framework, library, tool/);
   assert.match(errs[1], /^v\.md: upstream "github:helm"/);
+});
+
+test("domain pack without Structure is rejected", () => {
+  const p = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, body: "## Priorities\nx\n## Relax\nx\n## LLM anti-patterns\nx\n", lines: 10 };
+  assert.match(validatePacks([p]).join("\n"), /missing section "Structure"/);
+});
+
+test("Structure longer than 20 lines is rejected", () => {
+  const p = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, lines: 40 };
+  const body = (n) => `## Priorities\nx\n${structure(n)}## Relax\nx\n## LLM anti-patterns\nx\n`;
+  assert.match(validatePacks([{ ...p, body: body(21) }]).join("\n"), /Structure must be 10–20 lines/);
+  assert.match(validatePacks([{ ...p, body: body(9) }]).join("\n"), /Structure must be 10–20 lines/);
+  assert.deepEqual(validatePacks([{ ...p, body: body(20) }]), []);
+  assert.deepEqual(validatePacks([{ ...p, body: body(10) }]), []);
+});
+
+test("loadPacks skips the generated INDEX.md", () => {
+  const d = mkdtempSync(join(tmpdir(), "packs-index-"));
+  try {
+    writeFileSync(join(d, "INDEX.md"), "<!-- generated -->\n| id |\n");
+    assert.deepEqual(loadPacks(d), []);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
 });

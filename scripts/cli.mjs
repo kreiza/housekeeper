@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { realpathSync, existsSync } from "node:fs";
+import { realpathSync, existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
-import { loadPacks, validatePacks } from "./packs.mjs";
+import { resolve, join } from "node:path";
+import { loadPacks, validatePacks, INDEX_FILE } from "./packs.mjs";
+import { renderIndex } from "./index.mjs";
 import { validateSkills } from "./skills-check.mjs";
 import { runFreshness } from "./freshness.mjs";
 
@@ -43,6 +44,29 @@ export const commands = {
       return 1;
     }
     console.log("ok: skills valid");
+    return 0;
+  },
+  index(args) {
+    const dir = args.find((a) => !a.startsWith("--"));
+    if (!dir) {
+      console.error("usage: index <packsDir> [--check]");
+      return 2;
+    }
+    if (!existsSync(resolve(dir))) {
+      console.error(`no such directory: ${dir}`);
+      return 2;
+    }
+    const text = renderIndex(loadPacks(resolve(dir)));
+    if (!args.includes("--check")) {
+      process.stdout.write(text);
+      return 0;
+    }
+    const file = join(resolve(dir), INDEX_FILE);
+    if (!existsSync(file) || readFileSync(file, "utf8") !== text) {
+      console.log(`${INDEX_FILE} is out of date; run: node scripts/cli.mjs index ${dir} > ${join(dir, INDEX_FILE)}`);
+      return 1;
+    }
+    console.log(`ok: ${INDEX_FILE} up to date`);
     return 0;
   },
   async freshness(args) {

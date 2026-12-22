@@ -22,6 +22,25 @@ detect:
 - **State and secrets are infrastructure too.** Terraform state lives in a locked remote backend with encryption, never in git. Secrets come from a secret manager or an encrypted mechanism the project already uses; code references them by name.
 - **Blast radius is a design input.** Split state and pipelines so one change can't touch every environment. Production is a separate state, workspace, namespace or account, applied by its own job.
 
+## Structure
+
+- **Modules:** reusable units with inputs and outputs: Terraform or OpenTofu modules, Helm charts, Kustomize bases, Ansible roles, Pulumi components. Each encodes the shape of one thing.
+- **Environments/stacks:** one root per environment or account (dev, staging, prod): root modules with `.tfvars`, values files, overlays, inventories, Pulumi stacks. They pick modules and set values, with no copied logic.
+- **Pipelines:** CI/CD workflows that lint, plan, show the diff, apply after approval and deploy. Shared steps live once, as reusable workflows or templates.
+- **Policies:** guardrails checked before apply: OPA or Conftest, Sentinel, Kyverno, Checkov rules, IAM boundaries, required tags.
+
+What may depend on what:
+- Environments use modules. Modules never reference a specific environment.
+- Pipelines run environments and enforce policies. Policies read plans and manifests and change nothing.
+- Values shared between stacks flow through explicit outputs, data sources or remote state, not hard-coded IDs.
+
+Finding them:
+- Look for `*.tf` with `.terraform.lock.hcl`, `Chart.yaml`, `kustomization.yaml`, `ansible.cfg` with `roles/`, `Pulumi.yaml`.
+- Then the CI folder (`.github/workflows/`, `.gitlab-ci.yml`, `Jenkinsfile`).
+- Folder names (`modules/`, `envs/`, `live/`, `stacks/`, `overlays/`) usually show the split.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **A single small service** doesn't need modules, overlays and per-environment pipelines. One Dockerfile, one workflow and one set of manifests is the right shape until a second environment or service appears.

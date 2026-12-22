@@ -30,6 +30,26 @@ detect:
 - **Config and secrets from the environment or the orchestrator's connections**, never in code, notebooks or committed profiles.
 - **Observable data, not only observable jobs.** Log row counts in and out, rejected rows and freshness per task. A task that "succeeded" with zero rows is usually a failure.
 
+## Structure
+
+- **Sources/extract:** connectors that read databases, files, APIs or streams. They declare the source schema and pin the input (partition, snapshot, offset).
+- **Transforms:** functions or SQL models that turn input tables into output tables. No connections, no credentials, no knowledge of the scheduler.
+- **Sinks/load:** writers to warehouses, lakes, files or downstream systems. They own the write mode (overwrite a partition, merge on a key) and the atomic swap.
+- **Orchestration:** DAGs, jobs, assets or flows (Airflow, Dagster, Prefect, dbt selectors, cron). They wire steps together, pass run parameters and references, and retry. No transform logic.
+- **Schemas and contracts:** source definitions, model contracts, data tests and schema registry entries, shared by extract, transforms and sinks.
+
+What may depend on what:
+- Orchestration calls extract, transforms and load.
+- Transforms depend only on schemas and on their inputs as data.
+- Extract and load depend on schemas and on connection config passed in at run time.
+
+Finding them:
+- The orchestrator's definitions folder (`dags/`, `assets/`, `flows/`, `pipelines/`) and the dbt project (`dbt_project.yml`, `models/`, source files).
+- Connector or I/O modules, and wherever data tests and contracts live.
+- Notebooks show intent but are not the pipeline.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **No OOP class hierarchies for transforms.** `BaseTransformer` → `CleanTransformer` → `CustomerCleanTransformer` hides a three-line function. Transforms are functions from dataframe/table to dataframe/table, or SQL models.

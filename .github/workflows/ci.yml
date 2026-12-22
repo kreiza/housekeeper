@@ -28,3 +28,4 @@ jobs:
       - run: npm test
       - run: npm run check-packs
       - run: npm run check-skills
+      - run: npm run check-index

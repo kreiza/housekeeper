@@ -8,11 +8,13 @@ export const LAYERS = ["universal", "domain", "technology", "area"];
 const KINDS = ["language", "framework", "library", "tool"];
 const REQUIRED_HEADINGS = {
   universal: ["Principles", "When not to"],
-  domain: ["Priorities", "Relax", "LLM anti-patterns"],
+  domain: ["Priorities", "Structure", "Relax", "LLM anti-patterns"],
   technology: ["Idioms", "LLM anti-patterns", "When not to", "Checks"],
   area: ["Review brief", "Sensitive paths"],
 };
 const MAX_LINES = 150;
+const STRUCTURE_LINES = [10, 20];
+export const INDEX_FILE = "INDEX.md";
 
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
 
@@ -28,7 +30,8 @@ function mdFiles(dir) {
 
 export function loadPacks(dir) {
   if (!existsSync(dir)) return [];
-  return mdFiles(dir).map((file) => {
+  const index = join(dir, INDEX_FILE);
+  return mdFiles(dir).filter((file) => file !== index).map((file) => {
     const text = readFileSync(file, "utf8");
     const path = toPosix(relative(dir, file));
     let parsed;
@@ -63,6 +66,18 @@ function validUpstream(u) {
   if (m[1] === "maven") return /^[^:]+:[^:]+$/.test(m[2]);
   if (m[1] === "github") return /^[\w.-]+\/[\w.-]+$/.test(m[2]);
   return true;
+}
+
+// non-blank lines between "## <heading>" and the next "## " heading
+function sectionLines(body, heading) {
+  const lines = body.split("\n");
+  const start = lines.findIndex((l) => l.trim() === `## ${heading}`);
+  let n = 0;
+  for (const l of lines.slice(start + 1)) {
+    if (/^##\s/.test(l)) break;
+    if (l.trim()) n++;
+  }
+  return n;
 }
 
 const DAY = 86_400_000;
@@ -113,6 +128,11 @@ export function validatePacks(packs, { now = new Date() } = {}) {
     for (const x of p.extends) if (!ids.has(x)) err(`extends unknown pack "${x}"`);
     const headings = new Set([...p.body.matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => m[1]));
     for (const h of REQUIRED_HEADINGS[p.layer] ?? []) if (!headings.has(h)) err(`missing section "${h}"`);
+    if (p.layer === "domain" && headings.has("Structure")) {
+      const n = sectionLines(p.body, "Structure");
+      const [min, max] = STRUCTURE_LINES;
+      if (n < min || n > max) err(`Structure must be ${min}–${max} lines (${n})`);
+    }
     if (p.lines > MAX_LINES) err(`exceeds ${MAX_LINES} lines (${p.lines})`);
   }
   return errors;

@@ -21,6 +21,25 @@ detect:
 - **Structured logging.** Log events with fields (`invoice_id`, `user_id`, `request_id`), not interpolated sentences. Never log secrets, tokens, passwords, full card or bank numbers, or whole request bodies.
 - **Config in one typed object.** Load and validate it once at startup, then inject it. Fail fast on missing values.
 
+## Structure
+
+- **Transport:** routers, controllers, handlers, RPC servicers, message consumers. Parses input, calls the application layer, shapes the response.
+- **Application/service:** use cases and business rules. Orchestrates persistence and integrations and owns the transaction.
+- **Domain:** entities, value objects and domain errors. Plain code with no framework or I/O imports.
+- **Persistence:** repositories, ORM models, queries and migrations. The only code that talks to the database.
+- **Integrations:** clients for other services, queues and third-party providers. Each wraps one external system behind the project's own types.
+- **Jobs:** scheduled tasks, workers and queue handlers. A job is another kind of transport: it calls the same application functions.
+
+Dependencies point inward:
+- Transport and jobs call the application layer. The application layer calls domain, persistence and integrations.
+- Domain imports none of them. Persistence and integrations never call back up.
+
+Finding them:
+- Start at the entry point (app factory, `main`, `Program.cs`) and follow one request from transport to the database.
+- Folder names vary (`api/`, `routes/`, `handlers/`, `services/`, `usecases/`, `repositories/`, `dal/`, `workers/`). Some projects group by feature, each feature folder holding its own layers.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call the repository directly. Record this in the project profile (`.housekeeper/`) so reviewers don't flag it, and add the service when the first rule shows up.
