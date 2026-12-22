@@ -39,7 +39,8 @@ const repo = JSON.parse(readFileSync(join(BENCH, "repos.json"), "utf8"))[repoId]
 const taskDir = join(BENCH, "tasks", repoId, taskId);
 const task = existsSync(join(taskDir, "task.json")) ? JSON.parse(readFileSync(join(taskDir, "task.json"), "utf8")) : {};
 const commit = task.commit ?? repo.commit;
-const setupPatch = version && `setups/${repoId}-${version}.patch`;
+// the 1.2 setup a task names (task.json, else repos.json), with the version: setups/dispatch-0623.patch -> setups/dispatch-0623-1.3.patch
+const setupPatch = version && (task.setup_patch ?? repo.setup_patch).replace(/\.patch$/, `-${version}.patch`);
 const prompt = readFileSync(join(taskDir, "prompt.md"), "utf8") + SUFFIX + (repo.agent_note ? `\n\n${repo.agent_note}` : "");
 const id = `${taskId}-${arm}-${rep}`;
 const work = join(SCRATCH, "work", repoId, id);
