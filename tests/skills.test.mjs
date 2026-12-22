@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,4 +74,45 @@ test("cli check-packs exits 2 on missing dir", () => {
   const r = spawnSync("node", [cli, "check-packs", join(dir, "nope")], { encoding: "utf8" });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /no such directory: /);
+});
+
+const initText = readFileSync(join(root, "plugins/housekeeper/skills/clean-init/SKILL.md"), "utf8");
+const initFront = initText.match(/^---\n([\s\S]*?)\n---\n/)[1];
+const initBody = initText.slice(initText.indexOf("\n---\n", 4) + 5);
+// The migration step: from its heading to the next step heading.
+const migration = (initBody.match(/^### \d+\. Migrating from 1\.x[\s\S]*?(?=^### |(?![\s\S]))/m) || [""])[0];
+
+test("clean-init: no 1.2 machinery", () => {
+  assert.doesNotMatch(initText, /cli\.mjs|\.housekeeper\/bin|ratchet|run-checks|safeguards\.json(?! .*migrat)/);
+  assert.ok(migration, "has a Migrating from 1.x step");
+  assert.ok(!initBody.replace(migration, "").includes(".housekeeper/"), ".housekeeper/ appears outside the migration step");
+});
+
+test("clean-init: extends existing docs", () => {
+  for (const word of ["create", "extend", "link"]) assert.match(initBody, new RegExp(`\\b${word}\\b`));
+  assert.ok(initBody.includes("never a parallel file"));
+});
+
+test("clean-init: merges settings", () => {
+  assert.match(initBody, /merge[\s\S]{0,200}\.claude\/settings\.json|\.claude\/settings\.json[\s\S]{0,200}merge/i);
+  assert.ok(initBody.includes("never replace"));
+});
+
+test("clean-init: migration falls back to changed files when the tool has no native baseline", () => {
+  assert.ok(migration.includes("changed files"));
+  assert.ok(migration.includes("gaps.md"));
+});
+
+test("clean-init: one component doc per component, monorepo-aware", () => {
+  assert.ok(initBody.includes("one doc per component"));
+  assert.ok(initBody.includes("each component's own stack"));
+});
+
+test("clean-init: description triggers on set up housekeeper", () => {
+  const description = initFront.match(/^description: (.*)$/m)[1];
+  assert.ok(description.startsWith('Use when the user says "set up housekeeper"'));
+  assert.ok(description.length <= 1024);
+  assert.match(description, /re-run/i);
+  assert.match(description, /pack/);
+  assert.ok(description.includes(".housekeeper/"));
 });
