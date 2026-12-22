@@ -34,3 +34,18 @@ test("shellUse counts tests run and denials, and flags a run that gave up on the
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a filesystem 'Permission denied' is a failed command, not a Bash denial", () => {
+  const root = mkdtempSync(join(tmpdir(), "bench-shell-"));
+  try {
+    transcript(root, "s3", [
+      ["cat /root/secret", "cat: /root/secret: Permission denied", true],
+      ["ls", "Permission to use Bash with command ls has been denied.", true],
+    ]);
+    const r = shellUse(["s3"], [""], root);
+    assert.equal(r.bash_calls, 2);
+    assert.equal(r.bash_denied, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

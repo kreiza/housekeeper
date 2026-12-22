@@ -19,7 +19,8 @@ git config user.name bench && git config user.email bench@example.invalid
 # the repo's env (DATABASE_URL and the like), with a database name for setup
 eval "$(node -e 'for (const [k, v] of Object.entries(require(process.argv[1])[process.argv[2]].env ?? {})) console.log(`export ${k}=${JSON.stringify(v.replace("{db}", "bench_setup"))}`)' "$bench/repos.json" "$repo")"
 while IFS= read -r cmd; do [ -n "$cmd" ] && bash -c "$cmd"; done < <(field prep)
-before=$(git status --porcelain --untracked-files=all | sort)
+before=$scratch/$repo-before.json
+node "$bench/setup-files.mjs" snapshot "$before"
 
 read_tools=(Read Grep Glob Skill WebFetch WebSearch "Bash(node:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(git ls-files:*)" "Bash(git log:*)" "Bash(find:*)" "Bash(grep:*)" "Bash(wc:*)" "Bash(uv run:*)" "Bash(.venv/bin/ruff:*)" "Bash(.venv/bin/python:*)" "Bash(.venv/bin/lint-imports:*)" "Bash(go:*)" "Bash(cargo:*)" "Bash(./mvnw:*)" "Bash(npx:*)" "Bash(npm run:*)")
 apply_tools=("${read_tools[@]}" Edit Write "Bash(mkdir:*)" "Bash(mktemp:*)" "Bash(git status:*)" "Bash(git diff:*)" "Bash(uv add:*)" "Bash(uv lock:*)")
@@ -38,7 +39,7 @@ claude -p "$(cat "$bench/setups/answer.md")" --resume "$sid" "${common[@]}" --al
 node -e 'for (const f of process.argv.slice(1)) { const j = require(f); console.log(`== ${f}: $${j.total_cost_usd}`); console.log(j.result) }' "$scratch/$repo-propose.json" "$scratch/$repo-apply.json"
 
 # commit only what setup wrote, not what prep left behind
-comm -13 <(echo "$before") <(git status --porcelain --untracked-files=all | sort) | cut -c4- | while IFS= read -r f; do git add -- "$f"; done
+node "$bench/setup-files.mjs" changed "$before" | xargs -0 git add --
 git status --short
 git commit -q -m "housekeeper $version setup"
 git format-patch -1 --stdout > "$bench/setups/$repo-$version.patch"

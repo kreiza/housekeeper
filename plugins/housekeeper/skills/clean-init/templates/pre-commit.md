@@ -61,3 +61,13 @@ exit 0
 
 - One `run` line per approved check, with the command split into words as you would type it. For a command that needs a pipe or `&&`, use `run sh -c '<command>'`.
 - Order them fastest first, so a lint error stops the commit before the tests start.
+
+**A check that runs on changed files only** (it has existing violations and no native baseline) gets the staged files instead of the whole repo. Use this form for it, with the file pattern the check covers, in place of its `run` line:
+
+```sh
+files=$(git diff --cached --name-only --diff-filter=ACMR -- '<pattern, e.g. *.py>')
+[ -z "$files" ] || run <linter command> $files
+```
+
+- `$files` is unquoted on purpose: the shell splits it into one argument per file. That breaks on file names with spaces; if the repo has them, run the check through the pre-commit framework instead.
+- Checks that are clean today, type checkers that need the whole project, and tests keep the plain `run` line.

@@ -37,7 +37,8 @@ export function shellUse(sessionIds, texts, root) {
       }
     }
   }
-  const denied = (r) => r?.error && /pre-approved|requires approval|needs approval|not allowed|permission/i.test(r.text);
+  // Claude Code's and the approver's refusals; a command's own "Permission denied" (EACCES) is just a failed command
+  const denied = (r) => r?.error && /pre-approved|requires approval|needs approval|not allowed|permission to use|requested permissions/i.test(r.text);
   let bash = 0, bashDenied = 0, testsRun = 0;
   for (const [id, cmd] of uses) {
     bash++;

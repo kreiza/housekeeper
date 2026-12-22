@@ -1,6 +1,6 @@
 ---
 name: clean-safeguard
-description: Use when a plan or change touches a path listed under "Sensitive areas" in AGENTS.md, or Claude Code asked before an edit to such a path - runs the area's reviewer agent on the plan or the diff, shows its verdict, and gets the human's approval of the plan before any edit
+description: Use when a plan or change touches a path or function listed under "Sensitive areas" in AGENTS.md, or adds another check of the kind an area holds, or Claude Code asked before an edit to such a path - runs the area's reviewer agent on the plan or the diff, shows its verdict, and gets the human's approval of the plan before any edit
 ---
 
 # clean-safeguard
@@ -9,9 +9,10 @@ Sensitive areas, such as billing, auth, a firmware update path, save-game migrat
 
 ## 1. Find the areas
 
-- For each file the plan creates or edits, match its path against the "Sensitive areas" section of `AGENTS.md`. Each line gives an area's paths, its reviewer (`<area>-reviewer`, in `.claude/agents/<area>-reviewer.md`) and its flow doc.
-- Only path matches count. A change that merely sounds related to an area is not in it.
-- No match: stop here and continue with `clean-work`.
+- For each file the plan creates or edits, match its path against the "Sensitive areas" section of `AGENTS.md`. Each line gives an area's paths, the sensitive functions in mixed files, its reviewer (`<area>-reviewer`, in `.claude/agents/<area>-reviewer.md`) and its flow doc.
+- A change that adds or alters a function an area's line in "Sensitive areas" names, or adds a new instance of the same kind of check (such as another ownership check), also gets the area's reviewer on the plan or diff: run steps 2 and 3, then go to step 5. Only path matches need the human's approval in step 4, and the ask rules in Claude Code cover only the paths.
+- A change that merely sounds related to an area is not in it.
+- No match of either kind: stop here and continue with `clean-work`.
 - The human already approved, in this session, a plan that lists these areas and these files: don't review or ask again. Continue with step 5.
 - An area with no reviewer file: tell the human, and suggest re-running `clean-init`. Go on only if they say so.
 

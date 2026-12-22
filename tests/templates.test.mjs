@@ -18,6 +18,7 @@ function blocks(text) {
     let label = "";
     for (let j = i - 1; j >= 0 && !label; j--) label = ls[j].trim();
     const end = ls.indexOf("```", i + 1);
+    if (end < 0) throw new Error(`unclosed fence at line ${i + 1}`);
     out.push({ lang: open[1], label, body: ls.slice(i + 1, end).join("\n") });
     i = end;
   }
@@ -110,14 +111,59 @@ test("no CI pipeline template ships", () => {
   assert.equal(existsSync(join(templates, "github-workflow.yml")), false);
 });
 
-test("decision template: only for a human's choice, never to permit placement debt", () => {
+test("decision template: only for a human's choice; placement debt only when the human kept it", () => {
   const hint = read("decision.md").split("\n")[0];
   assert.match(hint, /only for a choice the human made in the setup proposal or later/i);
-  assert.match(hint, /never to permit placement debt/);
+  assert.match(hint, /never on your own initiative/i);
+  assert.match(hint, /placement debt[^.]*only when the human chose to keep it/i);
+  assert.doesNotMatch(hint, /never to permit placement debt/);
+});
+
+test("blocks() fails on an unclosed fence instead of looping", () => {
+  assert.throws(() => blocks("text\n```sh\necho hi\n"), /unclosed fence at line 2/);
 });
 
 test("AGENTS rules and principles: debt listed in gaps.md is not a pattern to follow", () => {
-  assert.match(read("agents-section.md"), /existing patterns over textbook ones[^\n]*debt listed in `?docs\/architecture\/gaps\.md`? is not a pattern to follow/i);
+  assert.match(read("agents-section.md"), /existing patterns[^\n]*debt listed in `?docs\/architecture\/gaps\.md`? is not a pattern to follow/i);
   const principles = readFileSync(join(templates, "../packs/universal/principles.md"), "utf8");
   assert.match(principles, /follow the convention[^\n]*debt listed in `?gaps\.md`? is not a pattern to follow/i);
+});
+
+const agents = read("agents-section.md");
+const section = (name, next) => agents.split(`### ${name}`)[1].split(`### ${next}`)[0];
+
+test("AGENTS rules: patterns scoped to naming, layout, error shape and libraries; a missing check is a bug", () => {
+  const rules = section("Rules", "Map");
+  assert.match(rules, /patterns for naming, layout, error shape and libraries/);
+  assert.match(rules, /A check the code you model on is missing is a bug, not a pattern/);
+  assert.match(rules, /At most 10: replace, don't append\./);
+  assert.match(rules, /Before editing a sensitive area/);
+  assert.doesNotMatch(agents, /Before planning/);
+  const principles = readFileSync(join(templates, "../packs/universal/principles.md"), "utf8");
+  assert.match(principles, /naming, layout, error shape and libraries/);
+  assert.match(principles, /a check the code you model on is missing is a bug, not a (pattern|convention)/i);
+});
+
+test("AGENTS sensitive areas name the functions in mixed files; ask prompts stay path-gated", () => {
+  const areas = section("Sensitive areas", "Checks");
+  assert.match(areas, /^- `<area>`: `<paths>`; functions `<file>:<function>`/m);
+  assert.match(areas, /another check of the same kind/);
+  assert.match(areas, /each edit to these paths also asks first/);
+});
+
+test("AGENTS checks: changed files by default, --all-files only for audits", () => {
+  const checks = section("Checks", "Skills");
+  assert.doesNotMatch(checks.split("\n").find((l) => l.startsWith("- ")), /--all-files/);
+  assert.match(checks, /pre-commit run --files <changed files>/);
+});
+
+test("reviewer template: use before editing", () => {
+  assert.match(read("reviewer-agent.md"), /^description: .*Use before editing there/m);
+});
+
+test("plain git hook has a staged-files form and says when to use it", () => {
+  const text = read("pre-commit.md");
+  const sh = blocks(text).filter((b) => b.lang === "sh");
+  assert.ok(sh.some((b) => b.body.includes("git diff --cached --name-only --diff-filter=ACMR") && /\[ -z "\$files" \] \|\| run /.test(b.body)));
+  assert.match(text, /changed files only/);
 });

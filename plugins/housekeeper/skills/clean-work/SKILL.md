@@ -21,7 +21,7 @@ If `.housekeeper/` exists in the repository root, the repo was set up with house
    - the entries in `docs/architecture/gaps.md` and `docs/decisions/` that name the paths you'll touch.
 2. The project's docs beat any pack and any habit. A decision record is deliberate: follow it, don't "fix" it.
 3. Write the plan: each file you'll create or edit, its component and layer, the reuse findings from step 3, and the sensitive areas it touches.
-4. A file is in a sensitive area when its path matches one under "Sensitive areas" in `AGENTS.md`. Only the paths count: a change that merely sounds related to an area is not in it. If any file is, do step 5 before editing anything.
+4. A change is in a sensitive area when a file's path matches one under "Sensitive areas" in `AGENTS.md`, or when it adds or alters a function an area's line in "Sensitive areas" names, or adds a new instance of the same kind of check (such as another ownership check). A change that merely sounds related to an area is not in it. If any is, do step 5 before editing anything: it runs the area's reviewer on the plan or diff. The ask prompts in Claude Code still cover only the paths.
 5. When you hand work to subagents, put only the doc sections that apply in each one's prompt, instead of having each reload every doc.
 
 ## 3. Reuse search
@@ -39,7 +39,7 @@ Then state the result in one or two lines, in exactly this form:
 
 Extend an existing helper over adding a near-duplicate. If two existing ones overlap, say so rather than adding a third.
 
-**Copying code copies its bugs.** Before you reuse, copy or extract existing code (a lookup, a parser, a save routine), check it against this task's edge cases: invalid, zero or empty ids and inputs, not found, not allowed. If it gets one wrong, fix it in the shared place when that is in scope; otherwise add a gap and guard your new path.
+**Copying code copies its bugs.** Before you reuse, copy or extract existing code (a lookup, a parser, a save routine), or write new code you model on a sibling (a handler, a command, a migration, a scene script), check it against this task's edge cases: invalid, zero or empty ids and inputs, not found, not allowed. If it gets one wrong, fix it in the shared place when that is in scope; otherwise add a gap and guard your new path.
 
 Check your own plan too: if the same new definition (a validated type, a constant, a query, a check) would go into two or more places, define it once, where the project keeps that kind of shared piece, and use it from each place.
 
@@ -55,7 +55,7 @@ Check your own plan too: if the same new definition (a validated type, a constan
 
 ## 5. Sensitive areas: `clean-safeguard`
 
-If the plan touches a sensitive area, load `clean-safeguard` before editing anything, and finish its review and the human's approval first. It runs the area's reviewer on the plan.
+If the plan touches a sensitive area (step 2.4), load `clean-safeguard` before editing anything, and finish its review and the human's approval first. It runs the area's reviewer on the plan.
 
 In Claude Code, an edit to a sensitive path asks the human first. If they decline, stop and ask what to change. Never write the file another way, such as a shell command, a script or a copy.
 
@@ -69,7 +69,7 @@ In Claude Code, an edit to a sensitive path asks the human first. If they declin
 4. A check that can't run (a tool missing, a broken config): tell the human. Don't work around it.
 5. Self-review your diff (`git diff`):
    - **Placement:** each piece is in the layer its component doc says, and no dependency points the wrong way.
-   - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff; reused code handles this task's edge cases.
+   - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff; reused code, and code you modelled on a sibling, handles this task's edge cases, including the checks the sibling lacks.
    - **Tests:** the new behaviour and its failure cases have tests, in the place and style `testing.md` gives.
    - **Comment noise:** delete comments that restate the code.
    - **Idioms:** the conventions files' idioms are used, and none of their LLM anti-patterns appear.

@@ -87,7 +87,7 @@ If the repo was set up with housekeeper 1.x, step 8 applies. An empty repo skips
 1. Start from the area packs' `## Sensitive paths` hints and the project's own review docs (`docs/billing.md`, `security.md`, a review checklist in `CONTRIBUTING.md`). Then confirm against the code itself. Examples of areas: billing in a web service, save-game migration in a game, the firmware update path on a device, deploy manifests, auth.
 2. **A project review doc is the primary brief.** When a doc and an area pack cover the same area, make one area: the reviewer reads the doc first, and drops the pack items the doc contradicts. A doc with no matching pack becomes a custom area named after it.
 3. **Scope each area to the code that implements the concern, not the code that uses it.** Test: a bug in this file alone could break the concern. For billing, the money calculation, charging and invoicing, not every screen that shows a price. For auth, the credential, token and permission checks, not every caller that receives a user.
-   - Mixed files stay out. A file that holds one sensitive function among ordinary code is not part of the area; name that function in the reviewer's checklist instead.
+   - Mixed files stay out. A file that holds one sensitive function among ordinary code is not part of the area; name that function in the reviewer's checklist and on the area's line in the `AGENTS.md` Sensitive areas instead. A change to it gets the review, but no ask rule.
    - Data model files aren't `migrations`: that area is the migration scripts and their config.
    - Aim for a few files per area. More than about 10, or a file most features touch, means it's too broad: narrow it.
 4. **Dry-run each glob** against `git ls-files`, and keep the matched files and the count per glob for the proposal. In a monorepo, write the globs from the repo root, so sensitive paths in every component become ask rules.
@@ -146,9 +146,9 @@ Write what was approved without asking again. Show the diff of each existing fil
 6. **Existing violations:** run each new check once on the whole repo.
    - Clean today: it runs on all files, with no baseline and no gap.
    - Violations, and the pack names a native baseline: create the baseline now.
-   - Violations, and no native baseline: the check runs on changed files only, and one gap per tool records the count of existing violations.
+   - Violations, and no native baseline: the check runs on changed files only, and one gap per tool records the count of existing violations. In a plain git hook, use the template's staged-files form for it.
    - Never delete rules silently to get a green run.
-7. **`AGENTS.md`:** fill [templates/agents-section.md](templates/agents-section.md), at most 120 lines, aiming for 100. The Rules come from `principles` and the project's own rules. The Map lists the docs and reviewers that exist, including the ones you linked. The Stack lists each technology, its version and its conventions file. If `AGENTS.md` has the markers, replace what's between them; if it exists without them, append the section; otherwise create it.
+7. **`AGENTS.md`:** fill [templates/agents-section.md](templates/agents-section.md), at most 120 lines, aiming for 100. The Rules come from `principles` and the project's own rules. The Map lists the docs and reviewers that exist, including the ones you linked. The Stack lists each technology, its version and its conventions file. If `AGENTS.md` has the markers, merge into the section between them: keep what the team wrote there, as in "Re-running setup"; if it exists without them, append the section; otherwise create it.
 8. **`CLAUDE.md` and `GEMINI.md`:** add `@AGENTS.md` as the first line if it is missing, creating the file if needed. Codex, Cursor and Copilot read `AGENTS.md` directly. Agents other than Claude Code ignore `.claude/settings.json`; for them the reviewers and the `AGENTS.md` rules carry the safeguard.
 
 ### 8. Migrating from 1.x
