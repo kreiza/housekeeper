@@ -106,6 +106,8 @@ const TRANSPORT_FORBIDDEN = [
     message: "Transport calls services; only repositories touch persistence." }] }] } },
 ```
 
+- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.
+
 ## Relax
 
 - **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call the repository directly. Record this in the component doc so reviewers don't flag it, and add the service when the first rule shows up.
@@ -141,5 +143,3 @@ const TRANSPORT_FORBIDDEN = [
 - **Returning ORM rows or dicts straight from handlers.** This leaks internal columns and couples the API contract to the table layout. Return explicit response schemas.
 - **Retry loops with no idempotency.** The model wraps a charge or an email send in `for attempt in range(3)`.
 - **Validation duplicated in every layer** instead of once at the boundary, plus invariants enforced in the DB.
-
-- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.

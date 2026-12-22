@@ -86,7 +86,7 @@ The typescript pack's `eslint` hook is the lint check for Next, unchanged; add n
 
 **Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the config below, run `npx eslint --suppress-all` again so only new violations fail.
 
-Extend the config in place. The build enforces the client/server boundary, and the backend-service pack's transport object enforces data access.
+Extend the config in place. The build enforces the client/server boundary, and one server-code object enforces data access:
 
 ```js
 import nextPlugin from "@next/eslint-plugin-next";
@@ -94,14 +94,30 @@ import nextPlugin from "@next/eslint-plugin-next";
 // TS and JS objects: add Next's rules next to react-hooks.
 extends: [/* ...typescript + react entries, */ nextPlugin.configs["core-web-vitals"]],
 
-// The backend-service pack's transport object. In the App Router, pages, layouts, actions, route handlers and
-// components may all be server code, so they go here, and only the DAL touches the DB.
-// Drop the react pack's client-UI object and move its globs into this list. No "**/server/**" entry.
-files: [/* ...existing, */ "app/**", "src/app/**", "components/**", /* ...the react client-UI globs */],
+const SERVER_FORBIDDEN = [
+  "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
+  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
+  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**",
+  "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
+];
+
+{
+  // App Router: pages, layouts, actions, route handlers and components may all be server code,
+  // so only the DAL touches the DB. This replaces the react pack's client-UI object: move its globs here.
+  // No "**/server/**" entry. If the backend-service pack is loaded, keep these globs disjoint from its object.
+  files: ["app/**", "src/app/**", "components/**", "src/components/**"],
+  rules: {
+    "no-restricted-imports": ["error", { patterns: [{
+      group: SERVER_FORBIDDEN,
+      allowTypeImports: true,
+      message: "Pages, actions and route handlers call the DAL; only the DAL touches the database.",
+    }] }],
+  },
+},
 ```
 
 - **Client boundary:** `import "server-only"` at the top of every DAL and secret-reading module. `next build` then fails when a `"use client"` module imports it, directly or through another file. Run `next build` in CI, not in pre-commit: it is too slow for every commit, and usually already exists.
-- **Service files:** without the prisma pack, `*.service.ts` files under these globs get this transport rule. When the prisma pack is loaded, it adds an `ignores` line here so a service file gets only its services rule (repositories allowed, Prisma not).
+- **Service files:** without the prisma pack, `*.service.ts` files under these globs get this rule. When the prisma pack is loaded, it adds an `ignores` line here so a service file gets only its services rule (repositories allowed, Prisma not).
 - **Layering:** `import { db } from "@/lib/db"` or `@prisma/client` in a page, action or route handler fails. `import type` passes, and so does importing the DAL (`@/data/invoices`, or `~/server/…` in T3-style apps).
 - `@next/eslint-plugin-next` 16 exports flat configs (`recommended`, `core-web-vitals`; `*-legacy` for eslintrc) and runs on ESLint 10. `eslint-config-next`, which `create-next-app` installs, also bundles `eslint-plugin-react`, `jsx-a11y` and `import`, which peer on ESLint ≤ 9. A project using it stays on ESLint 9. Use one or the other, not both.
 - `npx @next/codemod@canary next-lint-to-eslint-cli .` migrates a `next lint` script to the ESLint CLI.

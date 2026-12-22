@@ -71,7 +71,7 @@ detect:
 - Don't build controller classes, decorators or a DI container on top of Express. If the project wants that structure, it uses NestJS.
 - Don't add a generic `BaseController` or `BaseRepository<T>`. Functions taking their collaborators are enough.
 - Don't upgrade 4 → 5 inside an unrelated change. Follow the installed major.
-- Thin CRUD read endpoints may call a repository directly if the backend-service `Relax` rule and the profile allow it; record the exception in the layering check.
+- Thin CRUD read endpoints may call a repository directly if the backend-service `Relax` rule allows it and a decision record (`docs/decisions/`) says so; record the exception in the layering check.
 
 ## Checks
 

@@ -82,8 +82,8 @@ Layering runs in the typescript pack's `eslint` hook; add no second ESLint hook.
 
 Only repositories and the client module use Prisma at runtime.
 
-- **Transport:** the Prisma patterns are **merged into** the backend-service pack's `TRANSPORT_FORBIDDEN` list (`@prisma/client`, `**/generated/prisma/**`, `**/db`, `**/prisma`, `**/lib/prisma*`, each with `.js`/`.ts`), not placed in a separate object: a second object matching route or controller files would replace that object's `no-restricted-imports`. If the client module has another name, add it to that list.
-- **Services:** one more object, scoped to service files. **Only when this pack is loaded**, also add `ignores: ["src/**/*.service.{ts,js}"]` to the react or vue client-UI object and to the nextjs transport object, if those packs are loaded. The globs then stay disjoint, and a service file gets this rule whatever the order. Without prisma, those objects keep covering service files:
+- **Transport:** the Prisma patterns (`@prisma/client`, `@prisma/client/*`, `**/generated/prisma/**`, `**/db`, `**/prisma`, `**/lib/prisma*`, each with `.js`/`.ts`) go into the one object that already restricts imports in route or controller files: the backend-service pack's `TRANSPORT_FORBIDDEN` or the nextjs pack's `SERVER_FORBIDDEN`. Don't add a second object for those files: it would replace that object's `no-restricted-imports`. If neither pack is loaded, add the object yourself, with the services object's `group` below and the project's route globs (`src/routes/**`, `src/**/*.controller.{ts,js}`). If the client module has another name, add it to the list.
+- **Services:** one more object, scoped to service files. **Only when this pack is loaded**, also add `ignores: ["src/**/*.service.{ts,js}"]` to the react or vue client-UI object and to the nextjs server-code object, if those packs are loaded. The globs then stay disjoint, and a service file gets this rule whatever the order. Without prisma, those objects keep covering service files:
 
 ```js
 {

@@ -200,6 +200,11 @@ test("pack bodies don't reference 1.2 machinery", () => {
     const body = TECH.replace("## Checks\nx\n", "## Checks\nExisting violations go in `.housekeeper/baselines/ruff.json`.\n");
     writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${body}`);
     assert.match(validatePacks(loadPacks(d)).join("\n"), /a-x\.md: references removed 1\.2 machinery/);
+    const ok = TECH.replace("## Checks\nx\n", "## Checks\nUse the production profile, the restricted profile and `profile: production`.\n");
+    writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${ok}`);
+    assert.deepEqual(validatePacks(loadPacks(d)), []);
+    writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${TECH.replace("## Checks\nx\n", "## Checks\nRecord why in the profile.\n")}`);
+    assert.match(validatePacks(loadPacks(d)).join("\n"), /references removed 1\.2 machinery \("in the profile"\)/);
   } finally {
     rmSync(d, { recursive: true, force: true });
   }

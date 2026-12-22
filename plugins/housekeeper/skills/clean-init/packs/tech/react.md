@@ -84,8 +84,10 @@ extends: [/* ...existing, */ reactHooks.configs.flat.recommended],
 rules: { /* ...existing, */ "react-hooks/exhaustive-deps": "error" },
 
 const CLIENT_FORBIDDEN = [
-  "**/server/**", "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
-  "@prisma/client", "@prisma/client/*", "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
+  "**/server/**", "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
+  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
+  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**",
+  "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
 ];
 
 {
