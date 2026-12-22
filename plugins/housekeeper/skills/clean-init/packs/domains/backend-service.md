@@ -30,21 +30,17 @@ detect:
 - **Integrations:** clients for other services, queues and third-party providers. Each wraps one external system behind the project's own types.
 - **Jobs:** scheduled tasks, workers and queue handlers. A job is another kind of transport: it calls the same application functions.
 
-Dependencies point inward:
-- Transport and jobs call the application layer. The application layer calls domain, persistence and integrations.
-- Domain imports none of them. Persistence and integrations never call back up.
+Dependencies point inward. Transport and jobs call the application layer, which calls domain, persistence and integrations. Domain imports none of them; persistence and integrations never call back up.
 
 Finding them:
 - Start at the entry point (app factory, `main`, `Program.cs`) and follow one request from transport to the database.
 - Folder names vary (`api/`, `routes/`, `handlers/`, `services/`, `usecases/`, `repositories/`, `dal/`, `workers/`). Some projects group by feature, each feature folder holding its own layers.
 
-The code wins: if the project is organised differently, describe what it does.
-
-Lint and test rules that hold transport to this are in Enforcing the structure, below.
+The code wins: if the project is organised differently, describe what it does. Lint and test rules that hold transport to this are in Enforcing the structure, below.
 
 ## Enforcing the structure
 
-One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and JVM (java, spring-boot) packs carry their own rule.
+One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and Spring (spring-boot) packs carry their own rule.
 
 **C#: ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in an xUnit test class run by the csharp pack's `dotnet-test` hook. `FreezingArchRule` writes existing violations to `FrozenRules.json` on the first run; commit it, because a missing store accepts everything.
 
@@ -64,11 +60,21 @@ static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: tr
     "../../../ArchUnitNET/Storage/FrozenRules.json").Check(Arch);
 ```
 
-- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form.
-- To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
+- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form. To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
 - Keep `Program.cs` to wiring: a minimal-API lambda there belongs to `Program`, which no rule covers.
 
-**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues.
+**JVM without Spring: ArchUnit**, in the java pack's `ArchitectureTest` class and `archunit` hook, next to its core rule. `..persistence..` also matches `jakarta.persistence` (`EntityManager`). `..mapper..` is for MyBatis mappers: if it holds MapStruct DTO mappers, which transport may use, remove it and rely on `org.apache.ibatis..`.
+
+```java
+static final String[] TRANSPORT = {"..web..", "..controller..", "..rest.."};
+static final String[] PERSISTENCE = {"..repository..", "..persistence..", "org.hibernate..", "java.sql..", "javax.sql..",
+    "org.jooq..", "org.jdbi..", "org.mybatis..", "org.apache.ibatis..", "..mapper..", "org.springframework.jdbc.."};
+@ArchTest static final ArchRule transport_does_not_touch_persistence = FreezingArchRule.freeze(
+    noClasses().that().resideInAnyPackage(TRANSPORT).should().dependOnClassesThat().resideInAnyPackage(PERSISTENCE)
+        .because("transport calls services; only repositories touch persistence"));
+```
+
+**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues. Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
 
 ```yaml
 linters:
@@ -90,8 +96,6 @@ linters:
             - { pkg: "example.com/app/internal/store$", desc: *p }
             - { pkg: "example.com/app/internal/store/", desc: *p }
 ```
-
-- Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
 
 **TypeScript: `no-restricted-imports`**, one more object in the typescript pack's ESLint config. Framework packs add to `TRANSPORT_FORBIDDEN` and `files` rather than adding an object: options don't merge, so a second object for the same files replaces this one. Existing violations go in `eslint-suppressions.json`.
 

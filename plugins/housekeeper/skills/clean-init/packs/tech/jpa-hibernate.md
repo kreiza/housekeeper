@@ -127,5 +127,5 @@ spring.jpa.properties.hibernate.query.fail_on_pagination_over_collection_fetch=t
 
 - With Flyway or Liquibase on the classpath, Boot already defaults `ddl-auto` to `none`; `validate` makes startup fail when entities and the schema disagree. Without a schema manager, an embedded database defaults to `create-drop`.
 - Migrations run in the integration tests (`@SpringBootTest` or `@DataJpaTest` against Testcontainers), so a `validate` failure or a broken migration fails `mvn verify` / `./gradlew check`. Never edit an applied migration; add a new one.
-- **Layering:** the spring-boot pack's ArchUnit rule already treats `@Entity` types, Spring Data repositories and `jakarta.persistence` as persistence. Without Spring, use the java pack's rule, which covers `..persistence..` and `org.hibernate..`.
+- **Layering:** the spring-boot pack's ArchUnit rule already treats `@Entity` types, Spring Data repositories and `jakarta.persistence` as persistence. Without Spring, use backend-service's JVM rule (Enforcing the structure), which covers `..persistence..` and `org.hibernate..`.
 - N+1 has no static check. Assert query counts in repository tests (Hibernate `Statistics` via `hibernate.generate_statistics=true`, or a datasource-proxy assertion library the project already uses).

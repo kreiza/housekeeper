@@ -84,7 +84,7 @@ detect:
 
 ## Checks
 
-**ArchUnit**, in the java pack's single `archunit` hook (store setup as in the java pack). In Spring projects, add this rule next to the java pack's core rule, in the same test class.
+**ArchUnit**, in the java pack's single `archunit` hook (store setup as in the java pack). In Spring projects, this rule replaces backend-service's JVM transport rule (delete that field; its lists are a subset of these) and sits next to the java pack's core rule, in the same test class.
 
 ```yaml
   - repo: local
@@ -147,4 +147,4 @@ class ArchitectureTest {
 }
 ```
 
-- Fails: a controller that injects or calls a repository, a MyBatis mapper or `Jdbi`, or returns an entity; a `..web..` router handler that injects a repository. Passes: a controller or handler that calls a service and returns a record. Imports come from `com.tngtech.archunit.core.domain.JavaClass.Predicates` and `com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates`. Add your store's template packages (e.g. `org.springframework.data.mongodb.core..`) to `PERSISTENCE`, and see the java pack's note on `..mapper..` vs MapStruct.
+- Fails: a controller that injects or calls a repository, a MyBatis mapper or `Jdbi`, or returns an entity; a `..web..` router handler that injects a repository. Passes: a controller or handler that calls a service and returns a record. Imports come from `com.tngtech.archunit.core.domain.JavaClass.Predicates` and `com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates`. Add your store's template packages (e.g. `org.springframework.data.mongodb.core..`) to `PERSISTENCE`, `..mapper..` is for MyBatis mapper interfaces: if that package holds MapStruct DTO mappers, which controllers may use, remove it and rely on `org.apache.ibatis..` and the `@Mapper` clause.

@@ -1,4 +1,7 @@
 // Neutral-wording lint: shared skills, templates and packs must not lean on web-architecture vocabulary.
+// Every line is linted, fenced code blocks included, so pack authors reword examples rather than add markers.
+// Detection data is skipped: frontmatter `detect:` and `applies:` values, and backticked globs in the
+// list items under a `## Sensitive paths` heading (the prose around those globs is still linted).
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { parseFrontmatter } from "./frontmatter.mjs";
@@ -27,9 +30,24 @@ export const NEUTRAL_OK = "<!-- neutral-ok -->";
 
 export function findWebTerms(text) {
   const hits = [];
-  text.split(/\r?\n/).forEach((line, i) => {
+  const lines = text.split(/\r?\n/);
+  let frontmatter = lines[0]?.trim() === "---";
+  let detectionKey = false; // inside a frontmatter `detect:` or `applies:` entry
+  let sensitivePaths = false;
+  lines.forEach((line, i) => {
+    if (frontmatter) {
+      if (i > 0 && line.trim() === "---") {
+        frontmatter = false;
+        return;
+      }
+      if (/^\S/.test(line)) detectionKey = /^(detect|applies):/.test(line);
+      if (detectionKey) return;
+    } else if (/^##\s/.test(line)) {
+      sensitivePaths = /^##\s+Sensitive paths\s*$/i.test(line);
+    }
     if (line.includes(NEUTRAL_OK)) return;
-    for (const m of line.matchAll(PATTERN)) hits.push({ line: i + 1, term: m[0] });
+    const linted = sensitivePaths && /^\s*[-*]\s/.test(line) ? line.replace(/`[^`]*`/g, "") : line;
+    for (const m of linted.matchAll(PATTERN)) hits.push({ line: i + 1, term: m[0] });
   });
   return hits;
 }

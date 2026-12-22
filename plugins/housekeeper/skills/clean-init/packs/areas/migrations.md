@@ -3,7 +3,7 @@ id: migrations
 layer: area
 summary: Review brief for schema and data migrations, covering reversibility, data safety, locking and deploy order
 detect:
-  paths: ["**/migrations/**", "**/Migrations/**", "**/db/migrate/**", "**/db/migration/**", "**/db/changelog/**"]
+  paths: ["**/migrations/**", "**/Migrations/**", "**/alembic/**", "**/db/migrate/**", "**/db/migration/**", "**/db/changelog/**"]
 ---
 ## Review brief
 
@@ -22,7 +22,7 @@ Review every migration file and every model or schema change that should have pr
   - unnamed constraints,
   - enum and type changes it can't detect.
 - **Lock impact on large tables.**
-  - Indexes on hot tables are built without blocking writes (`CREATE INDEX CONCURRENTLY` on PostgreSQL, outside a transaction).
+  - Indexes on populated tables are built without blocking writes (`CREATE INDEX CONCURRENTLY` on PostgreSQL, outside a transaction).
   - `NOT NULL` is staged: add the column nullable, backfill in batches, add `CHECK (...) NOT VALID`, `VALIDATE CONSTRAINT`, then `SET NOT NULL`.
   - FKs are added `NOT VALID` and validated separately.
   - Type changes that rewrite the table are called out.
@@ -43,5 +43,6 @@ Review every migration file and every model or schema change that should have pr
 Init proposes these defaults. The project confirms or edits them in the area's reviewer. Add the migration tool's own folder when it has a different name.
 
 - `**/migrations/**`, `**/Migrations/**` (most tools, EF Core)
+- `**/alembic/**` (Python)
 - `**/db/migrate/**` (Rails)
 - `**/db/migration/**`, `**/db/changelog/**` (Flyway, Liquibase)

@@ -98,15 +98,15 @@ repos:
 
 **Existing violations:** ArchUnit's native baseline: `FreezingArchRule` records existing violations in `archunit_store/` (commit it). Later runs fail only on new ones, and fixed ones drop out of the store automatically. PMD has none: pre-commit runs it on changed files only (appended after `-d`). When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
 
-**ArchUnit boundary test.** It encodes one component boundary of the kind the domain pack's Structure section describes: the core, which holds the rules, doesn't depend on packages that do I/O or drive a UI. Rename the packages to this project's. Framework packs (spring-boot) add their own rule to the same class.
+**ArchUnit boundary test.** It encodes one component boundary of the kind the domain pack's Structure section describes: the core, which holds the rules, doesn't depend on packages that do I/O or drive a UI. JPA annotations on domain types stay allowed. Rename the packages to this project's. Backend services add a transport rule to the same class (backend-service's Enforcing the structure, or the spring-boot pack's).
 
 ```java
 // src/test/java/com/example/ArchitectureTest.java (test dep: com.tngtech.archunit:archunit-junit5)
 @AnalyzeClasses(packages = "com.example", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
   static final String[] CORE = {"..core..", "..domain.."};
-  static final String[] IO_AND_UI = {"..persistence..", "..adapter..", "..ui..", "java.sql..", "javax.sql..",
-      "java.net.http..", "javax.swing..", "javafx..", "org.hibernate.."};
+  static final String[] IO_AND_UI = {"..adapter..", "..ui..", "java.sql..", "javax.sql..",
+      "java.net.http..", "javax.swing..", "javafx.."};
 
   @ArchTest
   static final ArchRule core_does_no_io = FreezingArchRule.freeze(
@@ -116,7 +116,7 @@ class ArchitectureTest {
 }
 ```
 
-- Every JVM pack's ArchUnit rule lives in the same test class and runs through this single `archunit` hook; keep the entry that matches the build. `..persistence..` also matches `jakarta.persistence` and `javax.persistence` (`EntityManager`, `@PersistenceContext`).
+- Every JVM pack's ArchUnit rule lives in the same test class and runs through this single `archunit` hook; keep the entry that matches the build.
 - Create the store once, then commit it. Set `freeze.store.default.allowStoreCreation=true` in `src/test/resources/archunit.properties`, or pass `-Darchunit.freeze.store.default.allowStoreCreation=true` (Maven passes it through; Gradle's test JVM doesn't). Then remove the setting: without it, a missing store fails the build (`StoreInitializationFailedException`) instead of silently freezing everything.
 - A brand-new frozen rule records whatever violates it on its first run. Accept current violations deliberately with `-Darchunit.freeze.refreeze=true`.
 

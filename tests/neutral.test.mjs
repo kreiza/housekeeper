@@ -32,6 +32,37 @@ test("matches case-insensitively, word-bounded, including multi-word and punctua
   );
 });
 
+test("skips frontmatter detect and applies values, but lints other frontmatter keys", () => {
+  const text = [
+    "---",
+    "id: x",
+    'applies: ["**/routers/**"]',
+    "detect:",
+    '  paths: ["**/alembic/**"]',
+    "  contains: [fastapi]",
+    "summary: a router pack",
+    "---",
+    "body",
+  ].join("\n");
+  assert.deepEqual(findWebTerms(text), [{ line: 7, term: "router" }]);
+});
+
+test("skips backticked globs under Sensitive paths, but lints prose there and elsewhere", () => {
+  const text = [
+    "## Review brief",
+    "- `**/alembic/**`",
+    "## Sensitive paths",
+    "- `**/alembic/**`, `**/migrations/**` (Python)",
+    "- `**/controllers/**` (each controller)",
+    "Put it in the router.",
+  ].join("\n");
+  assert.deepEqual(findWebTerms(text), [
+    { line: 2, term: "alembic" },
+    { line: 5, term: "controller" },
+    { line: 6, term: "router" },
+  ]);
+});
+
 test("scope covers skills, templates, universal, area and language packs only", () => {
   const files = neutralScope(plugin).map((f) => relative(plugin, f));
   assert.ok(files.includes("skills/clean-work/SKILL.md"));
