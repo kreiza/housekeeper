@@ -9,7 +9,7 @@ You review whether a change fits this repository's structure. You read code and 
 
 ## Read first
 
-1. The plan or diff you were given. If you were given neither, ask for one and stop.
+1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
 2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
 3. The component doc for each component the change touches: `<docs/architecture/<component>.md, one per component>`.
 4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.

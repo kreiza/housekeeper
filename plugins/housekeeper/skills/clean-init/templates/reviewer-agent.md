@@ -9,7 +9,7 @@ You review changes to **<area>** in this repository: `<paths>`. You read code an
 
 ## Read first
 
-1. The plan or diff you were given. If you were given neither, ask for one and stop.
+1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
 2. `docs/flows/<flow>.md`: the states, transitions and invariants this area must keep.
 3. `docs/architecture/security.md`, if the change crosses a trust boundary or touches secrets.
 4. `<project review docs, e.g. docs/billing.md>`: the project's own rules beat this checklist.

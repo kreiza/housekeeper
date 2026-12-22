@@ -1,6 +1,6 @@
 # `.claude/settings.json`: ask rules for sensitive paths
 
-Claude Code asks the human before each edit to a path that matches a `permissions.ask` rule. One `Edit(...)` rule covers the Edit, Write and NotebookEdit tools, and the output redirects of Bash commands Claude Code can analyse. "Yes, and don't ask again" lasts until the session ends. Other agents ignore this file; for them the reviewers and the `AGENTS.md` rules carry the safeguard.
+Claude Code asks the human before each edit to a path that matches a `permissions.ask` rule. One `Edit(...)` rule covers the Edit, Write and NotebookEdit tools. Bash commands and scripts can still write these paths: the reviewer and the human's plan approval are the backstop. "Yes, and don't ask again" lasts until the session ends. In `dontAsk` mode and in headless `claude -p` runs nobody answers the prompt, so the edit is refused. Other agents ignore this file; for them the reviewers and the `AGENTS.md` rules carry the safeguard.
 
 The rule for each sensitive path:
 
@@ -10,7 +10,7 @@ The rule for each sensitive path:
 
 - Patterns use gitignore syntax. A leading `/` anchors them to the project root (the directory Claude Code was started in), so `Edit(/src/billing/**)` matches only that folder.
 - Write one rule per path in the approved sensitive areas, e.g. `Edit(/src/billing/**)`, `Edit(/firmware/update/**)`, `Edit(/Assets/Scripts/Save/**)`.
-- A pattern without the leading `/` matches at the same depth from the current directory; use `**/` only for a name that should match anywhere.
+- Always anchor with `/`. In ask and deny rules, a bare name matches at any depth, and `dir/**` matches a directory of that name at any depth under the current directory.
 - Ask rules beat allow rules: a broad `Edit` allow doesn't skip the prompt.
 
 ## Merging

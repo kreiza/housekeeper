@@ -33,7 +33,11 @@ repos:
 
 ## Without the framework: `.git/hooks/pre-commit`
 
-A plain script in the user's repo. It isn't versioned by git, so also note the commands in the `AGENTS.md` Checks section. Make it executable (`chmod +x .git/hooks/pre-commit`).
+Check for an existing hook first:
+- Run `git config core.hooksPath`. If it is set (husky, lefthook, a custom folder), git never runs `.git/hooks/pre-commit`. Add the checks to the hook in that path, or to the tool's own config, instead.
+- If `.git/hooks/pre-commit` exists (a pre-commit shim, lefthook, a hand-written script), show it to the human and add the `run` function and lines to it, before any final `exec` or `exit`. Never replace it.
+
+Otherwise write the script below. It is a plain file in the user's repo. It isn't versioned by git, so also note the commands in the `AGENTS.md` Checks section. Make it executable (`chmod +x .git/hooks/pre-commit`).
 
 ```sh
 #!/bin/sh

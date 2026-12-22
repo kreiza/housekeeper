@@ -60,7 +60,9 @@ test("reviewer templates: tools Read, Grep, Glob and the verdict line", () => {
     assert.ok(format, `${name} has an Output format section`);
     const example = blocks(format).find((b) => b.lang === "text");
     assert.ok(example, `${name} has an output example block`);
-    assert.ok(example.body.split("\n").some((l) => /^Verdict: (OK|OK with notes|BLOCK)$/.test(l)));
+    const last = example.body.split("\n").filter((l) => l.trim()).at(-1);
+    assert.match(last, /^Verdict: (OK|OK with notes|BLOCK)$/);
+    assert.ok(!/ask for one/.test(text), `${name} tells a subagent to ask`);
     assert.match(example.body, /\bblocking\b/);
     assert.match(example.body, /\bnon-blocking\b/);
   }
