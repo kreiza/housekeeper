@@ -1,12 +1,12 @@
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
-index 934e384..43c9ff1 100644
+index 850ba6e..b3348ec 100644
 --- a/docs/architecture/overview.md
 +++ b/docs/architecture/overview.md
-@@ -29,6 +29,7 @@ Critical flows have their own docs: [login session](../flows/login-session.md) a
+@@ -28,6 +28,7 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
  | What | Path | Use it for |
  |---|---|---|
- | `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Session and auth wiring for every route |
-+| `SkipQuery`, `LimitQuery` | `backend/app/api/pagination.py` | `skip` (>= 0) and `limit` (1 to 100) params for every list route |
- | `settings` | `backend/app/core/config.py` | The only place that reads env vars. It refuses the default `changethis` secrets outside development |
- | `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWTs and password hashing (argon2, bcrypt fallback) |
- | `engine`, `init_db` | `backend/app/core/db.py` | Engine and first-superuser creation |
+ | `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | all injected dependencies; add new ones here |
++| `Skip`, `Limit` | `backend/app/api/pagination.py` | validated `skip`/`limit` query params (`skip >= 0`, `1 <= limit <= 100`) for list routes; kept out of `deps.py`, which is an auth-sensitive path |
+ | `settings` | `backend/app/core/config.py` | the one typed settings object; never read `os.environ` elsewhere |
+ | `engine`, `init_db` | `backend/app/core/db.py` | engine creation and first-superuser seed |
+ | `create_access_token`, `get_password_hash`, `verify_password` | `backend/app/core/security.py` | JWT and password hashing |

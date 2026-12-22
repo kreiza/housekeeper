@@ -1,0 +1,1613 @@
+From abb98371cf1a6d3e34f4e3292e1af9b4cfd66716 Mon Sep 17 00:00:00 2001
+From: bench <bench@example.invalid>
+Date: Tue, 22 Dec 2026 15:52:46 -0500
+Subject: [PATCH] housekeeper 1.3 setup
+
+---
+ .claude/agents/architecture-reviewer.md |  40 ++++++++
+ .claude/agents/auth-reviewer.md         |  50 ++++++++++
+ .claude/agents/migrations-reviewer.md   |  49 ++++++++++
+ .claude/settings.json                   |  13 +++
+ AGENTS.md                               |  68 ++++++++++++++
+ CLAUDE.md                               |   1 +
+ GEMINI.md                               |   1 +
+ docs/architecture/backend.md            |  44 +++++++++
+ docs/architecture/frontend.md           |  34 +++++++
+ docs/architecture/gaps.md               |  50 ++++++++++
+ docs/architecture/overview.md           |  57 ++++++++++++
+ docs/architecture/plugins.md            |  32 +++++++
+ docs/architecture/security.md           |  35 +++++++
+ docs/architecture/testing.md            |  36 +++++++
+ docs/conventions/docker.md              |  74 +++++++++++++++
+ docs/conventions/fastapi.md             | 119 ++++++++++++++++++++++++
+ docs/conventions/github-actions.md      |  56 +++++++++++
+ docs/conventions/postgresql.md          |  54 +++++++++++
+ docs/conventions/pydantic.md            |  74 +++++++++++++++
+ docs/conventions/python.md              |  75 +++++++++++++++
+ docs/conventions/sqlalchemy.md          | 107 +++++++++++++++++++++
+ docs/conventions/typescript.md          | 106 +++++++++++++++++++++
+ docs/conventions/vue.md                 | 105 +++++++++++++++++++++
+ docs/flows/request-auth.md              |  40 ++++++++
+ docs/flows/tenant-migrations.md         |  37 ++++++++
+ pyproject.toml                          |  23 +++++
+ requirements-dev.in                     |   1 +
+ 27 files changed, 1381 insertions(+)
+ create mode 100644 .claude/agents/architecture-reviewer.md
+ create mode 100644 .claude/agents/auth-reviewer.md
+ create mode 100644 .claude/agents/migrations-reviewer.md
+ create mode 100644 .claude/settings.json
+ create mode 100644 AGENTS.md
+ create mode 100644 CLAUDE.md
+ create mode 100644 GEMINI.md
+ create mode 100644 docs/architecture/backend.md
+ create mode 100644 docs/architecture/frontend.md
+ create mode 100644 docs/architecture/gaps.md
+ create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/plugins.md
+ create mode 100644 docs/architecture/security.md
+ create mode 100644 docs/architecture/testing.md
+ create mode 100644 docs/conventions/docker.md
+ create mode 100644 docs/conventions/fastapi.md
+ create mode 100644 docs/conventions/github-actions.md
+ create mode 100644 docs/conventions/postgresql.md
+ create mode 100644 docs/conventions/pydantic.md
+ create mode 100644 docs/conventions/python.md
+ create mode 100644 docs/conventions/sqlalchemy.md
+ create mode 100644 docs/conventions/typescript.md
+ create mode 100644 docs/conventions/vue.md
+ create mode 100644 docs/flows/request-auth.md
+ create mode 100644 docs/flows/tenant-migrations.md
+
+diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
+new file mode 100644
+index 000000000..66e559a8f
+--- /dev/null
++++ b/.claude/agents/architecture-reviewer.md
+@@ -0,0 +1,40 @@
++---
++name: architecture-reviewer
++description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review whether a change fits this repository's structure. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
++3. The component doc for each component the change touches: `docs/architecture/backend.md`, `docs/architecture/plugins.md`, `docs/architecture/frontend.md`.
++4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
++5. `docs/decisions/`: choices made on purpose. A change that follows a decision is not a finding.
++
++## Checklist
++
++- **Placement:** is new code in the layer or module its component doc says (`views.py`, `service.py`, `flows.py`, `models.py`, `scheduled.py`; plugin `plugin.py`, `config.py`, `service.py`; frontend `api.js`, `store.js`, components)? Does each new dependency point in an allowed direction? In particular: no queries, `sqlalchemy` imports or `commit()` in a view, and no direct import of a plugin implementation from the backend.
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has (`DbSession`, `search_filter_sort_paginate`, the permission classes, the frontend `api.js`, `tests/factories.py`)? Search by name and by concept before reporting.
++- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
++- **Duplication:** is a rule (a status transition, a permission check, a cost calculation) now in two places?
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry?
++- **Docs:** if the change adds a feature package, layer, shared module or flow step, does it update the matching doc?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns (keyword-only `db_session`, one `models.py` per feature, one `store.js` and `api.js` per frontend feature) where they differ?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks a component doc's dependency rule, duplicates a rule, or contradicts a decision. Everything else is non-blocking. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: src/dispatch/widget/views.py:48: the route runs db_session.query(Widget) inline, which the backend doc keeps in service.py (known as G1; this adds a new case). Add get_by_name to widget/service.py and call it.
++2. non-blocking: docs/architecture/overview.md: the new src/dispatch/widget/ package is missing from "Where things live" if it is meant to be reused.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
+new file mode 100644
+index 000000000..5841f53ae
+--- /dev/null
++++ b/.claude/agents/auth-reviewer.md
+@@ -0,0 +1,50 @@
++---
++name: auth-reviewer
++description: Reviews a plan or diff that touches authentication and authorization (src/dispatch/auth/**, the authentication provider plugins in src/dispatch/plugins/dispatch_core/plugin.py). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **auth** in this repository: `src/dispatch/auth/**` (models, permissions, service, views), and in `src/dispatch/plugins/dispatch_core/plugin.py` the classes `BasicAuthProviderPlugin`, `PKCEAuthProviderPlugin`, `HeaderAuthProviderPlugin`, `AwsAlbAuthProviderPlugin` and `DispatchMfaPlugin`. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/request-auth.md`: the states, transitions and invariants this area must keep.
++3. `docs/architecture/security.md`: trust boundaries, secrets and roles.
++4. `docs/architecture/gaps.md`: G3 and G4 are known auth gaps; say whether the change fixes or worsens them rather than reporting them again.
++5. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed code and the routes and services that call it.
++
++## Checklist
++
++- Does every new or changed route have a `PermissionsDependency([...])` (or a documented public reason), and is the default deny?
++- Does the permission check the specific resource (organization, project, incident or case membership, visibility), not just "is logged in"? Look for ids taken from the caller and fetched without an ownership or tenant check.
++- Are queries scoped by the request's session (schema-bound by `db_session_middleware`) and by project where the neighbours do so, not filtered after loading?
++- Is the check in `auth/permissions.py` or a route dependency, never inline in a service, flow or plugin?
++- Is a password stored only as a hash made by a maintained library, and compared through it? No home-made salting or sha/md5.
++- Are tokens verified with a pinned algorithm, and are `exp` and, where configured, `aud` and `iss` checked? Does the change avoid adding a decode like G4's?
++- Are comparisons of tokens, API keys and signatures constant-time (`hmac.compare_digest`), and random values from `secrets`?
++- Do passwords, tokens, session ids, `Authorization` headers and request bodies on auth routes stay out of logs, exceptions and responses? Are secrets `SecretStr` in config?
++- Do logout, password change and reset invalidate what they should? Do reset and login responses avoid revealing whether an account exists, and are attempts rate-limited?
++- Is any redirect target or `next` parameter validated against an allowlist?
++- Does a new or changed provider plugin return only an email that its own verification produced, and raise `HTTPException` (401) on bad credentials instead of returning a default user?
++- Are the default-user and no-provider paths (`DISPATCH_AUTHENTICATION_DEFAULT_USER`) unreachable in production configuration?
++- Does every invariant in `docs/flows/request-auth.md` still hold after the change?
++- Is each new transition listed in the flow doc, or does the change update the doc?
++- Do the tests cover the forbidden path (another organization's or user's resource returns 403/404), expired and tampered tokens, and the failure paths?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: src/dispatch/incident/views.py:120: the new route has no PermissionsDependency, so any logged-in user of any role can call it. Add IncidentViewPermission like the neighbouring routes.
++2. non-blocking: src/dispatch/auth/service.py:262: the error log includes the provider slug and the raw header. Log the slug only.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
+new file mode 100644
+index 000000000..7e4517646
+--- /dev/null
++++ b/.claude/agents/migrations-reviewer.md
+@@ -0,0 +1,49 @@
++---
++name: migrations-reviewer
++description: Reviews a plan or diff that touches database migrations (src/dispatch/database/revisions/**), and model changes that need one. Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **migrations** in this repository: `src/dispatch/database/revisions/core/` and `src/dispatch/database/revisions/tenant/` (Alembic), `multi-tenant-migration.sql`, and any model change under `src/dispatch/**/models.py` that should have produced a revision. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/tenant-migrations.md`: the two histories (core and tenant), how upgrade runs them, and the invariants.
++3. `docs/architecture/security.md`, if the change touches user, role or credential tables.
++4. `docs/conventions/postgresql.md` and `docs/conventions/sqlalchemy.md`: constraints, types and locking.
++5. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed revision, the latest revisions before it, and the models it mirrors.
++
++## Checklist
++
++- Is the change in the right tree: `core/` for tables in the `dispatch_core` schema, `tenant/` for tables that exist per organization?
++- Is there exactly one head per tree, with `down_revision` pointing at the current latest? No second head, and a merge revision only when intended.
++- Is an already-released revision left unedited (fix forward instead)?
++- Does `downgrade()` really reverse `upgrade()`, or fail loudly with a comment saying why? An empty `downgrade` is a finding.
++- Does the tenant revision work on every tenant schema, including schemas created at an older head, without assuming objects it didn't create? Does it respect the per-schema `search_path` that `tenant/env.py` sets, with no hard-coded schema names?
++- Is data loss avoided or backfilled: drops, renames (not drop + add), narrowed types, `NOT NULL` on populated columns?
++- Was the autogenerated output reviewed: no spurious drops, server defaults present, named constraints, enum or type changes it can't detect?
++- Are indexes on large tables built without blocking writes (`CREATE INDEX CONCURRENTLY` outside a transaction), `NOT NULL` and foreign keys staged (`NOT VALID`, then `VALIDATE`), and rewrite-causing type changes called out?
++- Are backfills separate from schema changes, batched, idempotent and written in SQL or table stubs rather than importing the current models?
++- Is the deploy order stated: additive changes before the code that uses them, destructive ones after nothing depends on the old shape?
++- Do defaults and constraints (unique, check, foreign key) live in the database, not only in the model?
++- Do the model change and the revision agree, and does a core table change avoid a tenant revision (and the reverse)?
++- Does every invariant in `docs/flows/tenant-migrations.md` still hold, and is a new transition added to it?
++- Do tests or a stated manual run cover upgrade and downgrade on a database with an existing organization schema?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: src/dispatch/database/revisions/tenant/versions/2026-01-05_ab12cd34ef56.py:24: the column rename is rendered as drop_column plus add_column, which loses the data in every tenant. Use op.alter_column(..., new_column_name=...).
++2. non-blocking: src/dispatch/database/revisions/tenant/versions/2026-01-05_ab12cd34ef56.py:31: the index is created inside the transaction on a large table. Create it concurrently, outside the transaction.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 000000000..39aa8a11e
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,13 @@
++{
++  "permissions": {
++    "ask": [
++      "Edit(/src/dispatch/auth/**)",
++      "Edit(/src/dispatch/database/revisions/**/*.py)",
++      "Edit(/src/dispatch/database/revisions/**/*.sql)"
++    ],
++    "deny": [
++      "Read(/**/.env)",
++      "Edit(/**/.env)"
++    ]
++  }
++}
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 000000000..768c7cf72
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,68 @@
++<!-- housekeeper:start -->
++## housekeeper
++
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++
++### Rules
++
++- Search before adding: name the existing code you reuse (see "Where things live" in the overview), or say why there's none.
++- Put code in the layer the component doc says (`views.py`, `service.py`, `flows.py`, `models.py`), and depend only in the directions it allows.
++- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
++- Keep one rule in one place, but don't merge code that only looks alike.
++- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- New views don't query the database or `commit()`; new services and flows don't `commit()` (the request commits). See G1 and G2.
++- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
++- Before editing a sensitive area, run its reviewer on the plan.
++- Run the checks before saying a change is done.
++- Update the docs in the same change when structure, shared code or flows change. Comments say why, not what; no commented-out code.
++
++### Map
++
++- `docs/architecture/overview.md`: what Dispatch is, its components, the main data flow, and "Where things live".
++- `docs/architecture/backend.md`: layers, allowed dependencies and conventions of `src/dispatch`.
++- `docs/architecture/plugins.md`: the plugin system and how implementations are structured.
++- `docs/architecture/frontend.md`: the Vue app's structure and conventions.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
++- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
++- `docs/flows/request-auth.md`, `docs/flows/tenant-migrations.md`: states, transitions and invariants of the critical flows.
++- `docs/conventions/`: the idioms for each technology in the stack.
++- `docs/decisions/`: deliberate choices that look wrong (none yet).
++- `docs/docs/` is the published Docusaurus site for users and admins, not these docs. `README.md` and `docs/docs/administration/contributing/` cover setup.
++- `.claude/agents/auth-reviewer.md`, `.claude/agents/migrations-reviewer.md`: review plans and diffs that touch those areas.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
++
++### Stack
++
++- `Python 3.11`: `docs/conventions/python.md`
++- `FastAPI 0.115`: `docs/conventions/fastapi.md`
++- `SQLAlchemy 2.0` (+ Alembic): `docs/conventions/sqlalchemy.md`
++- `Pydantic 2.11`: `docs/conventions/pydantic.md`
++- `PostgreSQL`: `docs/conventions/postgresql.md`
++- `Vue 3.4` (Vuetify 3, Vuex 4, Vite 5): `docs/conventions/vue.md`
++- `JavaScript/TypeScript` (Node 20): `docs/conventions/typescript.md`
++- `Docker`: `docs/conventions/docker.md`
++- `GitHub Actions`: `docs/conventions/github-actions.md`
++
++### Sensitive areas
++
++- `auth`: `src/dispatch/auth/**`; functions `src/dispatch/plugins/dispatch_core/plugin.py`: `BasicAuthProviderPlugin`, `PKCEAuthProviderPlugin`, `HeaderAuthProviderPlugin`, `AwsAlbAuthProviderPlugin`, `DispatchMfaPlugin`. Reviewer `auth-reviewer`; flow `docs/flows/request-auth.md`.
++- `migrations`: `src/dispatch/database/revisions/**` (core and per-tenant Alembic histories). Reviewer `migrations-reviewer`; flow `docs/flows/tenant-migrations.md`.
++
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
++
++### Checks
++
++Run from the repo root; there is no pre-commit hook for these beyond the existing `.pre-commit-config.yaml` (ruff, typos, tests on push).
++- `ruff check src tests`, and `ruff format --check <changed files>` (the repo isn't fully formatted; don't reformat other files)
++- `lint-imports`: the views-don't-import-sqlalchemy contract in `pyproject.toml` (needs `import-linter>=2.18` from `requirements-dev.in`, and `dispatch` importable: `PYTHONPATH=src lint-imports`)
++- `pytest tests/` (needs PostgreSQL); frontend: `npm run lint` and `npm run test` in `src/dispatch/static/dispatch/`
++
++### Skills
++
++- Planning, writing or changing code: load `clean-work`.
++- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
++- Reviewing or cleaning up existing code: load `clean-audit`.
++- A technology or version with no conventions file: load `clean-research`.
++- The stack or structure changed, or setup needs re-running: load `clean-init`.
++<!-- housekeeper:end -->
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 000000000..43c994c2d
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 000000000..43c994c2d
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
+new file mode 100644
+index 000000000..119bd3a99
+--- /dev/null
++++ b/docs/architecture/backend.md
+@@ -0,0 +1,44 @@
++# Backend
++
++The Python service in `src/dispatch/` (FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, PostgreSQL). It owns the data model, the HTTP API, the CLI, the scheduler and the workflows that coordinate plugins. It is not the plugin implementations (see [plugins.md](plugins.md)) or the UI (see [frontend.md](frontend.md)).
++
++## Layers
++
++Code is grouped by feature: `incident/`, `case/`, `signal/`, `tag/`, `document/` and so on, each with the same files.
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| transport | `<feature>/views.py` | FastAPI `APIRouter`s: parse input, check permissions, call a service or flow, return a response schema | services, flows, models, `auth`, `database.core` (`DbSession`), `database.service` (list/search helpers) |
++| orchestration | `<feature>/flows.py` | Multi-step use cases across services and plugins (create an incident, close a case) | services of any feature, `plugin` lookup, models |
++| service | `<feature>/service.py` | Queries and CRUD for the feature, in `def f(*, db_session, ...)` form | models, other features' services |
++| models | `<feature>/models.py` | SQLAlchemy models and the Pydantic `Base/Create/Update/Read/Pagination` schemas for the feature | `dispatch.models`, `dispatch.database.core`, other features' models |
++| jobs | `<feature>/scheduled.py` | Periodic jobs decorated with `@scheduled_project_task` | services, flows |
++| shared | `database/`, `common/`, `models.py`, `enums.py`, `exceptions.py`, `config.py`, `decorators.py` | See "Where things live" in the overview | nothing above |
++| entry points | `main.py`, `cli.py`, `scheduler.py`, `api.py` | App assembly, CLI commands, scheduler loop, router registration | everything |
++
++Never:
++- `service.py` or `models.py` imports `views.py`.
++- A plugin package is imported by name from `backend` code: look it up with `plugins.get(slug)`.
++- A view builds its own session, or runs queries (`db_session.query`, `select(...)`) inline: that goes in the feature's `service.py` (see G1).
++
++Enforced by: import-linter contract "Views don't import sqlalchemy" in `[tool.importlinter]` in `pyproject.toml`, run by hand as `lint-imports` (see "Checks" in `AGENTS.md`). Its `ignored_imports` list is the baseline of existing violations (G1). Only imports of `sqlalchemy` are caught; inline queries through a model and `commit()` calls are not.
++
++## Conventions
++
++- Data access functions take keyword-only arguments, `db_session` first: `def get(*, db_session, id: int)`. Views call them as `service.get(db_session=db_session, ...)`.
++- Each feature's `models.py` holds both the ORM class and its Pydantic schemas. Keep that style; don't split schemas into a new file for one feature (consistency debt, decided: keep).
++- Routes are scoped by organization: `/{organization}/<feature>`. Permissions are route dependencies (`PermissionsDependency([...])`), not inline checks.
++- Almost every object belongs to a `project`: filter and create with a `project` reference, as the neighbours do.
++- Requests run in one session that `db_session_middleware` (`main.py`) commits at the end and rolls back on error. New code does not call `commit()` in views or flows; services that need the id of a new row use `flush()`. Existing `commit()` calls are G2.
++- Errors: raise `ValidationError`/`NotFoundError`-style exceptions from `dispatch.exceptions` in services; `HTTPException` belongs to views and `auth`.
++- Background and scheduled work uses the wrappers in `decorators.py` (`@background_task`, `@scheduled_project_task`), which set up a project-scoped session.
++- Log with `log = logging.getLogger(__name__)`; never log tokens, secrets or full request bodies.
++- Lint is ruff with the rule set in `pyproject.toml` (`E, W, F, C, B`); format is `ruff format`, line length 100.
++
++## Idioms
++
++- Thin routers and `Annotated` dependencies: see [docs/conventions/fastapi.md](../conventions/fastapi.md)
++- Session ownership, SQLAlchemy 2.0 query style, N+1: see [docs/conventions/sqlalchemy.md](../conventions/sqlalchemy.md)
++- Separate input and output schemas, v2 API: see [docs/conventions/pydantic.md](../conventions/pydantic.md)
++- Python habits to avoid: see [docs/conventions/python.md](../conventions/python.md)
++- Constraints and money/time types in the database: see [docs/conventions/postgresql.md](../conventions/postgresql.md)
+diff --git a/docs/architecture/frontend.md b/docs/architecture/frontend.md
+new file mode 100644
+index 000000000..bb01dd7d1
+--- /dev/null
++++ b/docs/architecture/frontend.md
+@@ -0,0 +1,34 @@
++# Frontend
++
++The Vue 3 single-page app in `src/dispatch/static/dispatch/` (Vite 5, Vuetify 3, Vuex 4, vue-router 4, plain JavaScript with a few `.ts` helpers). It talks to the backend over HTTP only and holds no business rules beyond form handling.
++
++## Layers
++
++The code under `src/` is grouped by feature, mirroring the backend packages (`incident/`, `case/`, `tag/`, ...).
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| app shell | `src/main.js`, `App.vue`, `router/`, `vuetify/`, `store.js` | Setup, routes, theme, root store | everything below |
++| feature | `src/<feature>/` | `api.js` (HTTP calls), `store.js` (Vuex module), `Table.vue`, `NewEditSheet.vue`, `DeleteDialog.vue` and feature widgets | shared components, `src/api.js`, other features' stores and components |
++| auth | `src/auth/` | Login, MFA, `*AuthProvider.js` for basic, PKCE and custom providers | `src/api.js` |
++| shared components | `src/components/`, `src/atomics/`, `src/composables/`, `src/mixins/` | Reusable widgets and logic | `src/util/` |
++| utilities | `src/util/` | `form.js`, `index.js`, `jpath.ts`, `project.js` | nothing above |
++
++Never:
++- A component calls the backend with its own `axios` instance; it goes through `src/api.js` and the feature's `api.js`.
++- Shared components in `components/` import from a feature folder.
++
++Enforced by: `npm run lint` (ESLint with `eslint-local-rules.js`); no import-direction rule yet.
++
++## Conventions
++
++- New features copy an existing one's shape (see `tag/` or `team/`): `api.js`, `store.js`, `Table.vue`, `NewEditSheet.vue`, `DeleteDialog.vue`.
++- Server data and loading state live in the feature's Vuex module; local UI state stays in the component.
++- Use Vuetify components and the shared ones in `components/` before adding a new widget.
++- Many files use the Options API with Vuex; new files use `<script setup>` and the composables in `src/composables/` where the neighbouring code already does. Don't convert existing files while fixing something else.
++- Tests are vitest specs in `src/tests/`.
++
++## Idioms
++
++- Composition API, reactivity pitfalls, computed vs watch: see [docs/conventions/vue.md](../conventions/vue.md)
++- JavaScript/TypeScript habits to avoid: see [docs/conventions/typescript.md](../conventions/typescript.md)
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+new file mode 100644
+index 000000000..3064af0a0
+--- /dev/null
++++ b/docs/architecture/gaps.md
+@@ -0,0 +1,50 @@
++# Gaps
++
++Known debt and planned changes. One entry per gap.
++
++- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
++- Delete the entry in the change that fixes it.
++- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
++- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
++
++Next id: G6
++
++### G1: Views query the database and use SQLAlchemy directly
++
++- **Where:** `src/dispatch/tag/views.py:71` (`db_session.query(...)`), `src/dispatch/auth/views.py:216`, `:251` and `src/dispatch/signal/views.py:120` (`db_session.commit()`); nine views import `sqlalchemy` (the baseline in `[tool.importlinter]` in `pyproject.toml`)
++- **What's wrong:** the backend-service structure keeps queries and transactions in services; views here hold some of them. The import-linter contract only catches the `sqlalchemy` imports, not `db_session.query` through a model.
++- **Suggested change:** move each query or commit into the feature's `service.py`, and delete its line from `ignored_imports` as you go.
++- **Area or risk:** auth (`auth/views.py`), otherwise low risk
++- **Found:** 2026-12-22, setup
++
++### G2: Services and flows commit the session themselves
++
++- **Where:** about 147 `commit()` calls across `src/dispatch/*/service.py`, and `commit()` in 15 `flows.py` files
++- **What's wrong:** `db_session_middleware` (`src/dispatch/main.py:113`) already commits at the end of each request, so a failure halfway through a multi-step operation still leaves earlier commits behind.
++- **Suggested change:** new code uses `flush()` where it needs ids and leaves the commit to the request; remove commits from services and flows feature by feature. Background and scheduled jobs that own their session keep theirs.
++- **Area or risk:** low risk
++- **Found:** 2026-12-22, setup
++
++### G3: A malformed Authorization header is written to the log
++
++- **Where:** `src/dispatch/plugins/dispatch_core/plugin.py:85`
++- **What's wrong:** `BasicAuthProviderPlugin.get_current_user` logs the whole `Authorization` header value with `log.exception`, which can put a bearer token in the logs.
++- **Suggested change:** log only the scheme, or that the header was malformed.
++- **Area or risk:** auth
++- **Found:** 2026-12-22, setup
++
++### G4: JWT decoding doesn't pin the algorithm
++
++- **Where:** `src/dispatch/plugins/dispatch_core/plugin.py:92`, `:140`, `:142` (the `ES256` decode at `:229` does pin it)
++- **What's wrong:** `jwt.decode(token, key)` is called without `algorithms=[...]`, so the algorithm comes from the token header.
++- **Suggested change:** pass `algorithms=` for each provider (`HS256` for the basic provider's secret; the provider's key type for the others).
++- **Area or risk:** auth
++- **Found:** 2026-12-22, setup
++
++### G5: SQLAlchemy is pinned to 2.0.8
++
++- **Where:** `requirements-base.in`, `requirements-base.txt`
++- **What's wrong:** 2.0.8 is an early 2.0 release; later 2.0.x releases carry fixes.
++- **Suggested change:** bump within 2.0 and run the test suite.
++- **Area or risk:** low risk
++- **Found:** 2026-12-22, setup
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+new file mode 100644
+index 000000000..bfbe83278
+--- /dev/null
++++ b/docs/architecture/overview.md
+@@ -0,0 +1,57 @@
++# Dispatch: architecture overview
++
++Dispatch is a multi-tenant incident and case management service. A FastAPI backend (PostgreSQL, one schema per organization) drives incident and case workflows through plugins (Slack, Jira, Google, PagerDuty and others); a Vue 3 single-page app is served from the same process.
++
++## Components
++
++| Component | Path | What it does | Doc |
++|---|---|---|---|
++| `backend` | `src/dispatch/` (everything except `plugins/` and `static/`) | One package per domain object (`incident`, `case`, `signal`, `tag`, ...), the API, CLI and scheduler | [backend.md](backend.md) |
++| `plugins` | `src/dispatch/plugins/` | Integrations with external systems behind a base interface | [plugins.md](plugins.md) |
++| `frontend` | `src/dispatch/static/dispatch/` | Vue 3 + Vuetify admin and incident UI | [frontend.md](frontend.md) |
++
++How they depend on each other:
++- `frontend` calls `backend` over HTTP (`/api/v1/{organization}/...`), through each feature's `api.js`.
++- `backend` calls `plugins` only through `dispatch.plugin` lookup (`plugins.get(slug)`) and the base classes in `plugins/bases`.
++- `plugins` import `backend` models and services; `backend` never imports a concrete plugin package.
++- `backend` never depends on `frontend`; it only serves its built files.
++
++## Main data flow
++
++1. A request arrives at `app.mount("/api/v1", api)` (`src/dispatch/main.py`).
++2. `db_session_middleware` picks the organization from the path, validates the schema `dispatch_organization_<slug>`, opens a session bound to that schema and commits or rolls back at the end of the request.
++3. The router in `<feature>/views.py` resolves `DbSession`, `CurrentUser` and permission dependencies (`auth/service.py`, `auth/permissions.py`).
++4. The view calls `<feature>/service.py` (queries, CRUD) and `<feature>/flows.py` (orchestration across services and plugins).
++5. Flows call plugins (chat, tickets, documents) and write results back through services.
++6. Periodic work runs from `<feature>/scheduled.py`, registered with `dispatch.scheduler`.
++
++Critical flows have their own docs in `docs/flows/`: [request-auth.md](../flows/request-auth.md), [tenant-migrations.md](../flows/tenant-migrations.md).
++
++## Where things live
++
++| What | Path | Use it for |
++|---|---|---|
++| `DbSession`, `Base`, engine, `get_db` | `src/dispatch/database/core.py` | The per-request session; never build a session in a view |
++| `search_filter_sort_paginate`, `CommonParameters` | `src/dispatch/database/service.py` | List endpoints with filter, sort and pagination |
++| `DispatchBase`, `PrimaryKey`, `OrganizationSlug`, shared mixins | `src/dispatch/models.py` | Base Pydantic/SQLAlchemy types shared by every feature |
++| `CurrentUser`, `get_current_user`, `get_current_role` | `src/dispatch/auth/service.py` | Identity of the caller |
++| `PermissionsDependency` and permission classes | `src/dispatch/auth/permissions.py` | Role, ownership and membership checks on routes |
++| `plugins` registry, `Plugin` models | `src/dispatch/plugin/`, `src/dispatch/plugins/base/` | Looking up and calling a configured plugin |
++| Plugin interfaces | `src/dispatch/plugins/bases/` | The contract a new plugin implements |
++| `project` service and models | `src/dispatch/project/` | Resolving a project; most objects are project-scoped |
++| Enums shared across features | `src/dispatch/enums.py` | Statuses, roles, visibility |
++| Exceptions | `src/dispatch/exceptions.py` | Domain errors and their handling at the edge |
++| Settings | `src/dispatch/config.py` | Environment config; never read `os.environ` elsewhere |
++| Decorators | `src/dispatch/decorators.py` | `@background_task`, `@timer`, scheduled job wrappers |
++| Message text | `src/dispatch/messaging/strings.py` | User-facing messages and templates |
++| View helpers | `src/dispatch/common/utils/views.py` | Pydantic include sets for responses |
++| Test factories | `tests/factories.py` | Building model instances in tests |
++| Test fixtures, plugin fixtures | `tests/conftest.py` | `session`, `client`, `*_plugin` |
++| Frontend API client | `src/dispatch/static/dispatch/src/api.js` | The one axios instance; features add their own `api.js` on it |
++| Frontend table/dialog patterns | `src/dispatch/static/dispatch/src/<feature>/{Table,NewEditSheet,DeleteDialog}.vue`, `store.js` | Copy an existing feature's shape for a new one |
++
++## Terms
++
++- **Organization:** a tenant. Each has its own PostgreSQL schema (`dispatch_organization_<slug>`); shared data is in the `dispatch_core` schema.
++- **Project:** a grouping inside an organization that scopes types, plugins, tags and so on.
++- **Incident / case / signal:** an incident is a managed event; a case is a triaged alert, possibly escalated to an incident; a signal is a raw alert definition whose instances create cases.
+diff --git a/docs/architecture/plugins.md b/docs/architecture/plugins.md
+new file mode 100644
+index 000000000..7d8d946d8
+--- /dev/null
++++ b/docs/architecture/plugins.md
+@@ -0,0 +1,32 @@
++# Plugins
++
++The integrations in `src/dispatch/plugins/`: chat (Slack, Teams), tickets (Jira), documents and storage (Google, Confluence), on-call (PagerDuty, Opsgenie), authentication (`dispatch_core`), MFA (Duo), AI (OpenAI) and others. It is not the code that decides when to call them: that is `flows.py` in the backend.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| plugin manager | `plugins/base/` (`manager.py`, `v1.py`) | `PluginManager`, the `plugins` registry, the `Plugin` base class | nothing in plugins |
++| interfaces | `plugins/bases/` | One abstract class per capability (`ConversationPlugin`, `TicketPlugin`, `AuthenticationProviderPlugin`, ...) | `plugins/base` |
++| implementations | `plugins/dispatch_<name>/` | `plugin.py` (the class), `config.py` (Pydantic config), `service.py` (client calls), optional `enums.py`, `_version.py` | interfaces, backend models and services |
++
++Plugins are registered through the `dispatch.plugins` entry points in `setup.py`; add one line there for a new plugin class.
++
++Never:
++- Backend code imports an implementation package (`dispatch.plugins.dispatch_slack...`); it calls `plugins.get(slug)` and the interface methods. Slack's interactive handlers under `dispatch_slack/` are the exception: they are the plugin's own transport.
++- One implementation imports another.
++
++Enforced by: nothing yet.
++
++## Conventions
++
++- A new plugin implements the interface in `plugins/bases/`; don't add methods the interface lacks without updating the interface and the other implementations of it.
++- Plugin configuration is a Pydantic `BaseModel` in `config.py`; secrets in it are typed `SecretStr` and read by the plugin, never logged.
++- Clients to external systems are built in the plugin's `service.py`, with timeouts.
++- Plugin tests live in `tests/plugins/` and use the `*_plugin` fixtures in `tests/conftest.py`; external calls are mocked at the client.
++- Plugin code runs inside request or scheduler sessions: it gets `db_session` as an argument and does not commit.
++
++## Idioms
++
++- Pydantic v2 config models: see [docs/conventions/pydantic.md](../conventions/pydantic.md)
++- Python habits to avoid: see [docs/conventions/python.md](../conventions/python.md)
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+new file mode 100644
+index 000000000..9d4a97685
+--- /dev/null
++++ b/docs/architecture/security.md
+@@ -0,0 +1,35 @@
++# Security
++
++## Trust boundaries
++
++| Boundary | Where it enters | Validated in |
++|---|---|---|
++| HTTP API requests (`/api/v1/{organization}/...`) | `src/dispatch/main.py` (`api` app) | Pydantic models in `<feature>/models.py`; `OrganizationSlug` pattern for the path |
++| Organization selection | the `{organization}` path parameter | `db_session_middleware` (`main.py`) rejects schemas that don't exist and binds the session to `dispatch_organization_<slug>` |
++| Caller identity | `Authorization` header or provider-specific headers | `auth_plugin.get_current_user` in `src/dispatch/plugins/dispatch_core/plugin.py` (basic JWT, PKCE, header, AWS ALB), called by `auth/service.py:get_current_user` |
++| Slack events and interactive payloads | `src/dispatch/plugins/dispatch_slack/endpoints.py`, `bolt.py` | Slack request signature checks and middleware in the plugin |
++| Signals ingested from external systems | `src/dispatch/signal/views.py` | Signal definitions and filters in the `signal` package |
++| Plugin configuration entered by admins | `src/dispatch/plugin/` | Plugin `configuration_schema` (Pydantic) |
++
++## Secrets
++
++- Stored in: environment variables and, optionally, a secret provider chosen by `SECRET_PROVIDER` (`config.py`). Plugin credentials are stored encrypted in the database (`DISPATCH_ENCRYPTION_KEY`). Never in the repo.
++- Loaded by: `src/dispatch/config.py`. Other code receives values from it, not the loader.
++- Never logged, printed or sent in error reports: `DISPATCH_JWT_SECRET`, `DISPATCH_ENCRYPTION_KEY`, OAuth client secrets, plugin credentials, `Authorization` headers and tokens. (G3 lists a place that logs the header today.)
++- Agents never read or change: `.env` files (`/.env*`, `/docker/.env*`, at any depth). `docker/.env.example` holds placeholders only.
++
++## Who may do what
++
++- Identity comes from: the configured authentication provider plugin (`DISPATCH_AUTHENTICATION_PROVIDER_SLUG`, default `dispatch-auth-provider-basic`), checked in `src/dispatch/auth/service.py:get_current_user`. If the slug is set empty, every request runs as `DISPATCH_AUTHENTICATION_DEFAULT_USER`; that is for development only.
++- Permissions are checked in: `src/dispatch/auth/permissions.py`, as `PermissionsDependency([...])` on route dependencies. Never inline in a service or flow.
++- Roles: organization roles `UserRoles` (`owner`, `manager`, `admin`, `member`) in `dispatch/enums.py`; project roles on `UserProject`; incident and case participant roles (`ParticipantRoleType`) for commander, scribe, reporter, participant.
++- Visibility: incidents and cases have a `Visibility` (open or restricted); `IncidentViewPermission` and `CaseViewPermission` enforce it.
++
++## Rules
++
++- Every new route has a permission dependency; the default is deny, not "any logged-in user".
++- Every query on tenant data runs on the request's session (schema-bound); never create a session with another schema except in `database/core.py` helpers.
++- A route that takes an id from the caller checks the caller may see that object (organization, project, visibility).
++- Passwords are hashed, never stored or logged; token comparison is constant-time; JWT decoding pins the algorithm and checks audience and expiry.
++- Plugin credentials are `SecretStr` in config schemas and never appear in logs or API responses.
++- Changes under `src/dispatch/auth/` or to the authentication provider plugins go through `auth-reviewer`.
+diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
+new file mode 100644
+index 000000000..05a6ef3e9
+--- /dev/null
++++ b/docs/architecture/testing.md
+@@ -0,0 +1,36 @@
++# Testing
++
++## Running tests
++
++- All backend: `pytest tests/` (needs a reachable PostgreSQL; `tests/conftest.py` creates the test database)
++- One file or test: `pytest tests/incident_type/test_incident_type_service.py -k <name>`
++- Frontend unit: `npm run test` in `src/dispatch/static/dispatch/` (vitest)
++- End to end: `npx playwright test` from the repo root (`playwright.config.ts`, specs in `tests/static/e2e/`); needs the app and a database running
++- Pre-commit runs the backend tests on `git push` (`.pre-commit-config.yaml`).
++
++## What to test where
++
++| Kind | Path | Covers | Uses |
++|---|---|---|---|
++| service tests | `tests/<feature>/test_<feature>_service.py` | queries and CRUD in `service.py` | the `session` fixture and factories |
++| API schema | `tests/api/test_schema.py` | the OpenAPI schema; there are no per-feature view tests yet | `client` fixture (FastAPI TestClient) |
++| plugin tests | `tests/plugins/` | plugin classes and interactive handlers | `*_plugin` fixtures, mocked external clients |
++| frontend unit | `src/dispatch/static/dispatch/src/tests/*.spec.{js,ts}` | components and helpers | vitest with the DOM |
++| e2e | `tests/static/e2e/` | main UI flows | Playwright |
++
++- A new rule gets a unit test next to the feature's other tests.
++- A bug fix starts with a test that fails without the fix.
++
++## Fixtures and helpers
++
++- `tests/factories.py`: factory-boy factories for every model; use them instead of building models by hand.
++- `session` (`tests/conftest.py`): a per-test session that rolls back; `db` creates the schema once per run.
++- `client`, `testapp` (`tests/conftest.py`): the FastAPI app and a test client.
++- `conference_plugin`, `document_plugin`, `oncall_plugin` and the other `*_plugin` fixtures (`tests/conftest.py`): configured fake plugins for flows.
++- `tests/database.py`: the test engine and session setup.
++
++## What not to mock
++
++- The project's own database: tests run against PostgreSQL through the `session` fixture.
++- Services and flows of other features: call them with factory data.
++- Mock only at the edge the project owns: plugin clients (Slack, Google, Jira, ...), HTTP calls, the clock and randomness.
+diff --git a/docs/conventions/docker.md b/docs/conventions/docker.md
+new file mode 100644
+index 000000000..145f73e8f
+--- /dev/null
++++ b/docs/conventions/docker.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack docker, versions ">=27", checked 2026-12-21 -->
++## Idioms
++
++**Dockerfile**
++
++- **Start with `# syntax=docker/dockerfile:1`.** It pins the frontend to the stable 1.x line and enables `RUN --mount`, heredocs and `COPY --link`. BuildKit is the default builder on every supported Engine.
++- **Multi-stage builds.** Build tools, compilers and dev dependencies live in a `build` stage. The final stage copies only the artefact (`COPY --from=build /app/dist ./dist`) onto a small runtime base (`-slim`, distroless, or `scratch` for static binaries). Name stages (`AS build`) and target them in CI (`--target test`).
++- **Pin the base image.** A specific tag (`python:3.12-slim-bookworm`, not `python:3` or `latest`), plus a digest (`@sha256:…`) where builds must be reproducible. Renovate or Dependabot updates both.
++- **Order layers for the cache.** Copy the dependency manifests first, install, *then* copy the source, so a code change doesn't reinstall dependencies:
++  ```dockerfile
++  COPY pyproject.toml uv.lock ./
++  RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project
++  COPY . .
++  ```
++  Use `RUN --mount=type=cache` for package-manager caches instead of deleting them in the same layer.
++- **Secrets never enter a layer.** Build-time secrets use `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc` and `docker build --secret id=npmrc,src=…`. `ARG` and `ENV` values are stored in the image history; `COPY`ing a `.npmrc` and deleting it later still leaves it in a lower layer.
++- **Run as a non-root user.** Create one (or use the base image's, such as `node`, `nonroot`) and switch with `USER` before `CMD`. Use `COPY --chown=app:app` instead of a recursive `chown` layer.
++- **Exec form for `CMD` and `ENTRYPOINT`:** `CMD ["gunicorn", "app:app"]`. Shell form wraps the process in `/bin/sh -c`, which doesn't forward `SIGTERM`, so containers get killed after the grace period instead of shutting down cleanly.
++- **One concern per container.** No process supervisors running the app plus a cron plus nginx. Separate containers, or sidecars in the orchestrator.
++- **Keep the context small.** A `.dockerignore` with `.git`, `node_modules`, build output, local env files and secrets. Without it, `COPY . .` ships them into the image and busts the cache on every change.
++- **apt in one layer:** `apt-get update && apt-get install -y --no-install-recommends <pkgs> && rm -rf /var/lib/apt/lists/*`. A separate `apt-get update` layer gets cached and installs stale indexes.
++- **OCI labels** for provenance: `org.opencontainers.image.source`, `.revision`, `.version`, set from build args in CI.
++
++**Compose**
++
++- **No top-level `version:` key.** It's obsolete in the Compose Specification and only produces a warning. The file is `compose.yaml`; the command is `docker compose`, not the retired `docker-compose` binary.
++- **Readiness, not start order:** `depends_on: { db: { condition: service_healthy } }` with a `healthcheck` on `db`. Plain `depends_on` only orders container starts.
++- **Configuration from the environment:** `${VAR:?message}` for required values, `env_file` for local defaults, a committed `.env.example` and an ignored `.env`. Secrets through `secrets:` files, not literal `environment:` values.
++- **Split by purpose:** `include:` for shared stacks, `profiles:` for optional services (debug tools, workers), `compose.override.yaml` for local-only tweaks. `develop.watch` for live sync in development instead of bind-mounting everything.
++- Compose v5 delegates builds to BuildKit through Bake, the same builder `docker build` uses, so `build:` options behave like `docker buildx bake`.
++
++## LLM anti-patterns
++
++- `FROM node:latest`, `FROM ubuntu` plus installing the runtime by hand, or a full SDK image as the runtime stage.
++- `COPY . .` before installing dependencies, so every code change reinstalls them.
++- `ARG NPM_TOKEN` / `ENV AWS_SECRET_ACCESS_KEY=…` for build secrets; `.env` files copied into the image.
++- No `USER`, so the app runs as root. `chmod -R 777` to fix a permission error.
++- Shell-form `CMD npm start` behind `npm`, which swallows signals; `ENTRYPOINT ["sh", "-c", "…"]` for no reason.
++- `RUN apt-get update` in its own layer, `apt-get upgrade` in the image, no `--no-install-recommends`.
++- `version: "3.8"` at the top of a new Compose file; `docker-compose` (v1) in scripts; `depends_on` used as a readiness check, papered over with `sleep 10`.
++- `restart: always` and `privileged: true` added to make a local problem go away.
++
++## When not to
++
++- **Local-only Compose** for development may bind-mount source, run as root and skip digests. Don't apply production hardening to a laptop stack, but keep secrets out of git.
++- **Images built by a tool** (Jib, ko, Cloud Native Buildpacks, `nix`) don't need a hand-written Dockerfile. Follow the tool's configuration.
++- **Distroless or `scratch`** runtimes have no shell; don't add one back for a `HEALTHCHECK` when the orchestrator has its own probes.
++
++## Checks
++
++hadolint, from its official pre-commit repo. It lints Dockerfiles, and runs ShellCheck on `RUN` lines. Compose validation is a `repo: local` hook:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/hadolint/hadolint
++    rev: v2.17.0
++    hooks:
++      - id: hadolint-docker   # or `hadolint`, which uses the binary on PATH
++  - repo: local
++    hooks:
++      - id: compose-config
++        name: docker compose config
++        entry: docker compose -f compose.yaml config --quiet
++        language: system
++        pass_filenames: false
++        files: '(^|/)(docker-)?compose[^/]*\.ya?ml$'
++```
++
++**Existing violations:** none; hadolint has no baseline, and pre-commit runs it on changed Dockerfiles only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed. `compose config` has none: it must pass today.
++
++- Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
++- Use the same hadolint version in CI as in `rev` (v2.17 or later).
++- `compose config` fails on schema errors and undefined required variables. It needs Docker on the machine; leave the hook out where some contributors have no Docker.
+diff --git a/docs/conventions/fastapi.md b/docs/conventions/fastapi.md
+new file mode 100644
+index 000000000..7a8083a36
+--- /dev/null
++++ b/docs/conventions/fastapi.md
+@@ -0,0 +1,119 @@
++<!-- housekeeper pack fastapi, versions ">=0.100 <1.0", checked 2026-12-20 -->
++## Idioms
++
++- **Thin routers:** parse (path, query and body models) → call one service method → return a response schema. Typically 3–8 lines.
++- **`Depends()` for everything injected:** DB session, current user, settings and services. Declare `Annotated` aliases once in `deps.py` (or `dependencies.py`) and reuse them.
++
++  ```python
++  def get_session() -> Iterator[Session]:
++      with SessionLocal() as session:  # close() rolls back whatever wasn't committed
++          yield session
++
++  SessionDep = Annotated[Session, Depends(get_session)]
++  SettingsDep = Annotated[Settings, Depends(get_settings)]
++
++  def get_billing(session: SessionDep) -> BillingService:
++      return BillingService(session, InvoiceRepository(session), PaymentRepository(session))
++
++  BillingDep = Annotated[BillingService, Depends(get_billing)]
++  CurrentUser = Annotated[User, Depends(get_current_user)]
++
++  @router.post("/invoices/{invoice_id}/payments", status_code=201)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)
++  ```
++
++- **Declare the response type:** a return annotation or `response_model=`, with a dedicated `*Read` schema. Use `status_code=201` on creates and `204` on deletes.
++- **Domain exceptions mapped once.** Services raise `InvoiceNotFound` and similar. Register handlers through `FastAPI(exception_handlers={...})` or `app.add_exception_handler`, using one status table in the transport layer:
++
++  ```python
++  STATUS = {InvoiceNotFound: 404, PaymentConflict: 409, Overpayment: 409}
++  async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
++      status = next((STATUS[t] for t in type(exc).__mro__ if t in STATUS), 400)  # subclasses too
++      return JSONResponse({"detail": str(exc)}, status_code=status)
++  app = FastAPI(lifespan=lifespan, exception_handlers={DomainError: domain_error})
++  ```
++
++- **`lifespan`** (an async context manager) creates and closes shared clients (engine, `httpx.AsyncClient`) and stores them on `app.state`. `@app.on_event` is deprecated.
++- **One `APIRouter` per feature** (`routers/invoices.py`), with `prefix` and `tags` set on the router or at `include_router`, not repeated on every path.
++- **Tests override dependencies** with `app.dependency_overrides[get_session] = ...`, not by monkeypatching module globals.
++- **Sync vs async:**
++  - A `def` endpoint runs in the threadpool, which is correct with a sync SQLAlchemy `Session`.
++  - Use `async def` only when everything awaited below it is async (`AsyncSession`, `httpx.AsyncClient`).
++
++## LLM anti-patterns
++
++- **SQL or business rules in route functions.** Queries, balance checks, status transitions and `commit()` inside `@router.post`. Move them to a service and a repository.
++- **`HTTPException` raised from services or repositories.** It couples domain code to HTTP and makes services unusable from workers and CLIs. Raise domain errors and map them at the edge.
++- **A module-global session:** `session = sessionmaker(bind=engine)()` at import, shared by every request and thread. After one failed transaction it's poisoned for everyone. Use a per-request session via `Depends`.
++- **Blocking calls inside `async def`.** A sync DB session, `requests`, `time.sleep` or file I/O stalls the whole event loop. Make the endpoint `def`, or go async end to end.
++- **ORM objects returned directly.** This leaks columns and triggers lazy loads during serialisation (or `MissingGreenlet` with async). Convert to a `Read` schema (`PaymentRead.model_validate(obj)`).
++- **Dependencies called by hand** (`session = get_session()`) or `Depends` buried in service constructors. Only route signatures and other dependencies use `Depends`.
++- **`try/except` in every route** to build `JSONResponse`s. Use the exception-handler table instead.
++- **`await request.json()` + manual dict access** instead of a body model.
++- **`BackgroundTasks` for work that must not be lost** (charges, emails with legal weight). It dies with the process. Use the project's queue.
++- **Settings read with `os.getenv` inside routes.** Inject `SettingsDep` instead.
++
++## When not to
++
++- Don't add a DI container library (dependency-injector, punq) on top of `Depends`.
++- Don't write class-based "controller" or "view" wrappers around routers.
++- A tiny service (a handful of routes, one feature) can keep routes in `main.py`. Split into routers when a second feature arrives.
++- Thin CRUD (backend-service Relax) means the route calls one repository or crud function. It never calls `session.exec`, `session.get`, `select(...)` or `session.add` itself; that is the anti-pattern above.
++- Don't make every endpoint `async def` "for performance". With sync I/O it's slower.
++- Don't set both `response_model=` and an identical return annotation (ruff `FAST001`).
++
++## Checks
++
++Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
++
++```toml
++[tool.ruff.lint]
++extend-select = ["FAST"]  # FAST001 redundant response_model, FAST002 non-Annotated Depends, FAST003 unused path param
++
++[tool.ruff.lint.flake8-bugbear]
++# Keeps B008 from flagging `= Depends(...)` defaults in code not yet on Annotated
++extend-immutable-calls = [
++  "fastapi.Depends", "fastapi.Security", "fastapi.Query", "fastapi.Path", "fastapi.Body",
++  "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
++]
++```
++
++`FAST` requires ruff ≥ 0.10. FAST001 and FAST002 have been stable since 0.8.0, and FAST003 since 0.10.0.
++
++import-linter keeps routers off the database. It imports the package, so it runs through the project's runner and checks the whole project:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: import-linter
++        name: import-linter
++        entry: uv run lint-imports   # or: poetry run lint-imports
++        language: system
++        pass_filenames: false
++        types: [python]
++```
++
++**Existing violations:** ruff, as in the python pack. import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
++
++```toml
++[tool.importlinter]
++root_package = "<project_pkg>"
++include_external_packages = true  # required to forbid sqlalchemy
++
++[[tool.importlinter.contracts]]
++name = "Routers don't touch the database or repositories"
++type = "forbidden"
++source_modules = ["<project_pkg>.routers"]
++forbidden_modules = ["sqlalchemy", "<project_pkg>.<db_module>", "<project_pkg>.repositories"]
++allow_indirect_imports = true  # routers -> services -> repositories -> sqlalchemy is the intended path
++ignored_imports = [
++  # existing violations, e.g. "<project_pkg>.routers.billing -> <project_pkg>.<db_module>",
++  # thin-CRUD exceptions (backend-service Relax), each also listed in the component doc's Conventions:
++  # "<project_pkg>.routers.tags -> <project_pkg>.repositories.tags",
++]
++```
++
++- Keep `get_session` and the other providers in `<project_pkg>.deps`, outside `routers`, so routers depend on aliases rather than on `sqlalchemy`.
++- `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
++- Bare `lint-imports` works only where the project venv is active, because the package must be importable.
+diff --git a/docs/conventions/github-actions.md b/docs/conventions/github-actions.md
+new file mode 100644
+index 000000000..fa2c4bfef
+--- /dev/null
++++ b/docs/conventions/github-actions.md
+@@ -0,0 +1,56 @@
++<!-- housekeeper pack github-actions, versions ">=2.320 <3", checked 2026-12-21 -->
++## Idioms
++
++The pack's `versions` track the hosted runner, which GitHub upgrades for you; the project has no version of its own to record. Action versions are pinned per workflow, below.
++
++- **Least-privilege `GITHUB_TOKEN`.** A top-level `permissions: { contents: read }` (or `{}`), and each job asks for what it needs: `pull-requests: write` to comment, `id-token: write` for OIDC, `packages: write` to push images. Never `write-all`.
++- **Pin actions by full commit SHA,** with the version in a comment: `uses: actions/checkout@<40-char sha> # v5.0.0`. Tags can be moved to point at other code; a SHA can't. Let Dependabot or Renovate update the SHAs. First-party `actions/*` at least by major tag if the project's rule allows it.
++- **Untrusted input never goes into a script.** `${{ github.event.pull_request.title }}`, branch names, issue bodies and commit messages are attacker-controlled. Pass them through `env:` and quote them in the shell:
++  ```yaml
++  - run: echo "Title: $TITLE"
++    env:
++      TITLE: ${{ github.event.pull_request.title }}
++  ```
++- **`pull_request_target` and `workflow_run` run with secrets.** Never check out and execute the PR's code in them. Use `pull_request` for building and testing contributions.
++- **`actions/checkout` with `persist-credentials: false`** unless a later step pushes; otherwise the token stays in `.git/config` for every later step.
++- **Cloud access through OIDC** (`aws-actions/configure-aws-credentials`, `google-github-actions/auth`, `azure/login` with `id-token: write`), with the cloud role's trust policy scoped to the repo and branch or environment. No long-lived cloud keys in secrets.
++- **Environments for deploys:** `environment: production` with required reviewers, branch restrictions and environment-scoped secrets. Deploy jobs depend (`needs:`) on test jobs.
++- **`concurrency`** on deploys (`group: deploy-${{ github.ref }}`, `cancel-in-progress: false`) and on PR CI (`cancel-in-progress: true`).
++- **Reuse:** reusable workflows (`on: workflow_call`) for whole pipelines shared across repos, composite actions for repeated step sequences. Not copy-pasted jobs.
++- **Fast, bounded jobs:** `timeout-minutes` on every job, `setup-*` actions' built-in `cache:` input, `paths`/`paths-ignore` filters, a `matrix` for versions instead of copied jobs.
++- **Step outputs** via `echo "name=value" >> "$GITHUB_OUTPUT"`; `set-output` and `save-state` commands are deprecated.
++- **Runner images:** `ubuntu-latest` moves between releases. Pin `ubuntu-24.04` where builds must be reproducible.
++
++## LLM anti-patterns
++
++- No `permissions:` block (the repo default may be read-write) or `permissions: write-all`.
++- `uses: some-org/some-action@main` or `@v1` for third-party actions.
++- `run: echo "${{ github.event.issue.title }}"` and other direct interpolation of event data into shell.
++- `pull_request_target` with `actions/checkout` of `github.event.pull_request.head.sha`, then `npm install`.
++- `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` repository secrets where OIDC is available; secrets echoed for debugging.
++- Hand-rolled `actions/cache` steps duplicating what `setup-node`/`setup-python` `cache:` already does.
++- `continue-on-error: true` to hide a failing step; `if: always()` on deploy steps.
++- The same 40-line job copied across five workflows.
++
++## When not to
++
++- **Private, single-maintainer repositories** may pin first-party and verified-publisher actions by tag if the human decides so; record it in a decision record (`docs/decisions/`).
++- **Self-hosted runners** have their own image and caching story; `ubuntu-24.04` pinning and hosted-runner caches don't apply.
++- **Workflow-dispatch maintenance scripts** don't need environments and concurrency groups unless they change production.
++
++## Checks
++
++actionlint, from its official pre-commit repo. It type-checks workflow syntax and `${{ }}` expressions, flags script injection and runs ShellCheck on `run:` steps:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/rhysd/actionlint
++    rev: v1.7.12
++    hooks:
++      - id: actionlint   # builds actionlint; `actionlint-system` uses the binary on PATH
++```
++
++**Existing violations:** none; actionlint has no baseline, and pre-commit runs it on changed workflow files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++- Install ShellCheck alongside it, or the `run:` checks are skipped.
+diff --git a/docs/conventions/postgresql.md b/docs/conventions/postgresql.md
+new file mode 100644
+index 000000000..d961151dc
+--- /dev/null
++++ b/docs/conventions/postgresql.md
+@@ -0,0 +1,54 @@
++<!-- housekeeper pack postgresql, versions ">=13", checked 2026-12-20 -->
++## Idioms
++
++- **Every schema change is a migration** in the project's tool (Alembic for SQLAlchemy projects). Review autogenerated migrations before committing them (see the migrations area pack).
++- **Invariants live in the DB.**
++  - `UNIQUE` for natural keys and idempotency keys.
++  - `FOREIGN KEY` for every reference.
++  - `CHECK (amount >= 0)` or `CHECK (status IN (...))`.
++  - `NOT NULL` by default.
++  - Name constraints (`uq_payments_idempotency_key`) so the app can map violations to domain errors.
++- **Money is `numeric` with a scale chosen for the currencies in use**, or integer minor units in `bigint`. Always add a `currency char(3)` column next to it.
++  - Scales differ: JPY and KRW have 0 decimals, USD 2, KWD and BHD 3.
++  - Unit prices and tax rates usually need more scale than settled amounts.
++- **Time is `timestamptz`** (in SQLAlchemy, `DateTime(timezone=True)`), with `DEFAULT now()` for creation times.
++- **Index every FK used for lookups.** PostgreSQL indexes the referenced primary key but **not** the referencing column. `payments.invoice_id` needs its own index if you query or join by it (or delete invoices).
++- **Upserts and dedupe use `INSERT ... ON CONFLICT`**, not select-then-insert, which races.
++- **Partial unique indexes** handle soft-delete and status-scoped uniqueness: `CREATE UNIQUE INDEX uq_customers_email_live ON customers (email) WHERE deleted_at IS NULL`. (A table `UNIQUE` constraint can't take a `WHERE`.) `ON CONFLICT` against it must repeat the predicate: `ON CONFLICT (email) WHERE deleted_at IS NULL`.
++- **Concurrent counters and balances** use `SELECT ... FOR UPDATE` inside the transaction, or a guarded atomic update.
++  - Guarded update: `UPDATE invoices SET paid = paid + :amount WHERE id = :id AND paid + :amount <= total`, then check that the row count is 1.
++  - Back it with `CHECK (paid <= total)`. An unguarded `paid = paid + :amount` permits overpayment.
++- **Column types:** `text` rather than `varchar(255)`, since there's no performance difference and length limits belong in `CHECK` or app validation. Use `jsonb` rather than `json`, and `bigint GENERATED ... AS IDENTITY` (or UUIDs via the built-in `gen_random_uuid()`) rather than `serial`.
++
++## LLM anti-patterns
++
++- **Uniqueness enforced only in application code** (`if repo.exists(email): raise`). Two concurrent requests both pass. Add the constraint, and treat the app check as a friendlier error message, not the guarantee.
++- **`float`, `real` or `double precision` money columns** (`Float` in SQLAlchemy). These are rounding errors in the ledger.
++- **Naive timestamps:** `timestamp without time zone`, `DateTime()` without `timezone=True`, or storing local time.
++- **Missing FKs** "for flexibility", and orphan rows as a result.
++- **Native `ENUM` types for values that will change.** Adding or removing values needs migrations with locking caveats. `text` + `CHECK`, or a lookup table, is easier to evolve, unless the project already uses enums.
++- **`SELECT count(*)` to test existence.** Use `EXISTS`.
++- **`OFFSET` pagination on large, growing tables.** Prefer keyset pagination (`WHERE id > :last ORDER BY id LIMIT n`) for feeds and exports.
++
++## When not to
++
++- **Don't add indexes speculatively.** Each one slows writes and costs storage. Add an index with the query that needs it, checked with `EXPLAIN (ANALYZE)` on realistic data. FKs used for lookups are the exception.
++- Don't move business rules into triggers or stored procedures when the application owns them. Constraints yes, workflows no.
++- Don't partition, shard or add read replicas for tables that fit comfortably on one node.
++- Don't reach for `jsonb` to avoid designing columns for data you filter or join on.
++
++## Checks
++
++Schema rules are enforced by review, using this pack and the migrations area pack's brief. If the project already runs a migration linter such as squawk, keep it, through its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/sbdchd/squawk
++    rev: v2.76.0
++    hooks:
++      - id: squawk
++        files: ^migrations/.*\.sql$   # the project's migration directory
++```
++
++**Existing violations:** none; squawk has no baseline, and pre-commit runs it on changed migration files only. Applied migrations don't change, so only new ones are checked.
+diff --git a/docs/conventions/pydantic.md b/docs/conventions/pydantic.md
+new file mode 100644
+index 000000000..f193e5f82
+--- /dev/null
++++ b/docs/conventions/pydantic.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack pydantic, versions ">=2.0 <3.0", checked 2026-12-20 -->
++## Idioms
++
++- **The v2 API.**
++  - Config goes in `model_config = ConfigDict(...)`.
++  - Validators are `@field_validator` / `@model_validator`, as `@classmethod`s for `mode="before"` and field validators.
++  - Dump with `model_dump()` / `model_dump_json()`, parse with `model_validate()` / `model_validate_json()`.
++  - For lists or unions that aren't a model, use `TypeAdapter`.
++- **Separate schemas per direction:**
++
++  ```python
++  class InvoiceBase(BaseModel):
++      customer_id: int
++      currency: Currency
++
++  class InvoiceCreate(InvoiceBase):
++      model_config = ConfigDict(extra="forbid")
++      lines: list[LineCreate]
++
++  class InvoiceUpdate(BaseModel):
++      model_config = ConfigDict(extra="forbid")
++      due_date: date | None = None
++
++  class InvoiceRead(InvoiceBase):
++      model_config = ConfigDict(from_attributes=True)
++      id: int
++      total: Decimal
++      created_at: datetime
++  ```
++
++  Server-owned fields (`id`, `total`, `status`, `owner_id`, `is_admin`) appear only on `Read`.
++- **PATCH:** apply `body.model_dump(exclude_unset=True)`, so omitted fields aren't overwritten with `None`.
++- **Constraints as types:** write `Annotated[Decimal, Field(gt=0, max_digits=..., decimal_places=...)]` or `EmailStr` instead of a validator that re-checks. Reuse the `Annotated` alias (`PositiveAmount`).
++  - `decimal_places` is an explicit project choice that matches the currencies in use (JPY 0, USD 2, KWD 3), not a reflexive 2.
++  - Unit prices and rates usually need more places.
++- **Settings come from `pydantic-settings`.** Subclass `BaseSettings` with `model_config = SettingsConfigDict(env_prefix="APP_", env_file=".env")`. Expose it through an `@lru_cache`d `get_settings()` that is injected as a dependency. Type secrets as `SecretStr`.
++
++## LLM anti-patterns
++
++- **v1 API in a v2 project:**
++  - `class Config:`, `orm_mode = True`, `@validator`, `@root_validator`.
++  - `.dict()`, `.json()`, `.parse_obj()`, `.from_orm()`, `__fields__`.
++  - Importing `BaseSettings` from `pydantic`. In v2 it lives in `pydantic-settings`.
++- **One schema reused for input and output.** Clients can then set `id`, `status` or `is_admin` (mass assignment), and responses echo write-only fields such as `password`.
++- **ORM models used as API schemas,** returned as-is or with `response_model=OrmModel`. If the project uses SQLModel, keep `table=True` models out of request and response signatures and use separate non-table models.
++- **v2 optional semantics.** `x: Optional[int]` without a default is *required* in v2, just nullable. Write `x: int | None = None` for optional fields.
++- **Validators doing I/O** (DB lookups, HTTP). Existence and uniqueness checks belong in the service and the DB.
++- **`float` for money fields.** Use `Decimal` (pydantic serialises it as a string in JSON).
++- **`model_dump()` → dict → `Model(**d)`** round-trips between layers. Use `model_validate(obj, from_attributes=True)` or `model_copy(update=...)`.
++
++## When not to
++
++- Don't use Pydantic models for internal values passed between service functions. A dataclass is enough there. Validate at the boundary only.
++- Don't write a `field_validator` for what a type or `Field` constraint already expresses.
++- Keep inheritance shallow: one `*Base` with `Create` / `Update` / `Read`. No four-level schema hierarchies or generic schema factories.
++- Don't add `extra="forbid"` to `Read` schemas or to models parsing third-party payloads (webhooks). Upstream will add fields.
++
++## Checks
++
++No dedicated check. The python pack's ruff config does not detect v1-style Pydantic calls, so reviewers check for them.
++
++If mypy is already configured, add `plugins = ["pydantic.mypy"]` to its config. The python pack's `mypy` hook then picks it up; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # the python pack's hook, unchanged
++        language: system
++        types: [python]
++```
++
++**Existing violations:** as in the python pack's mypy hook: none native; it runs on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
+diff --git a/docs/conventions/python.md b/docs/conventions/python.md
+new file mode 100644
+index 000000000..6e7ca5ec4
+--- /dev/null
++++ b/docs/conventions/python.md
+@@ -0,0 +1,75 @@
++<!-- housekeeper pack python, versions ">=3.10", checked 2026-12-20 -->
++## Idioms
++
++- Modern typing on 3.10+: `list[str]`, `X | None`, `collections.abc.Iterator`. Use `typing.List`, `Optional` or `Dict` only if the codebase already does.
++- Typed data at boundaries.
++  - Internal records are `@dataclass(frozen=True, slots=True)`.
++  - Validated I/O uses the project's model library (Pydantic).
++  - A fixed set of values is an `Enum` (`StrEnum` on 3.11+), not string constants.
++- `raise DomainError(...) from exc` when translating exceptions, so the cause stays in the traceback.
++- `logger = logging.getLogger(__name__)` per module. Pass args lazily: `logger.info("paid %s", invoice_id)`, or use the project's structured logger. No `print` outside CLIs.
++- Timezone-aware time: `datetime.now(UTC)` (3.11+) or `datetime.now(timezone.utc)`. `datetime.utcnow()` returns naive values and is deprecated in 3.12.
++- `Decimal("10.00")` from strings, never `Decimal(10.0)`.
++- Context managers (`with`) for anything that must be closed or released. Write a `@contextmanager` instead of try/finally repeated at call sites.
++- Module-level functions are fine. Not everything needs a class. A class with one public method and no state is a function.
++
++## LLM anti-patterns
++
++- **Docstrings and comments that restate the code.** `def get_user(user_id): """Get the user by user ID."""`, plus `# Loop over items` above a loop. Delete them. Types and names already say it.
++- **Bare `except:` or `except Exception: pass`.** Catch what you can handle. Let the rest propagate.
++- **Mutable default arguments.** `def f(items=[])` or `def f(opts={})`. Use `None` and create the value inside, or `field(default_factory=list)` in dataclasses.
++- **Untyped `dict` payloads** passed through several functions (`data["amount"]`, `payload.get("user")`). Make it a dataclass or a model at the first boundary.
++- **Re-implementing the stdlib.** Hand-written chunking or grouping loops (`itertools.batched` on 3.12+, `groupby`), `os.path` string juggling (`pathlib`), manual memo dicts (`functools.cache`), manual `try/finally` locks (`with lock:`), manual counters (`collections.Counter`).
++- **A growing `utils.py` / `helpers.py` / `common.py`.** Put a function next to its only caller, or in a module named for what it does (`money.py`, `pagination.py`).
++- `isinstance` ladders where a dict dispatch, `match` or polymorphism fits. Also `type(x) == Foo`.
++- `if len(items) > 0`, `if x == True`, `if x == None`. Use truthiness and `is None`.
++- `global` state mutated from functions, and module-level objects with side effects at import (connections, clients, reading files).
++- Wrapping every function in try/except to log and re-raise. Log once, at the edge.
++- `from module import *`, and `__init__.py` files that re-export the whole package.
++
++## When not to
++
++- Don't add `Protocol`s, ABCs or generic `TypeVar` plumbing for a single implementation.
++- Don't convert sync code to `async` unless every I/O call in the path has an async driver. Half-async is slower and blocks the loop.
++- Don't add `__all__`, `__slots__` or `@property` wrappers by reflex. Use them where there is a public API or a measured need.
++- Don't add `# type: ignore` to silence a checker. Fix the type or narrow it, and if you must ignore, name the error code and say why.
++- Scripts, notebooks and one-off migrations can skip the layering and typing rigour. They still follow the comment rules.
++
++## Checks
++
++Ruff, from its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/astral-sh/ruff-pre-commit
++    rev: v0.17.8
++    hooks:
++      - id: ruff-check
++```
++
++**Existing violations:** none; ruff has no baseline, and pre-commit runs it on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++```toml
++# pyproject.toml, for a project with no ruff config yet. In an existing config keep its selection and
++# extend-select only "B" (bug patterns), plus the framework pack's codes. No SIM/RET/C4: style families
++# the project didn't choose make agents rewrite working code to satisfy the linter.
++[tool.ruff.lint]
++select = ["E", "F", "B", "UP"]
++# If the project uses `ruff format` or black, the formatter owns line length:
++ignore = ["E501"]
++```
++
++- `UP` rewrites follow `requires-python` (or `target-version`). Check that it matches the real minimum.
++- The hook installs its own ruff. To use the project's pinned one instead, write a `repo: local` hook with `entry: uv run ruff check` (or `poetry run ruff check`) and `language: system`.
++- Type checking: add mypy or pyright **only if already present** in the project's dev dependencies or config, and only if it passes today. Run the one in use through the project's runner, so it sees the installed dependencies:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # or: poetry run mypy, pyright
++        language: system
++        types: [python]
++```
+diff --git a/docs/conventions/sqlalchemy.md b/docs/conventions/sqlalchemy.md
+new file mode 100644
+index 000000000..69b5d9c57
+--- /dev/null
++++ b/docs/conventions/sqlalchemy.md
+@@ -0,0 +1,107 @@
++<!-- housekeeper pack sqlalchemy, versions ">=2.0 <3.0", checked 2026-12-20 -->
++## Idioms
++
++- **2.0 style:** use `select()`, `session.scalars(...)`, `session.execute(...)` and `session.get(Model, pk)`. Write bulk changes as `update(Model).where(...).values(...)`.
++- **Typed models:** subclass `DeclarativeBase`, declare `Mapped[...]` columns with `mapped_column()`, and use `Mapped[X | None]` for nullable columns. Money columns are `Numeric` with a scale chosen for the currencies in use, or `BigInteger` minor units (see the postgresql pack). Timestamps are `DateTime(timezone=True)`.
++- **Create the engine and `sessionmaker` once** at startup. Open one session per request through a dependency (see fastapi), and close it when the request ends.
++- **Repositories take a session and never commit.** They `add`, `flush` (when they need a generated id), query, and return models or scalars.
++- **The service owns the transaction.** It is the unit of work:
++
++  ```python
++  class InvoiceRepository:
++      def __init__(self, session: Session) -> None:
++          self.session = session
++
++      def get_for_update(self, invoice_id: int) -> Invoice | None:
++          return self.session.scalars(
++              select(Invoice).where(Invoice.id == invoice_id).with_for_update()
++          ).one_or_none()
++
++  class BillingService:
++      def __init__(self, session: Session, invoices: InvoiceRepository, payments: PaymentRepository) -> None:
++          self.session, self.invoices, self.payments = session, invoices, payments
++
++      def pay(self, invoice_id: int, body: PaymentCreate, actor: User) -> PaymentRead:
++          invoice = self.invoices.get_for_update(invoice_id)
++          if invoice is None:
++              raise InvoiceNotFound(invoice_id)
++          payment = invoice.apply_payment(body, actor)  # rule on the model; raises Overpayment
++          self.payments.add(payment)
++          self.session.commit()  # once, at the end of the unit of work
++          return PaymentRead.model_validate(payment)
++  ```
++
++  By default the service calls `session.commit()` once, at the end of the unit of work. On an exception, the session dependency's `with SessionLocal() as session:` closes the session and rolls back (see fastapi). `with session.begin():` is an option only for sessions nothing has touched yet. It raises `InvalidRequestError` if a query already autobegan a transaction, which happens when `get_current_user` reads through the same request-scoped session. Pick one style per project.
++- **Load eagerly to avoid N+1.** Use `selectinload()` for collections and `joinedload()` for many-to-one, on the query that needs them. Set `relationship(lazy="raise")` to turn accidental lazy loads into errors.
++- **Concurrent updates** to balances or counters use `with_for_update()` or a guarded atomic update. Never read, modify in Python, then write.
++
++  ```python
++  result = session.execute(
++      update(Invoice)
++      .where(Invoice.id == invoice_id, Invoice.paid + amount <= Invoice.total)
++      .values(paid=Invoice.paid + amount)
++  )
++  if result.rowcount != 1:
++      raise Overpayment(invoice_id)
++  ```
++
++  Back the guard with `CHECK (paid <= total)` in the DB.
++- **`expire_on_commit=False`** on the sessionmaker when objects are read after commit (always with `AsyncSession`).
++- **`text()` only with bound parameters:** `text("... WHERE id = :id")` with `{"id": invoice_id}`.
++- **Alembic migrations** (see the migrations area pack, which covers `alembic/**`). Review autogenerate output: a rename comes out as drop + add, so use `op.alter_column(..., new_column_name=...)`. Build indexes with `postgresql_concurrently=True` inside `with op.get_context().autocommit_block():`. Keep one head: the new revision's `down_revision` is the current head. Data migrations use `op.execute` or table stubs, never application models.
++
++## LLM anti-patterns
++
++- **Legacy `session.query(Model).filter(...)`** in a 2.0 codebase, or mixed with `select()`.
++- **`session.commit()` inside every repository method.** A multi-step operation can't roll back, and you get half-applied payments.
++- **SQL built with strings.** `text(f"... WHERE id = {invoice_id}")`, `%` formatting or `.format()`. This is SQL injection, and it also defeats plan caching.
++- **Lazy loads inside loops:** `for inv in invoices: inv.customer.name` issues one query per row.
++- **A `Session()` constructed inside a repository or service**, or a module-level session object.
++- **Swallowing `IntegrityError`.** Catch it only to translate a known constraint (by name) into a domain error.
++- **Filtering in Python after `.all()`**, `len(session.scalars(...).all())` instead of `func.count()`, and `.first()` where exactly one row is expected (use `.one()` / `.one_or_none()`).
++- **`Base.metadata.create_all()` at app startup** when the project has Alembic.
++- **`session.refresh()` after every write** "to be safe".
++
++## When not to
++
++- Don't build a generic `BaseRepository[T]` or a custom `UnitOfWork` class hierarchy. The `Session` already is a unit of work.
++- Don't hide simple queries behind hybrid properties or custom query classes.
++- `text()` with bound params is fine for complex reporting SQL that is clearer in SQL. Keep it in the repository.
++- Don't add `lazy="raise"` to an existing large codebase in one go. Apply it to new relationships, or one module at a time.
++
++## Checks
++
++An import-linter `layers` contract. It runs in the framework pack's `import-linter` hook (fastapi or flask); if no framework pack added one, add it:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: import-linter
++        name: import-linter
++        entry: uv run lint-imports   # or: poetry run lint-imports
++        language: system
++        pass_filenames: false
++        types: [python]
++```
++
++**Existing violations:** native baseline: `ignored_imports`, one line per existing violation, deleted as it's fixed.
++
++```toml
++[[tool.importlinter.contracts]]
++name = "Transport -> service -> repository"
++type = "layers"
++layers = [
++  "<project_pkg>.<transport_pkg>",   # routers (FastAPI) or blueprints (Flask)
++  "(<project_pkg>.services)",        # parentheses: optional, the contract still runs if it doesn't exist yet
++  "<project_pkg>.repositories",
++]
++ignored_imports = [
++  # existing violations, e.g. "<project_pkg>.repositories.invoices -> <project_pkg>.services.billing",
++]
++```
++
++- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`: one repository call, never a `Session` or `select()` in transport) go in that contract's `ignored_imports` and are listed in the component doc's Conventions.
++- A layer that isn't in parentheses must exist, or lint-imports fails with `Missing layer`. Wrap any layer the project doesn't have yet.
++- Feature-package layouts (`<project_pkg>/billing/{router,service,repository}.py`) use `containers = ["<project_pkg>.billing", ...]` with `layers = ["router", "service", "repository"]`.
++- `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
++- Models and schemas modules sit outside the layers and may be imported by any of them.
+diff --git a/docs/conventions/typescript.md b/docs/conventions/typescript.md
+new file mode 100644
+index 000000000..4a23ff7d7
+--- /dev/null
++++ b/docs/conventions/typescript.md
+@@ -0,0 +1,106 @@
++<!-- housekeeper pack typescript, versions ">=5.0 <8", checked 2026-12-20 -->
++## Idioms
++
++- **Plain JS projects get the same rules** minus the types: JSDoc types only where the project already uses `checkJs`, and the promise and module rules below apply in full.
++- **Narrow, don't assert.** `typeof`, `in`, `instanceof`, discriminated unions (`kind: "card" | "bank"`) and user-defined guards (`(x): x is Invoice`) give the compiler proof. `as` gives it a promise you might break.
++- **`unknown` at every boundary.** `JSON.parse`, `res.json()`, `req.body`, message payloads, `catch (err)`. Parse once into a typed value with the schema library the project already uses (zod, valibot, class-validator, ajv). If there is none, write a small guard; don't add a library for one boundary.
++
++  ```ts
++  const InvoiceCreate = z.object({ customerId: z.string().uuid(), amountMinor: z.number().int().positive() });
++  type InvoiceCreate = z.infer<typeof InvoiceCreate>;   // one source of truth: no hand-written twin interface
++  const body = InvoiceCreate.parse(req.body);            // unknown in, typed out
++  ```
++
++- **`satisfies`** (4.9+) checks a literal against a type without widening it: `const STATUS = { ... } satisfies Record<DomainErrorCode, number>`.
++- **Union literals over `enum`.** `type Status = "draft" | "paid"` or `as const` objects with `(typeof X)[keyof typeof X]`. They erase to nothing, work with `erasableSyntaxOnly` (5.8+) and Node's built-in type stripping, and don't produce numeric reverse mappings. Keep `enum` where the codebase already standardised on it.
++- **Exhaustive switches:** a `default` that assigns to `never` (`const _exhaustive: never = s`), or the `switch-exhaustiveness-check` rule. Adding a union member then breaks the build where it matters.
++- **Every promise is awaited, returned, or explicitly handed off** (`void queue.start()` with a comment why, or `.catch(log)`). Parallel work is `await Promise.all(items.map(fn))`, or `Promise.allSettled` when one failure must not cancel the rest. Sequential work is `for (const x of items) await fn(x)`.
++- **Import from the owning module**, not through an `index.ts` that re-exports a whole folder. Package entry points (`exports` in a library's `package.json`) are the one place a barrel belongs.
++- **Reuse map before new types.** Before declaring `interface User`, look for it: the shared/contracts package in a monorepo, the generated client (Prisma, OpenAPI, GraphQL codegen), the schema's `z.infer`. Derive variants with `Pick`, `Omit`, `Partial` and indexed access instead of copy-pasting fields.
++- **`import type`** for type-only imports (`verbatimModuleSyntax` makes it mandatory and keeps ESM output honest).
++- **Errors:** throw `Error` subclasses with a `cause` (`new PaymentFailed("…", { cause: err })`). In `catch (err)`, `err` is `unknown`; narrow with `instanceof` before reading `.message`.
++
++### Version notes
++
++- **TypeScript 6.0** changed the defaults to `strict: true`, `module: esnext`, `types: []` (list `"node"` etc. explicitly) and `rootDir` = the tsconfig's directory; **7.0** (native Go compiler, July 2026) keeps them. 6.0 deprecated and 7.0 removes: `baseUrl`, `target: es5`, `downlevelIteration`, `moduleResolution: node`/`node10`/`classic`, `module: amd/umd/system/none`, and `false` for `esModuleInterop`, `allowSyntheticDefaultImports` and `alwaysStrict`. Don't write tsconfigs with them; use `moduleResolution: "nodenext"` (Node) or `"bundler"` (Vite, esbuild, Next).
++- **TS 7 ships no compiler API**, so typescript-eslint (peer `typescript <6.1` as of 8.76) can't load it. The official side-by-side setup keeps `typescript` aliased to `@typescript/typescript6` for tools and installs 7 as `@typescript/native`; `tsc` comes from 7, `tsc6` from 6. Follow whichever the project has.
++
++## LLM anti-patterns
++
++- **`any` and `as` to make red squiggles go away:** `as any`, `as unknown as T`, `(err as Error).message`, `{} as Invoice`. Each hides a real gap. Fix the type, narrow, or parse.
++- **Non-null `!` sprinkled on lookups** (`map.get(id)!`, `arr.find(...)!`). Handle the missing case or throw a domain error.
++- **Hand-written interfaces that duplicate an existing type:** the DTO, the Prisma model, the API client's response type. They drift silently. Import or derive.
++- **Floating promises:** `sendEmail(user)` without `await` in an async handler. Errors become unhandled rejections (which crash Node by default) and the caller moves on before the work is done.
++- **`async` callbacks in `forEach`, `filter`, `some`, `reduce`.** `forEach` ignores the returned promises: nothing is awaited and errors escape. `filter(async ...)` keeps everything, because a promise is truthy.
++- **`await` in a loop over independent calls** where `Promise.all` was intended, or `Promise.all` over thousands of items with no concurrency limit (use the project's limiter, e.g. `p-limit`).
++- **`new Promise` around something that already returns a promise** (the explicit-construction anti-pattern). Wrap only callback APIs, or use `util.promisify` / the `node:*/promises` modules.
++- **New `index.ts` barrels in every folder.** They create import cycles, slow test startup and type checking, and defeat tree-shaking in some bundlers.
++- **`enum` for a set of strings in a codebase that uses unions**, and numeric enums serialised over the wire.
++- **`Function`, `Object`, `{}` as types**, `@ts-ignore` without a reason (use `// @ts-expect-error <why>`, which fails once the error is gone), and `// eslint-disable` for the whole file.
++
++## When not to
++
++- Don't add a validation library to a project that has none just for one boundary. A type guard is enough.
++- `as const`, `as` on DOM lookups (`as HTMLInputElement` after a known selector) and test fixtures (`partial as Invoice` in a unit test) are fine.
++- Don't rewrite existing `enum`s to unions in an unrelated change.
++- Fire-and-forget is legitimate for telemetry and background jobs started at boot. Mark it with `void` and a `.catch`.
++- Scripts and one-off migrations can skip the layering checks. They still await their promises.
++
++## Checks
++
++ESLint (flat config with typescript-eslint) and `tsc`, as `repo: local` hooks so they use the project's installed versions and plugins:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: local
++    hooks:
++      - id: eslint
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++      - id: tsc
++        name: tsc
++        entry: npx tsc --noEmit
++        language: system
++        pass_filenames: false
++        types_or: [ts, tsx]
++```
++
++**Existing violations:** ESLint's native bulk suppressions (ESLint ≥ 9.24). Run `npx eslint --fix --suppress-all` once and commit `eslint-suppressions.json`; later runs report only new violations. `--pass-on-unpruned-suppressions` (≥ 9.28) keeps a fixed violation from failing the commit; run `npx eslint --prune-suppressions` now and then to drop them. Only rules set to `"error"` are suppressed. `tsc` has none: wire it only if it passes today.
++
++`recommendedTypeChecked` brings `no-floating-promises`, `no-misused-promises` (async in `forEach`), `no-explicit-any` and the `no-unsafe-*` family.
++
++```js
++// eslint.config.mjs (ESLint 9+/10, flat config only). Merge into the existing config.
++import js from "@eslint/js";
++import { defineConfig } from "eslint/config";
++import tseslint from "typescript-eslint";
++
++export default defineConfig(
++  { ignores: ["dist/", "coverage/", "**/generated/"] },
++  {
++    files: ["**/*.{ts,tsx,mts,cts}"],
++    extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
++    languageOptions: { parserOptions: { projectService: true } },
++    rules: {
++      "@typescript-eslint/switch-exhaustiveness-check": "error",
++      "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "as", objectLiteralTypeAssertions: "never" }],
++    },
++  },
++  {
++    // Plain JS: no type info, so only non-type-aware rules.
++    files: ["**/*.{js,mjs,cjs,jsx}"],
++    extends: [js.configs.recommended],
++    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },  // or every .jsx file is a parsing error
++    rules: { "no-promise-executor-return": "error" },
++  },
++);
++```
++
++- Use `npx tsc -b` for project references, and the project's runner (`pnpm exec`, `yarn`) instead of `npx`. `tsc` checks the whole project, so the hook passes no file names.
++- `types_or` doesn't tag `.mts`/`.cts` files. If the project has them, use `files: '\.(m|c)?[jt]sx?$'` instead.
++- **Plain JS:** the TS object's `files` doesn't match `.js`, and `no-floating-promises`/`no-misused-promises` need type information. The JS object above keeps what works without types (`no-async-promise-executor` from `recommended`, `no-promise-executor-return`). To get the promise rules in JS, enable `allowJs` + `checkJs` in tsconfig and add the JS globs to the type-checked object.
++- Rule options don't merge across config objects: if two objects match one file, the later one's options for a rule replace the earlier one's.
++- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.
+diff --git a/docs/conventions/vue.md b/docs/conventions/vue.md
+new file mode 100644
+index 000000000..6b9e97d4c
+--- /dev/null
++++ b/docs/conventions/vue.md
+@@ -0,0 +1,105 @@
++<!-- housekeeper pack vue, versions ">=3.4 <4", checked 2026-12-20 -->
++## Idioms
++
++- **`<script setup lang="ts">` + Composition API** for new components in a codebase that uses it. Declare props, emits and two-way bindings with types: `defineProps<{…}>()`, `defineEmits<{ pay: [id: string] }>()`, and `defineModel<string>()` (3.4+) instead of a `modelValue` prop plus an `update:modelValue` emit.
++- **Props destructuring is version-dependent.**
++  - **3.5+:** `const { items = [] } = defineProps<…>()` stays reactive, because the compiler rewrites `items` to `props.items`. Passing it to a function still passes a plain value: write `watch(() => items, …)` and `useTotal(() => items)`.
++  - **3.4:** destructuring `defineProps` gives constants. Use `props.items` or `toRefs(props)`.
++  - **Every version:** `const { items } = props` (destructuring the props *object*) loses reactivity.
++- **Stores:** `const { cart, total } = storeToRefs(useCartStore())` for state and getters. Destructure actions straight from the store. Destructuring the store itself copies values once.
++- **`computed` for anything derived; `watch` only for side effects:** fetching when an id changes, writing to `localStorage`, focusing an element. Computed getters are pure and synchronous.
++
++  ```ts
++  const { invoices } = defineProps<{ invoices: Invoice[] }>();
++  const unpaid = computed(() => invoices.filter((i) => i.status !== "paid"));   // not watch + ref
++  ```
++
++- **Composables take `MaybeRefOrGetter<T>` and read it with `toValue()`** (3.3+), so callers can pass a ref, a getter or a plain value.
++- **`ref` by default.** `reactive()` breaks when the whole object is reassigned or destructured, and can't hold primitives.
++- **`useTemplateRef("input")` and `useId()`** (3.5) for template refs and stable ids for accessibility (`for`/`aria-describedby`), including during SSR.
++- **Sharing state, Vue's tools:**
++  - `provide`/`inject` with a typed `InjectionKey` for one subtree.
++  - A Pinia store for state shared across routes.
++  - Pinia Colada, TanStack Vue Query, or in Nuxt `useFetch`/`useAsyncData` for server data.
++- **Lists:** `:key` is a stable id. Filter with a `computed` and loop over that. In Vue 3, `v-if` is evaluated **before** `v-for` on the same element, so it can't see the loop variable. A list-wide condition goes on a wrapping `<template v-if>`.
++- **Pinia versions:** 3 dropped Vue 2 and `defineStore({ id })`. 4 (July 2026) is ESM-only and needs `@vue/devtools-api` installed alongside it. Store APIs are unchanged.
++
++## LLM anti-patterns
++
++- **Reactivity loss:** `const { count } = useCounterStore()`, `const { items } = props`, `watch(items, …)` with a destructured prop (the compiler warns), spreading a `reactive()` into a new object, `let state = reactive({…}); state = reactive({…})`.
++- **`watch` + `ref` to mirror or derive** (`watch(() => props.items, (v) => (total.value = sum(v)), { immediate: true })`). That is a `computed` with extra renders and ordering bugs.
++- **Pinia stores for view-only state:** a modal's `isOpen`, one page's form draft, a table's hover row. Stores are singletons that outlive the component, so the stale state is still there on the next visit.
++- **`v-if` and `v-for` on the same element**, `:key="index"` on lists that change, or no key.
++- **Mutating props** (`props.items.push(x)`, `v-model="props.title"`). Emit an event, use `defineModel`, or copy into local state on purpose.
++- **Options API or `defineComponent({ setup() { return {…} } })`** in a `<script setup>` codebase. **Vue 2 idioms:** `Vue.set`, filters, `$listeners`, `.sync`, `beforeDestroy`, `this.$parent`, global event buses for parent–child talk.
++- **Async logic in `computed`**, and `watch` with `deep: true` on large objects where a getter on one field would do.
++- **`v-html` with user or API content.**
++
++## When not to
++
++- In an Options API codebase, follow the Options API. Don't convert components in an unrelated change.
++- Watchers are right for real side effects. `watchEffect` is fine when an effect reads several sources.
++- `provide`/`inject` beats both drilling and a store for one deep subtree. State that must survive navigation still belongs in Pinia.
++- **Nuxt:** auto-imports, `useState`, `useFetch` and its `server/` directory conventions win over the generic advice here.
++- Small widgets embedded in server-rendered pages can stay as a single component with local state.
++
++## Checks
++
++The typescript pack's `eslint` hook covers Vue once it also matches `.vue` files. `tsc` can't read `.vue` files, so replace the typescript pack's `tsc` hook with vue-tsc. Wire vue-tsc only if it passes today:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: eslint   # the typescript pack's hook, plus vue
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx, vue]
++      - id: vue-tsc   # replaces the tsc hook
++        name: vue-tsc
++        entry: npx vue-tsc --noEmit
++        language: system
++        pass_filenames: false
++        types_or: [ts, tsx, vue]
++```
++
++**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the rules below, run `npx eslint --suppress-all` again so only new violations fail. vue-tsc has none.
++
++Extend the typescript pack's TS object to `.vue` files. Client UI gets one layering object; if the backend-service pack's transport object is also loaded, keep the two objects' globs disjoint:
++
++```js
++import pluginVue from "eslint-plugin-vue";
++import vueA11y from "eslint-plugin-vuejs-accessibility";
++import eslintConfigPrettier from "eslint-config-prettier/flat";   // only if Prettier formats the templates
++
++// The typescript pack's TS object, extended:
++files: ["**/*.{ts,tsx,mts,cts,vue}"],
++extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked,
++  pluginVue.configs["flat/recommended"], vueA11y.configs["flat/recommended"], eslintConfigPrettier],
++languageOptions: { parserOptions: { projectService: true, parser: tseslint.parser, extraFileExtensions: [".vue"] } },
++rules: { /* ...the typescript pack's rules, */ "vue/no-setup-props-reactivity-loss": "error" },
++
++const CLIENT_FORBIDDEN = [
++  "**/server/**", "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**",
++  "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
++];
++
++{
++  // Client UI: no persistence and no server code.
++  files: ["src/components/**", "src/views/**", "src/pages/**", "src/composables/**", "src/stores/**"],
++  rules: {
++    "no-restricted-imports": ["error", { patterns: [{
++      group: CLIENT_FORBIDDEN,
++      allowTypeImports: true,
++      message: "Client UI runs in the browser: call the API, not the server or the database.",
++    }] }],
++  },
++},
++```
++
++- `flat/recommended` (eslint-plugin-vue 10) brings `no-use-v-if-with-v-for`, `require-v-for-key`, `no-mutating-props` and `no-side-effects-in-computed-properties`. Its formatting rules (`max-attributes-per-line`…) conflict with Prettier, and `eslint-config-prettier/flat` (last in `extends`) turns them off. With ESLint Stylistic, or no formatter, leave it out. `no-setup-props-reactivity-loss` isn't in any preset. It flags `const { x } = props` but not 3.5 `defineProps` destructuring.
++- tsconfig `include` must list `src/**/*.vue` for `projectService` to type-check SFCs.
++- **Service files:** without the prisma pack, `*.service.ts` files under these globs are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
++- **Layering:** a component, store or composable that imports `@/server/…`, a DB client or an ORM fails; `import type` passes.
+diff --git a/docs/flows/request-auth.md b/docs/flows/request-auth.md
+new file mode 100644
+index 000000000..c11072767
+--- /dev/null
++++ b/docs/flows/request-auth.md
+@@ -0,0 +1,40 @@
++# Flow: request authentication and tenant scoping
++
++Every API request is bound to one organization's schema, authenticated by the configured provider plugin, then authorized by a permission dependency on the route. It starts at `api` in `src/dispatch/main.py` and ends when the route's permission dependencies pass or raise.
++
++Code: `src/dispatch/main.py`, `src/dispatch/auth/`, `src/dispatch/plugins/dispatch_core/plugin.py`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| received | tenant-bound | `db_session_middleware` reads the `organization` path param, checks schema `dispatch_organization_<slug>` exists, opens a session with that `schema_translate_map` | `main.py:113` |
++| received | rejected (500) | unknown schema | `main.py:131` |
++| tenant-bound | authenticated | `get_current_user` asks the provider plugin for the caller's email, then `get_or_create` loads the `DispatchUser` | `auth/service.py:252` |
++| tenant-bound | rejected (401) | no email from the provider (`InvalidCredentialException`), or the provider raises `HTTPException` | `auth/service.py:261`, `plugins/dispatch_core/plugin.py` |
++| authenticated | authorized | every `PermissionsDependency([...])` on the route passes (`any_permission` for alternatives) | `auth/permissions.py:107` |
++| authenticated | rejected (403/404) | a permission fails: no role, not a participant, restricted visibility, unknown organization | `auth/permissions.py` |
++| authorized | committed | the route returns; the middleware commits the session | `main.py:155` |
++| any | rolled back | an exception; the middleware rolls back and closes | `main.py:160` |
++
++Terminal states: committed, rolled back, rejected.
++
++## Invariants
++
++- The session of a request is bound to exactly one organization schema, chosen from the path, before any query runs.
++- No route reaches data without a permission dependency; the default for a new route is deny.
++- Identity comes from the provider plugin only; a route never trusts a user id or email sent in the body.
++- A provider validates the token's signature, expiry and (where configured) audience before returning an email.
++- Secrets, tokens and `Authorization` headers are never logged or returned.
++- Login (`/auth/login`), registration and password change check the current password or invite state before changing anything (`auth/views.py`).
++
++## Idempotency and retries
++
++- Steps that can run twice: user creation on first sight (`get_or_create`); a repeat request finds the existing user by email.
++- Retried by: the client or user; nothing retries server-side.
++- On failure halfway: the request's session is rolled back; nothing from that request persists.
++
++## External systems
++
++- Authentication provider plugins (`dispatch-auth-provider-basic`, PKCE, header, AWS ALB): we receive a token or header; basic verifies a JWT with `DISPATCH_JWT_SECRET`, PKCE and ALB verify against the provider's public keys.
++- MFA (`DispatchMfaPlugin`, Duo): `/auth/mfa` verifies the second factor.
+diff --git a/docs/flows/tenant-migrations.md b/docs/flows/tenant-migrations.md
+new file mode 100644
+index 000000000..a7f025f76
+--- /dev/null
++++ b/docs/flows/tenant-migrations.md
+@@ -0,0 +1,37 @@
++# Flow: schema creation and migrations across tenants
++
++Dispatch keeps shared tables in the `dispatch_core` schema and every organization's tables in its own `dispatch_organization_<slug>` schema. `dispatch database upgrade` applies the core history, then the tenant history, which Alembic runs for each tenant schema. A new organization's schema is created from the models and stamped at the tenant head.
++
++Code: `src/dispatch/database/revisions/{core,tenant}/`, `src/dispatch/database/manage.py`, `src/dispatch/cli.py` (`upgrade_database`). Area: `migrations`. Reviewer: `migrations-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| no database | initialized | `dispatch database upgrade` finds no database and runs `init_database`, which creates `dispatch_core`, creates tables and stamps the core head | `cli.py:461`, `database/manage.py:55` |
++| single-tenant database | multi-tenant | upgrade finds no `dispatch_core` schema and runs `multi-tenant-migration.sql` | `cli.py:469` |
++| core at revision N | core at revision M | `alembic upgrade` with the core `script_location` | `cli.py:483` |
++| tenant schema at N | tenant schema at M | `alembic upgrade` with the tenant `script_location`, once per tenant schema (`tenant/env.py`) | `cli.py:483`, `revisions/tenant/env.py` |
++| (no schema) | new tenant schema | creating an organization calls `init_schema`: create schema, create tables, stamp tenant head | `database/manage.py:137` |
++
++Terminal states: all schemas at head.
++
++## Invariants
++
++- One linear history per tree (core and tenant); `dispatch database heads` shows exactly one head each. A merge revision is created on purpose, never by accident.
++- A revision that exists in a released version is never edited; fix forward with a new one.
++- A tenant migration must run on every tenant schema, including ones created at an older head: it cannot assume a table or column it didn't create.
++- Models and tenant revisions agree: a model change that alters tables has a tenant revision, and a core table change has a core revision.
++- Each revision has a working `downgrade`, or fails loudly with a comment saying why.
++- Data backfills don't import the app's current models; they use plain SQL or table stubs.
++- Schema changes that old code can't run against (drops, new `NOT NULL`) ship after the code that stops using them; additive changes ship first.
++
++## Idempotency and retries
++
++- Steps that can run twice: `upgrade` itself; Alembic skips revisions already applied per schema, so a re-run after a failure continues from the last applied revision.
++- Retried by: the operator re-running `dispatch database upgrade`.
++- On failure halfway: some tenants may be at the new revision and others at the old; PostgreSQL DDL is transactional per revision, so a failed revision leaves that tenant at the previous one. Re-run after fixing.
++
++## External systems
++
++- PostgreSQL only: schemas, `search_path`/`schema_translate_map`, full-text search triggers set up by `setup_fulltext_search`.
+diff --git a/pyproject.toml b/pyproject.toml
+index fcfc082f9..51401e329 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -64,3 +64,26 @@ known-third-party = ["fastapi", "pydantic", "starlette"]
+ [tool.ruff.per-file-ignores]
+ "tests/conftest.py" = ["E402"]
+ "src/dispatch/entity/service.py" = ["W605"]
++
++[tool.importlinter]
++root_package = "dispatch"
++include_external_packages = true  # required to forbid sqlalchemy
++
++[[tool.importlinter.contracts]]
++name = "Views don't import sqlalchemy"
++type = "forbidden"
++source_modules = ["dispatch.*.views", "dispatch.*.*.views"]
++forbidden_modules = ["sqlalchemy"]
++allow_indirect_imports = true  # views -> service -> sqlalchemy is the intended path
++# Baseline of existing violations (gap G1): delete a line when its import is removed.
++ignored_imports = [
++  "dispatch.case.views -> sqlalchemy",
++  "dispatch.cost_model.views -> sqlalchemy",
++  "dispatch.entity_type.views -> sqlalchemy",
++  "dispatch.incident.views -> sqlalchemy",
++  "dispatch.organization.views -> sqlalchemy",
++  "dispatch.search_filter.views -> sqlalchemy",
++  "dispatch.service.views -> sqlalchemy",
++  "dispatch.signal.views -> sqlalchemy",
++  "dispatch.tag_type.views -> sqlalchemy",
++]
+diff --git a/requirements-dev.in b/requirements-dev.in
+index b3b5face6..5d6f2a5dd 100644
+--- a/requirements-dev.in
++++ b/requirements-dev.in
+@@ -8,6 +8,7 @@ devtools
+ easydict
+ factory-boy
+ faker
++import-linter>=2.18  # layering contract in pyproject.toml; run through the project's Python (see AGENTS.md)
+ ipython
+ pre-commit
+ pytest==7.4.4
+-- 
+2.56.1
+

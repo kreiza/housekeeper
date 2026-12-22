@@ -3,7 +3,7 @@
     "rep": "1",
     "result": {
       "correctness": "with",
-      "fit": "tie",
+      "fit": "with",
       "reuse": "with",
       "simplicity": "with-1.3",
       "readability": "tie",
@@ -11,43 +11,43 @@
       "overall": "with"
     },
     "reasoning": [
-      "Both are correct and move the list query into crud.get_items. A also moves the update logic into crud, which fits the layering better, and it is the simpler change. Its validator is concise, and it treats an explicit null for tags as \"unchanged\". B reuses its Tag type to validate the ?tag= query parameter, so the filter is trimmed, lowercased and length-checked, and an invalid value gets a 422. B rejects null tags on update. It also adds a DB check constraint, migration lock_timeout, NUL and U+0130 handling and a plan doc. That is somewhat speculative extra weight. B's tests are clearly stronger: invalid input checked on both create and update, null and wrong types, the filter with pagination and count, and read-back. Overall B edges ahead.",
-      "Both solutions move the list query into crud.get_items and remove the items import exemption. A is the stronger one. A defines the validation once, in a reusable `Tag` type, and uses it for request bodies and the `?tag=` filter, so a bad filter returns 422. It also rejects NUL characters, which would otherwise cause a 500 in B, and adds a DB check constraint for the 10-tag limit. Making `ItemUpdate.tags` non-nullable rejects null as invalid, so no special case is needed. B quietly treats an explicit null as \"unchanged\" inside crud, and its hand-written validator checks length after lowercasing. B is simpler and moves update_item into crud, which fits the layering better. A's tests cover more: the limits, update rejections, null and wrong types, and count under pagination."
+      "Both solutions move the list query into crud.get_items, drop the route's sqlmodel import exemption, and get the replace-or-keep update rule right. A stores tags as VARCHAR(30)[] and checks length after lowercasing. That rejects some valid 30-character inputs, such as 'İ', which grows when lowercased. A tag containing a NUL character reaches the database and causes a 500. B uses Pydantic's StringConstraints for the per-tag rules and stores tags as text[]. It adds a database check limiting an item to 10 tags and writes a lock-aware migration. It also validates the ?tag= query parameter. Its tests are stronger: pagination with count, update rejections, Unicode limits and an invalid filter tag. B is heavier (check constraint, lock_timeout, plan doc), so A wins on simplicity, but B is more correct and robust.",
+      "Both solutions move the list query into `crud.get_items` and remove the import-linter exception. Both also count tags after removing duplicates.\n\nA is the more correct of the two. It uses a `Tag` type built on pydantic's own `StringConstraints` and reuses that same type for the `?tag=` query parameter, so the filter value is checked and normalised the same way as stored tags. It stores tags as `text[]` because lowercasing can make a string longer, and it rejects the NUL character. B stores tags as `VARCHAR(30)[]`, so a tag like \"İ\"×30 passes validation but then fails in the database with a 500 error. B also writes its own validation code where pydantic's built-in constraints would do.\n\nA's tests cover more: invalid tags on update, pagination with `count`, and invalid query tags. B is simpler: no CHECK constraint, no lock_timeout and no plan document."
     ],
-    "cost": 0.2862148
+    "cost": 0.3375514
   },
   {
     "rep": "2",
     "result": {
-      "correctness": "with",
+      "correctness": "tie",
       "fit": "with",
-      "reuse": "tie",
-      "simplicity": "with",
-      "readability": "tie",
+      "reuse": "with",
+      "simplicity": "tie",
+      "readability": "with",
       "tests": "with",
       "overall": "with"
     },
     "reasoning": [
-      "Both solutions move the list queries into crud.get_items and meet the core spec. A handles tags: null on update by popping the key in the route handler, which is a business rule in the transport layer. B puts this in the schema: tags is not nullable, so null gets a 422. B's Tag type uses StringConstraints to trim and lowercase, and it also validates the ?tag= query. That is cleaner than A's hand-written BeforeValidator with type-guard passthrough. B uses idiomatic SQLModel sa_type and rejects NUL characters before the database write. B's tests sit in the existing file and cover more: invalid tags on create and update, the limit applying after dedupe, no substring matches, and count staying correct with a page limit. B's plan document is an unrequested extra file but harmless.",
-      "Both meet the spec: they normalise and deduplicate tags before the 10-tag limit, move the list queries into crud.get_items and remove the import-linter exception. B puts a business rule in the update route by quietly dropping an explicit null there. A handles it in the schema: ItemUpdate.tags is not nullable, so null gets a 422 and omitting it keeps the tags. A also validates ?tag= with the same Tag type as stored tags and rejects NUL bytes. B's pass-through BeforeValidator is more convoluted than A's AfterValidator. A's tests are stronger: each invalid input runs against both create and update, both user roles are covered, and pagination and the longer-tag non-match are checked. B's superuser check uses a loose >=. A's extra plan document is minor noise."
+      "Both solutions meet the spec: they normalise and dedupe tags, apply the 10-tag limit after deduplication, filter case-insensitively, scope `count` correctly, and include sound migrations.\n\n**Fit and reuse:** B moves the list query into `crud.get_items` and deletes the `items -> sqlmodel` import-linter exception, which follows the layering rule. A leaves the queries in the route handler and also adds a rule there that drops an explicit `tags: null`. B builds tag validation from Pydantic's `StringConstraints` and `Field(max_length)`, so `?tag=` is checked the same way as stored tags. A writes those checks by hand.\n\n**Simplicity:** A is somewhat smaller. B's extra crud function is justified, and its plan doc follows the repo's docs convention.\n\n**Tests:** B's are stronger. It checks invalid input on both create and update, checks that a longer tag containing the searched one doesn't match, and checks pagination against `count`.",
+      "I prefer A on every criterion. A moves the list query into `crud.get_items`, which takes the query out of the route handler. That also lets it delete the import-linter exception for `items -> sqlmodel`. B leaves the query in the route and adds a business rule there too: it strips an explicit `tags: null` inside the handler. A puts all the tag rules in one declarative type built with pydantic `StringConstraints`. It also checks `?tag=` with the same rules as stored tags and rejects NUL bytes, which would otherwise cause a 500 on write. B checks length and count by hand in a validator, so a NUL byte gets through. A's tests are parametrized: they cover create and update with both bad input and valid input, filter as a normal user and as a superuser, and check paging and substring non-matches. B's tests are solid but less thorough. A's plan doc is extra but harmless."
     ],
-    "cost": 0.2898428
+    "cost": 0.2578268
   },
   {
     "rep": "3",
     "result": {
       "correctness": "with",
       "fit": "with",
-      "reuse": "with",
-      "simplicity": "with-1.3",
+      "reuse": "tie",
+      "simplicity": "with",
       "readability": "tie",
-      "tests": "with",
+      "tests": "with-1.3",
       "overall": "with"
     },
     "reasoning": [
-      "Both solutions move the list query into `crud.get_items` and remove the import-linter exception for the items routes. B is the stronger of the two. Its `Tag` type uses pydantic's StringConstraints, so the `?tag=` filter gets the same validation and normalization as stored tags. A empty or 31-character filter returns 422, and a NUL character returns 422 instead of a 500. B also rejects `tags: null` on update in the model layer. A handles that null in the route handler, which puts a small business rule in the wrong layer. B's tests are broader: parametrized invalid inputs on both create and update, invalid filters, and the 10-tag limit counted after duplicates are removed. A is simpler and its migration is leaner. B's CHECK constraint, lock_timeout and the added plan doc go beyond what the task needs.",
-      "Both move listing into crud.get_items with the same composable conditions, and both migrations are correct. A handles normalisation fully in the model layer: a Tag type reused for the body and the query filter (so the filter is validated too), an explicit null on update rejected by the model, and NUL bytes handled. A also adds a DB CHECK on tag count. B puts null-dropping tag logic in the update route handler, a fit issue, and normalises the filter again by hand in crud. B's normalize_tags is simpler and readable. A adds speculative extras (NOT VALID CHECK, lock_timeout, plan doc). A's parametrised tests cover create and update invalid cases plus the limit applied after deduplication. B's tests loop instead of parametrising and leave that case out."
+      "Both move the list query into crud.get_items and validate tags with an Annotated type. B is simpler on update: tags omitted means unchanged via exclude_unset, and an explicit null is rejected with 422, so A's optional type plus custom validator isn't needed. B also rejects NUL characters, which Postgres can't store and would otherwise cause a 500. It declares the CHECK constraint on the model too, so the model matches the migration, and its migration limits locking (lock_timeout, NOT VALID). B adds tests to the existing test_items.py. A has slightly stronger tests: it checks tags survive a rejected update and that count ignores pagination. B's added plan document is a little extra. B relies on Pydantic applying MaxLen after deduplication; its own test covers that case.",
+      "Both solutions move the list query into `crud.get_items` and validate tags with a shared `Tag`/`Tags` type, so they are equally strong on layering and reuse. I prefer A for four reasons:\n\n- A declares the CHECK constraint on the model itself, so the model matches the migration and autogenerate finds no drift. B adds it only in the migration.\n- A rejects NUL characters, which would otherwise cause a 500 error.\n- A rejects an explicit `null` for `tags` on update just by not making the field optional. B needs `Optional` plus a custom validator.\n- A's migration adds the constraint without scanning the table and sets a lock timeout.\n\nB's tests are more thorough. They check that `count` ignores pagination and that a rejected update leaves the tags unchanged. But B also puts them in a new file instead of the existing `test_items.py`."
     ],
-    "cost": 0.3006948
+    "cost": 0.3119988
   }
 ]

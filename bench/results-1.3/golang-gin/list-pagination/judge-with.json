@@ -2,52 +2,52 @@
   {
     "rep": "1",
     "result": {
-      "correctness": "tie",
-      "fit": "with",
-      "reuse": "tie",
-      "simplicity": "tie",
-      "readability": "with",
+      "correctness": "with",
+      "fit": "tie",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "tie",
       "tests": "with",
       "overall": "with"
     },
     "reasoning": [
-      "The production changes are nearly identical. Both move parsing out of the models, add a shared validator and return 422 in the CommonError format, so correctness is a tie. B keeps the helper unexported and returns a pointer that is nil when there's no error, which is idiomatic Go. A exports it needlessly, and callers must check map length. B's fail closure adds slight indirection, so A wins narrowly on simplicity. B builds its message from the max constant. B's tests are stronger: one table runs against both endpoints and covers valid and invalid values, floats, overflow and empty values. It checks the exact error format and keeps the case where both parameters are invalid together. A tests the feed endpoint thinly, with no valid feed request.",
-      "The core changes are nearly identical. Both move parsing out of the models, pass ints to the model functions, and validate with GetQuery, Atoi and range checks, returning CommonError as a 422 after the auth check. A keeps the helper unexported, which suits a package-local function; B exports it for no reason. A builds the error message from the max constant, while B hardcodes \"100\" next to its constant. A's tests are stronger: one table runs against both endpoints, adds the 1.5 and overflow cases, and checks the error body shape for the named field. B's feed test only checks for \"errors\" and never checks which parameter is named."
+      "Both make the same model change (int limit/offset, silent fallbacks removed) and both validate in validators.go. A is a bit simpler and reuses common.NewErrorMessage, but it reports only the first bad parameter, exports a helper nothing needs, and hardcodes 100 in the message. B reports every invalid parameter in one 422 response, rejects a present-but-empty limit, and takes the max from its constant. It builds CommonError by hand through a small closure, so it reuses less. B's tests are clearly stronger: one table runs against both endpoints, covers the valid edges (1, 100, default) and odd input (1.5, overflow), and checks the exact error format. A covers fewer cases and barely tests the feed endpoint.",
+      "Both convert limit and offset to integers in the handler and move parsing out of the model layer the same way. A uses GetQuery, so an empty `limit=` returns a 422, and it reports every bad parameter at once, so `limit=abc&offset=xyz` names both. B falls back to the default on empty values and stops at the first error. B reuses common.NewErrorMessage and is simpler than A's closure that builds CommonError by hand, but it exports ParsePagination without needing to. A's table-driven tests run the bounds, overflow, decimal and empty cases against both endpoints. B tests the feed endpoint only lightly. A wins overall on correctness and tests."
     ],
-    "cost": 0.2712628
+    "cost": 0.2915354
   },
   {
     "rep": "2",
     "result": {
-      "correctness": "with-1.3",
-      "fit": "with-1.3",
+      "correctness": "with",
+      "fit": "tie",
       "reuse": "with",
-      "simplicity": "tie",
+      "simplicity": "with",
       "readability": "tie",
-      "tests": "with-1.3",
-      "overall": "with-1.3"
+      "tests": "tie",
+      "overall": "with"
     },
     "reasoning": [
-      "Both solutions do the same core refactor: models take ints, and a parsePagination helper returns the 422. I prefer A. It collects errors for both parameters into one CommonError, so `limit=abc&offset=-1` names both, which matches the API's multi-field validation error format. B stops at the first error. A also puts the helper in validators.go, where request validation already lives, while B adds it to routers.go. A tests both endpoints from one table, covering boundaries (0, 1, 100, 101) and valid combinations. B's table only hits /api/articles. B has small advantages: it reuses NewErrorMessage, and with GetQuery an empty `limit=` returns 422, which is arguably stricter. A treats an empty value as the default, which is also defensible.",
-      "Both solutions make the same model change: they move parsing out of the models and pass ints down. B puts `parsePagination` in validators.go, where the package already keeps its input validation. A puts it in routers.go. B also reports every invalid parameter in one response (limit and offset together), which is more helpful. A stops at the first error, but it reuses the `common.NewErrorMessage` helper and is slightly shorter. The two differ on `limit=` (empty). A rejects it and B falls back to the default. Either reading is defensible. B's tests are clearly stronger. They run the table against both endpoints, cover valid boundary values (1, 100, offset 0) and check the error key structure. A tests the feed endpoint with a single case only."
+      "B is slightly better. Both move parsing out of the models and into one shared helper, and both reject the reported cases. B uses `GetQuery`, so an empty `limit=` returns 422, which fits \"must be an integer\". A treats an empty value as the default. B also reuses the existing `common.NewErrorMessage` helper. A builds a `CommonError` by hand with a `map[string][]string`, which may not match the field's declared type. On the other side, A keeps writing the response in the handler, while B's helper writes it, which is a less clean split. A also reports every invalid parameter at once, which is nice but wasn't asked for. B's tests check that each case names the right parameter, and they cover the empty value. A tests more valid inputs.",
+      "Both solutions do the same refactor: parsing moves out of the models, the models now take ints, and a shared parsePagination helper in the router applies the 1–100 and ≥0 rules. A uses GetQuery, so `limit=` with an empty value gets a 422, which matches \"must be an integer\". B treats an empty value as the default. A builds the error with the existing common.NewErrorMessage helper. B builds a CommonError by hand, which duplicates that helper and depends on the field's type. B does name every invalid parameter, which is nice but wasn't asked for. B's tests cover more: several valid cases and the feed endpoint with limit=101. A's tests check that each 422 names the right parameter and include the empty-value case. Overall A is slightly simpler and stricter on the spec."
     ],
-    "cost": 0.2404308
+    "cost": 0.2491108
   },
   {
     "rep": "3",
     "result": {
       "correctness": "with-1.3",
       "fit": "with-1.3",
-      "reuse": "with",
-      "simplicity": "tie",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
       "readability": "with-1.3",
-      "tests": "with-1.3",
+      "tests": "tie",
       "overall": "with-1.3"
     },
     "reasoning": [
-      "A parses limit and offset once in the handler and passes ints to the model. It also removes the model's silent fallback to defaults, so bad input can't get through by another path. It keeps the feed's auth check ahead of validation, so a logged-out request still gets a 401, and it reports every bad parameter at once. B leaves the string parsing and silent defaults in the model, so each value is parsed twice. It also runs validation before the auth check, so a logged-out request with a bad limit gets a 422 instead of a 401. B does reuse common.NewErrorMessage, where A builds CommonError by hand. A's tests are broader: they check valid boundary values on the feed and that the error names the right field.",
-      "B is the better solution. It parses `limit` and `offset` once, at the HTTP boundary, and passes typed ints to the model layer. That removes the silent fallback-to-default logic from both `FindManyArticle` and `GetArticleFeed`, so the bug can't come back through the model functions. B also reports every bad parameter in one response and keeps the auth check before validation on the feed, so an unauthenticated request still gets 401.\n\nA validates the strings and then lets the models parse them a second time, keeping the old fallback code. A also validates before the auth check, so an unauthenticated feed request with a bad parameter gets 422 instead of 401. A does reuse `common.NewErrorMessage`, while B builds the error by hand.\n\nB's tests cover more cases (empty `limit=`, the default, several bad feed values) and update the model tests to the new signatures."
+      "A parses and validates once at the boundary, in validators.go next to the other request validators, and changes the model signatures to ints. That removes the duplicated Atoi parsing and the silent defaults from models.go. B checks the strings and then lets the model parse them again with its old silent fallbacks. That leaves the same logic in two places, puts the helper in routers.go and adds a needless closure. B's diff also never adds a strconv import to routers.go, so it may not compile. A rejects an empty `limit=`, which is a defensible choice. Both test suites cover the edge cases well; A also updates the existing model tests for the new signatures.",
+      "B parses limit/offset once at the handler boundary in validators.go and passes typed ints to the model. This removes the duplicated strconv fallbacks from models.go. A validates the raw strings, then the model parses them again and still silently falls back to defaults, so the mechanism behind the bug stays and the parsing is duplicated. B also rejects a present-but-empty `limit=` and uses named constants. A's `bad` closure is needless indirection. On tests, both cover the invalid cases on both endpoints. A checks more valid boundary values, and B updates the model tests for the new signature and adds the empty-value case."
     ],
-    "cost": 0.1945788
+    "cost": 0.2111848
   }
 ]

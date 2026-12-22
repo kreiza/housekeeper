@@ -1,25 +1,26 @@
 diff --git a/backend/app/api/pagination.py b/backend/app/api/pagination.py
 new file mode 100644
-index 0000000..027e550
+index 0000000..a30c97e
 --- /dev/null
 +++ b/backend/app/api/pagination.py
-@@ -0,0 +1,7 @@
+@@ -0,0 +1,8 @@
 +from typing import Annotated
 +
 +from fastapi import Query
 +
-+# Bounds keep a single request from dumping the table and reject negative offsets with 422.
-+SkipQuery = Annotated[int, Query(ge=0)]
-+LimitQuery = Annotated[int, Query(ge=1, le=100)]
++# Bounds are enforced here so list routes answer 422 instead of failing in SQL
++# (negative offset) or returning unbounded result sets.
++Skip = Annotated[int, Query(ge=0)]
++Limit = Annotated[int, Query(ge=1, le=100)]
 diff --git a/backend/app/api/routes/items.py b/backend/app/api/routes/items.py
-index f0eb30e..293d7b2 100644
+index f0eb30e..bc3269d 100644
 --- a/backend/app/api/routes/items.py
 +++ b/backend/app/api/routes/items.py
 @@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
  from sqlmodel import col, func, select
  
  from app.api.deps import CurrentUser, SessionDep
-+from app.api.pagination import LimitQuery, SkipQuery
++from app.api.pagination import Limit, Skip
  from app.models import Item, ItemCreate, ItemPublic, ItemsPublic, ItemUpdate, Message
  
  router = APIRouter(prefix="/items", tags=["items"])
@@ -30,54 +31,61 @@ index f0eb30e..293d7b2 100644
 -    session: SessionDep, current_user: CurrentUser, skip: int = 0, limit: int = 100
 +    session: SessionDep,
 +    current_user: CurrentUser,
-+    skip: SkipQuery = 0,
-+    limit: LimitQuery = 100,
++    skip: Skip = 0,
++    limit: Limit = 100,
  ) -> Any:
      """
      Retrieve items.
 diff --git a/backend/app/api/routes/users.py b/backend/app/api/routes/users.py
-index 1748f58..c921f0c 100644
+index 1748f58..e1f90d5 100644
 --- a/backend/app/api/routes/users.py
 +++ b/backend/app/api/routes/users.py
 @@ -10,6 +10,7 @@ from app.api.deps import (
      SessionDep,
      get_current_active_superuser,
  )
-+from app.api.pagination import LimitQuery, SkipQuery
++from app.api.pagination import Limit, Skip
  from app.core.config import settings
  from app.core.security import get_password_hash, verify_password
  from app.models import (
-@@ -34,7 +35,9 @@ router = APIRouter(prefix="/users", tags=["users"])
+@@ -34,7 +35,7 @@ router = APIRouter(prefix="/users", tags=["users"])
      dependencies=[Depends(get_current_active_superuser)],
      response_model=UsersPublic,
  )
 -def read_users(session: SessionDep, skip: int = 0, limit: int = 100) -> Any:
-+def read_users(
-+    session: SessionDep, skip: SkipQuery = 0, limit: LimitQuery = 100
-+) -> Any:
++def read_users(session: SessionDep, skip: Skip = 0, limit: Limit = 100) -> Any:
      """
      Retrieve users.
      """
 diff --git a/backend/tests/api/routes/test_items.py b/backend/tests/api/routes/test_items.py
-index 3e82cd0..df16830 100644
+index 3e82cd0..db197d7 100644
 --- a/backend/tests/api/routes/test_items.py
 +++ b/backend/tests/api/routes/test_items.py
-@@ -79,6 +79,27 @@ def test_read_items(
+@@ -1,5 +1,6 @@
+ import uuid
+ 
++import pytest
+ from fastapi.testclient import TestClient
+ from sqlmodel import Session
+ 
+@@ -79,6 +80,29 @@ def test_read_items(
      assert len(content["data"]) >= 2
  
  
++@pytest.mark.parametrize(
++    "query", ["skip=-1", "limit=0", "limit=101", "limit=100000", "skip=x"]
++)
 +def test_read_items_invalid_pagination(
-+    client: TestClient, superuser_token_headers: dict[str, str]
++    client: TestClient, superuser_token_headers: dict[str, str], query: str
 +) -> None:
-+    for params in ("skip=-1", "limit=0", "limit=101", "limit=100000"):
-+        response = client.get(
-+            f"{settings.API_V1_STR}/items/?{params}",
-+            headers=superuser_token_headers,
-+        )
-+        assert response.status_code == 422, params
++    response = client.get(
++        f"{settings.API_V1_STR}/items/?{query}",
++        headers=superuser_token_headers,
++    )
++    assert response.status_code == 422
 +
 +
-+def test_read_items_max_limit(
++def test_read_items_pagination_bounds(
 +    client: TestClient, superuser_token_headers: dict[str, str]
 +) -> None:
 +    response = client.get(
@@ -91,22 +99,31 @@ index 3e82cd0..df16830 100644
      client: TestClient, superuser_token_headers: dict[str, str], db: Session
  ) -> None:
 diff --git a/backend/tests/api/routes/test_users.py b/backend/tests/api/routes/test_users.py
-index 9c4cdd5..574853e 100644
+index 9c4cdd5..2d46da9 100644
 --- a/backend/tests/api/routes/test_users.py
 +++ b/backend/tests/api/routes/test_users.py
-@@ -176,6 +176,17 @@ def test_create_user_by_normal_user(
+@@ -1,6 +1,7 @@
+ import uuid
+ from unittest.mock import patch
+ 
++import pytest
+ from fastapi.testclient import TestClient
+ from sqlmodel import Session, select
+ 
+@@ -176,6 +177,18 @@ def test_create_user_by_normal_user(
      assert r.status_code == 403
  
  
++@pytest.mark.parametrize(
++    "query", ["skip=-1", "limit=0", "limit=101", "limit=100000", "skip=x"]
++)
 +def test_retrieve_users_invalid_pagination(
-+    client: TestClient, superuser_token_headers: dict[str, str]
++    client: TestClient, superuser_token_headers: dict[str, str], query: str
 +) -> None:
-+    for params in ("skip=-1", "limit=0", "limit=101", "limit=100000"):
-+        response = client.get(
-+            f"{settings.API_V1_STR}/users/?{params}",
-+            headers=superuser_token_headers,
-+        )
-+        assert response.status_code == 422, params
++    r = client.get(
++        f"{settings.API_V1_STR}/users/?{query}", headers=superuser_token_headers
++    )
++    assert r.status_code == 422
 +
 +
  def test_retrieve_users(

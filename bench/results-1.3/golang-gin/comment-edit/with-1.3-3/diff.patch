@@ -1,21 +1,22 @@
 diff --git a/articles/models.go b/articles/models.go
-index 590d6c3..126c7a4 100644
+index 590d6c3..e6e7753 100644
 --- a/articles/models.go
 +++ b/articles/models.go
-@@ -385,6 +385,11 @@ func DeleteArticleModel(condition interface{}) error {
+@@ -379,6 +379,12 @@ func (model *ArticleModel) Update(data interface{}) error {
  	return err
  }
  
++// Update saves the new body and refreshes UpdatedAt on the receiver.
 +func (model *CommentModel) Update(body string) error {
 +	db := common.GetDB()
-+	return db.Model(model).Updates(map[string]interface{}{"body": body}).Error
++	return db.Model(model).Updates(CommentModel{Body: body}).Error
 +}
 +
- func DeleteCommentModel(condition interface{}) error {
+ func DeleteArticleModel(condition interface{}) error {
  	db := common.GetDB()
- 	err := db.Where(condition).Delete(&CommentModel{}).Error
+ 	err := db.Where(condition).Delete(&ArticleModel{}).Error
 diff --git a/articles/routers.go b/articles/routers.go
-index 5a4c860..775cb91 100644
+index 5a4c860..79802dc 100644
 --- a/articles/routers.go
 +++ b/articles/routers.go
 @@ -21,6 +21,7 @@ func ArticlesRegister(router *gin.RouterGroup) {
@@ -26,12 +27,13 @@ index 5a4c860..775cb91 100644
  	router.DELETE("/:slug/comments/:id", ArticleCommentDelete)
  }
  
-@@ -265,6 +266,40 @@ func ArticleCommentCreate(c *gin.Context) {
+@@ -265,6 +266,43 @@ func ArticleCommentCreate(c *gin.Context) {
  	c.JSON(http.StatusCreated, gin.H{"comment": serializer.Response()})
  }
  
 +func ArticleCommentUpdate(c *gin.Context) {
-+	articleModel, err := FindOneArticle(&ArticleModel{Slug: c.Param("slug")})
++	slug := c.Param("slug")
++	articleModel, err := FindOneArticle(&ArticleModel{Slug: slug})
 +	if err != nil {
 +		c.JSON(http.StatusNotFound, common.NewErrorMessage("article", "not found"))
 +		return
@@ -41,13 +43,15 @@ index 5a4c860..775cb91 100644
 +		c.JSON(http.StatusNotFound, common.NewErrorMessage("comment", "not found"))
 +		return
 +	}
++	// Scoping the lookup to the article makes a comment of another article a 404.
 +	commentModel, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: uint(id64)}, ArticleID: articleModel.ID})
 +	if err != nil {
 +		c.JSON(http.StatusNotFound, common.NewErrorMessage("comment", "not found"))
 +		return
 +	}
 +	myUserModel := c.MustGet("my_user_model").(users.UserModel)
-+	if commentModel.AuthorID != GetArticleUserModel(myUserModel).ID {
++	articleUserModel := GetArticleUserModel(myUserModel)
++	if articleUserModel.ID == 0 || commentModel.AuthorID != articleUserModel.ID {
 +		c.JSON(http.StatusForbidden, common.NewErrorMessage("comment", "forbidden"))
 +		return
 +	}
@@ -68,100 +72,66 @@ index 5a4c860..775cb91 100644
  	slug := c.Param("slug")
  	articleModel, err := FindOneArticle(&ArticleModel{Slug: slug})
 diff --git a/articles/unit_test.go b/articles/unit_test.go
-index f386ef0..bcb5201 100644
+index f386ef0..13a25de 100644
 --- a/articles/unit_test.go
 +++ b/articles/unit_test.go
-@@ -517,6 +517,93 @@ var articleRequestTests = []struct {
- 		`"comments":\[`,
- 		"get comments should succeed",
- 	},
-+	// Test edit comment: the comment created here has id 2 (id 1 is deleted later)
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 1)
-+		},
-+		"/api/articles/updated-title/comments",
-+		"POST",
-+		`{"comment":{"body":"to edit"}}`,
-+		http.StatusCreated,
-+		`"body":"to edit"`,
-+		"create comment to edit",
-+	},
-+	{
-+		func(req *http.Request) {},
-+		"/api/articles/updated-title/comments/2",
-+		"PUT",
-+		`{"comment":{"body":"x"}}`,
-+		http.StatusUnauthorized,
-+		``,
-+		"edit comment without auth should be 401",
-+	},
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 2)
-+		},
-+		"/api/articles/updated-title/comments/2",
-+		"PUT",
-+		`{"comment":{"body":"x"}}`,
-+		http.StatusForbidden,
-+		``,
-+		"edit comment by non-author should be 403",
-+	},
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 1)
-+		},
-+		"/api/articles/updated-title/comments/2",
-+		"PUT",
-+		`{"comment":{"body":""}}`,
-+		http.StatusUnprocessableEntity,
-+		``,
-+		"edit comment with empty body should be 422",
-+	},
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 1)
-+		},
-+		"/api/articles/updated-title/comments/2",
-+		"PUT",
-+		`{}`,
-+		http.StatusUnprocessableEntity,
-+		``,
-+		"edit comment with missing body should be 422",
-+	},
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 1)
-+		},
-+		"/api/articles/updated-title/comments/99",
-+		"PUT",
-+		`{"comment":{"body":"x"}}`,
-+		http.StatusNotFound,
-+		``,
-+		"edit unknown comment should be 404",
-+	},
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 1)
-+		},
-+		"/api/articles/nope/comments/2",
-+		"PUT",
-+		`{"comment":{"body":"x"}}`,
-+		http.StatusNotFound,
-+		``,
-+		"edit comment on unknown article should be 404",
-+	},
-+	{
-+		func(req *http.Request) {
-+			common.HeaderTokenMock(req, 1)
-+		},
-+		"/api/articles/updated-title/comments/2",
-+		"PUT",
-+		`{"comment":{"body":"edited"}}`,
-+		http.StatusOK,
-+		`"comment":\{.*"body":"edited"`,
-+		"edit comment should succeed",
-+	},
- 	// Test delete comment
- 	{
- 		func(req *http.Request) {
+@@ -1591,6 +1591,59 @@ func TestCommentDeleteAuthorizationForbidden(t *testing.T) {
+ 	asserts.Equal(comment.ID, foundComment.ID, "Comment ID should match")
+ }
+ 
++func TestCommentUpdate(t *testing.T) {
++	asserts := assert.New(t)
++
++	r := setupRouter()
++	user := createTestUser()
++	otherUser := createTestUser()
++	au := GetArticleUserModel(user)
++
++	mkArticle := func(prefix string) ArticleModel {
++		a := ArticleModel{
++			Slug: fmt.Sprintf("%s-%d", prefix, common.RandInt()), Title: "T",
++			Description: "D", Body: "B", Author: au, AuthorID: au.ID,
++		}
++		SaveOne(&a)
++		return a
++	}
++	article := mkArticle("comment-update")
++	other := mkArticle("comment-update-other")
++	comment := CommentModel{ArticleID: article.ID, AuthorID: au.ID, Body: "old"}
++	test_db.Create(&comment)
++
++	do := func(slug string, id interface{}, uid uint, body string) *httptest.ResponseRecorder {
++		req, _ := http.NewRequest("PUT", fmt.Sprintf("/api/articles/%s/comments/%v", slug, id), bytes.NewBufferString(body))
++		req.Header.Set("Content-Type", "application/json")
++		if uid != 0 {
++			common.HeaderTokenMock(req, uid)
++		}
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, req)
++		return w
++	}
++	good := `{"comment":{"body":"new body"}}`
++
++	asserts.Equal(http.StatusUnauthorized, do(article.Slug, comment.ID, 0, good).Code)
++	asserts.Equal(http.StatusForbidden, do(article.Slug, comment.ID, otherUser.ID, good).Code)
++	asserts.Equal(http.StatusNotFound, do("no-such-article", comment.ID, user.ID, good).Code)
++	asserts.Equal(http.StatusNotFound, do(article.Slug, 99999, user.ID, good).Code)
++	asserts.Equal(http.StatusNotFound, do(article.Slug, "abc", user.ID, good).Code)
++	asserts.Equal(http.StatusNotFound, do(other.Slug, comment.ID, user.ID, good).Code)
++	asserts.Equal(http.StatusUnprocessableEntity, do(article.Slug, comment.ID, user.ID, `{"comment":{"body":""}}`).Code)
++	asserts.Equal(http.StatusUnprocessableEntity, do(article.Slug, comment.ID, user.ID, `{}`).Code)
++
++	w := do(article.Slug, comment.ID, user.ID, good)
++	asserts.Equal(http.StatusOK, w.Code)
++	asserts.Contains(w.Body.String(), `"comment":{`)
++	asserts.Contains(w.Body.String(), `"body":"new body"`)
++
++	saved, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: comment.ID}})
++	asserts.NoError(err)
++	asserts.Equal("new body", saved.Body)
++	asserts.False(saved.UpdatedAt.Before(comment.UpdatedAt))
++}
++
+ // This is a hack way to add test database for each case
+ func TestMain(m *testing.M) {
+ 	test_db = common.TestDBInit()

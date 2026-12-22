@@ -1,0 +1,429 @@
+diff --git a/src/app/routes/article/article.controller.ts b/src/app/routes/article/article.controller.ts
+index ff03702..f08c217 100644
+--- a/src/app/routes/article/article.controller.ts
++++ b/src/app/routes/article/article.controller.ts
+@@ -20,21 +20,25 @@ const router = Router();
+  * Get paginated articles
+  * @auth optional
+  * @route {GET} /articles
+- * @queryparam offset number of articles dismissed from the first one
+- * @queryparam limit number of articles returned
++ * @queryparam offset number of articles dismissed from the first one (integer >= 0, default 0)
++ * @queryparam limit number of articles returned (integer 1 to 100, default 10)
+  * @queryparam tag
+  * @queryparam author
+  * @queryparam favorited
+  * @returns articles: list of articles
+  */
+-router.get('/articles', auth.optional, async (req: Request, res: Response, next: NextFunction) => {
+-  try {
+-    const result = await getArticles(req.query, req.auth?.user?.id);
+-    res.json(result);
+-  } catch (error) {
+-    next(error);
++router.get(
++  '/articles',
++  auth.optional,
++  async (req: Request, res: Response, next: NextFunction) => {
++    try {
++      const result = await getArticles(req.query, req.auth?.user?.id);
++      res.json(result);
++    } catch (error) {
++      next(error);
++    }
+   }
+-});
++);
+ 
+ /**
+  * Get paginated feed articles
+@@ -47,16 +51,12 @@ router.get(
+   auth.required,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+-      const result = await getFeed(
+-        Number(req.query.offset),
+-        Number(req.query.limit),
+-        req.auth?.user?.id,
+-      );
++      const result = await getFeed(req.query, req.auth?.user?.id);
+       res.json(result);
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -68,14 +68,18 @@ router.get(
+  * @bodyparam  tagList list of tags
+  * @returns article created article
+  */
+-router.post('/articles', auth.required, async (req: Request, res: Response, next: NextFunction) => {
+-  try {
+-    const article = await createArticle(req.body.article, req.auth?.user?.id);
+-    res.status(201).json({ article });
+-  } catch (error) {
+-    next(error);
++router.post(
++  '/articles',
++  auth.required,
++  async (req: Request, res: Response, next: NextFunction) => {
++    try {
++      const article = await createArticle(req.body.article, req.auth?.user?.id);
++      res.status(201).json({ article });
++    } catch (error) {
++      next(error);
++    }
+   }
+-});
++);
+ 
+ /**
+  * Get unique article
+@@ -94,7 +98,7 @@ router.get(
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -112,12 +116,16 @@ router.put(
+   auth.required,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+-      const article = await updateArticle(req.body.article, req.params.slug, req.auth?.user?.id);
++      const article = await updateArticle(
++        req.body.article,
++        req.params.slug,
++        req.auth?.user?.id
++      );
+       res.json({ article });
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -136,7 +144,7 @@ router.delete(
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -151,12 +159,15 @@ router.get(
+   auth.optional,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+-      const comments = await getCommentsByArticle(req.params.slug, req.auth?.user?.id);
++      const comments = await getCommentsByArticle(
++        req.params.slug,
++        req.auth?.user?.id
++      );
+       res.json({ comments });
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -172,12 +183,16 @@ router.post(
+   auth.required,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+-      const comment = await addComment(req.body.comment.body, req.params.slug, req.auth?.user?.id);
++      const comment = await addComment(
++        req.body.comment.body,
++        req.params.slug,
++        req.auth?.user?.id
++      );
+       res.json({ comment });
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -197,7 +212,7 @@ router.delete(
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -212,12 +227,15 @@ router.post(
+   auth.required,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+-      const article = await favoriteArticle(req.params.slug, req.auth?.user?.id);
++      const article = await favoriteArticle(
++        req.params.slug,
++        req.auth?.user?.id
++      );
+       res.json({ article });
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ /**
+@@ -232,12 +250,15 @@ router.delete(
+   auth.required,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+-      const article = await unfavoriteArticle(req.params.slug, req.auth?.user?.id);
++      const article = await unfavoriteArticle(
++        req.params.slug,
++        req.auth?.user?.id
++      );
+       res.json({ article });
+     } catch (error) {
+       next(error);
+     }
+-  },
++  }
+ );
+ 
+ export default router;
+diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
+index c8fdc0c..5044ca8 100644
+--- a/src/app/routes/article/article.service.ts
++++ b/src/app/routes/article/article.service.ts
+@@ -5,6 +5,36 @@ import profileMapper from '../profile/profile.utils';
+ import articleMapper from './article.mapper';
+ import { Tag } from '../tag/tag.model';
+ 
++const parseIntParam = (
++  name: string,
++  value: unknown,
++  min: number,
++  max: number,
++  fallback: number
++): number => {
++  if (value === undefined) {
++    return fallback;
++  }
++
++  const parsed =
++    typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : NaN;
++
++  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
++    const message =
++      max === Number.MAX_SAFE_INTEGER
++        ? `must be an integer of ${min} or more`
++        : `must be an integer from ${min} to ${max}`;
++    throw new HttpException(422, { errors: { [name]: [message] } });
++  }
++
++  return parsed;
++};
++
++const parsePagination = (query: any) => ({
++  skip: parseIntParam('offset', query.offset, 0, Number.MAX_SAFE_INTEGER, 0),
++  take: parseIntParam('limit', query.limit, 1, 100, 10),
++});
++
+ const buildFindAllQuery = (query: any, id: number | undefined) => {
+   const queries: any = [];
+   const orAuthorQuery = [];
+@@ -67,6 +97,7 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
+ };
+ 
+ export const getArticles = async (query: any, id?: number) => {
++  const { skip, take } = parsePagination(query);
+   const andQueries = buildFindAllQuery(query, id);
+   const articlesCount = await prisma.article.count({
+     where: {
+@@ -79,8 +110,8 @@ export const getArticles = async (query: any, id?: number) => {
+     orderBy: {
+       createdAt: 'desc',
+     },
+-    skip: Number(query.offset) || 0,
+-    take: Number(query.limit) || 10,
++    skip,
++    take,
+     include: {
+       tagList: {
+         select: {
+@@ -110,7 +141,8 @@ export const getArticles = async (query: any, id?: number) => {
+   };
+ };
+ 
+-export const getFeed = async (offset: number, limit: number, id: number) => {
++export const getFeed = async (query: any, id: number) => {
++  const { skip, take } = parsePagination(query);
+   const articlesCount = await prisma.article.count({
+     where: {
+       author: {
+@@ -128,8 +160,8 @@ export const getFeed = async (offset: number, limit: number, id: number) => {
+     orderBy: {
+       createdAt: 'desc',
+     },
+-    skip: offset || 0,
+-    take: limit || 10,
++    skip,
++    take,
+     include: {
+       tagList: {
+         select: {
+@@ -168,7 +200,9 @@ export const createArticle = async (article: any, id: number) => {
+   }
+ 
+   if (!description) {
+-    throw new HttpException(422, { errors: { description: ["can't be blank"] } });
++    throw new HttpException(422, {
++      errors: { description: ["can't be blank"] },
++    });
+   }
+ 
+   if (!body) {
+@@ -463,7 +497,9 @@ export const getCommentsByArticle = async (slug: string, id?: number) => {
+       username: comment.author.username,
+       bio: comment.author.bio,
+       image: comment.author.image,
+-      following: comment.author.followedBy.some((follow: any) => follow.id === id),
++      following: comment.author.followedBy.some(
++        (follow: any) => follow.id === id
++      ),
+     },
+   }));
+ 
+@@ -519,7 +555,9 @@ export const addComment = async (body: string, slug: string, id: number) => {
+       username: comment.author.username,
+       bio: comment.author.bio,
+       image: comment.author.image,
+-      following: comment.author.followedBy.some((follow: any) => follow.id === id),
++      following: comment.author.followedBy.some(
++        (follow: any) => follow.id === id
++      ),
+     },
+   };
+ };
+@@ -598,7 +636,9 @@ export const favoriteArticle = async (slugPayload: string, id: number) => {
+     ...article,
+     author: profileMapper(article.author, id),
+     tagList: article?.tagList.map((tag: Tag) => tag.name),
+-    favorited: article.favoritedBy.some((favorited: any) => favorited.id === id),
++    favorited: article.favoritedBy.some(
++      (favorited: any) => favorited.id === id
++    ),
+     favoritesCount: _count?.favoritedBy,
+   };
+ 
+@@ -644,7 +684,9 @@ export const unfavoriteArticle = async (slugPayload: string, id: number) => {
+     ...article,
+     author: profileMapper(article.author, id),
+     tagList: article?.tagList.map((tag: Tag) => tag.name),
+-    favorited: article.favoritedBy.some((favorited: any) => favorited.id === id),
++    favorited: article.favoritedBy.some(
++      (favorited: any) => favorited.id === id
++    ),
+     favoritesCount: _count?.favoritedBy,
+   };
+ 
+diff --git a/src/tests/services/article.service.test.ts b/src/tests/services/article.service.test.ts
+index 4f39562..a5c16ec 100644
+--- a/src/tests/services/article.service.test.ts
++++ b/src/tests/services/article.service.test.ts
+@@ -2,10 +2,59 @@ import prismaMock from '../prisma-mock';
+ import {
+   deleteComment,
+   favoriteArticle,
++  getArticles,
++  getFeed,
+   unfavoriteArticle,
+ } from '../../app/routes/article/article.service';
+ 
+ describe('ArticleService', () => {
++  describe('pagination', () => {
++    test.each([
++      ['limit', 'abc'],
++      ['limit', '0'],
++      ['limit', '-5'],
++      ['limit', '101'],
++      ['limit', '1.5'],
++      ['limit', ''],
++      ['offset', '-1'],
++      ['offset', 'x'],
++    ])('should reject %s=%s with 422 when invalid', async (param, value) => {
++      // Given
++      const query = { [param]: value };
++
++      // When
++      const articles = getArticles(query, 1);
++      const feed = getFeed(query, 1);
++
++      // Then
++      await expect(articles).rejects.toMatchObject({
++        errorCode: 422,
++        message: { errors: { [param]: [expect.any(String)] } },
++      });
++      await expect(feed).rejects.toMatchObject({ errorCode: 422 });
++    });
++
++    test('should apply defaults and accept bounds when valid', async () => {
++      // Given
++      // @ts-expect-error TS2615: Prisma's generated types are circular for this mock call
++      prismaMock.article.findMany.mockResolvedValue([]);
++
++      // When
++      await getArticles({}, 1);
++      await getFeed({ limit: '100', offset: '0' }, 1);
++
++      // Then
++      expect(prismaMock.article.findMany).toHaveBeenNthCalledWith(
++        1,
++        expect.objectContaining({ skip: 0, take: 10 })
++      );
++      expect(prismaMock.article.findMany).toHaveBeenNthCalledWith(
++        2,
++        expect.objectContaining({ skip: 0, take: 100 })
++      );
++    });
++  });
++
+   describe('deleteComment', () => {
+     test('should throw an error ', () => {
+       // Given
+@@ -64,9 +113,9 @@ describe('ArticleService', () => {
+       prismaMock.article.update.mockResolvedValue(mockedArticleResponse);
+ 
+       // Then
+-      await expect(favoriteArticle(slug, mockedUserResponse.id)).resolves.toHaveProperty(
+-        'favoritesCount',
+-      );
++      await expect(
++        favoriteArticle(slug, mockedUserResponse.id)
++      ).resolves.toHaveProperty('favoritesCount');
+     });
+ 
+     test('should throw an error if no user is found', async () => {
+@@ -123,9 +172,9 @@ describe('ArticleService', () => {
+       prismaMock.article.update.mockResolvedValue(mockedArticleResponse);
+ 
+       // Then
+-      await expect(unfavoriteArticle(slug, mockedUserResponse.id)).resolves.toHaveProperty(
+-        'favoritesCount',
+-      );
++      await expect(
++        unfavoriteArticle(slug, mockedUserResponse.id)
++      ).resolves.toHaveProperty('favoritesCount');
+     });
+ 
+     test('should throw an error if no user is found', async () => {

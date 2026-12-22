@@ -2,12 +2,12 @@
 
 Does housekeeper change what an agent writes? Same model, same prompt, same repo: one run with plain Claude Code, one with housekeeper installed and initialised.
 
-Results in `results*/` were recorded before the project was renamed from clean-claude, so their diffs and logs use the old name and `.clean-claude/` paths. `results/` holds the 1.2 `with` arm and the `without` arm; `results-1.3/` holds the `with-1.3` arm, judged against both; `results-1.3/run1/` keeps the first 1.3 run, made before the setup fix that records existing placement debt as gaps instead of decision records. `results-1.3/run2/` keeps the run after that fix but before the approver fix below; both earlier runs carry the old approver's handicap.
+Results in `results*/` were recorded before the project was renamed from clean-claude, so their diffs and logs use the old name and `.clean-claude/` paths. `results/` holds the 1.2 `with` arm and the `without` arm; `results-1.3/` holds the `with-1.3` arm, judged against both; `results-1.3/run1/` keeps the first 1.3 run, made before the setup fix that records existing placement debt as gaps instead of decision records. `results-1.3/run2/` keeps the run after that fix but before the approver fix below; both earlier runs carry the old approver's handicap. `results-1.3/run3/` keeps the fastapi-template and golang-gin run with the fixed approver, made before the final skill fixes; `results-1.3/` itself holds the full run on all repos.
 
 ## How a run works
 
 1. Clone the repo at the task's base commit, outside the plugin directory.
-2. **with-&lt;version&gt;** only: apply `setups/<repo>-<version>.patch`, the output of a real `clean-init` on that repo (`make-setup.sh`), answered as a user would (`setups/answer.md`).
+2. **with-&lt;version&gt;** only (`make-setup.sh` also force-adds files setup wrote under housekeeper's own paths that the repo's `.gitignore` hides: saleor ignores `.claude/`, so its reviewers and ask rules would otherwise be missing from the patch): apply `setups/<repo>-<version>.patch`, the output of a real `clean-init` on that repo (`make-setup.sh`), answered as a user would (`setups/answer.md`).
 3. Run `claude -p` with Sonnet, user settings off (no superpowers or other plugins), and the same tool allowlist in both arms.
 4. The harness plays the human:
    - **Permission prompts.** The setup's `ask` rules in `.claude/settings.json` make Claude Code prompt before each edit to a sensitive path. `claude -p` can't answer a prompt, so the run passes `--permission-prompt-tool mcp__approver__approve`: `approver-mcp.mjs` allows the edit and logs it. It allows only Edit, Write, MultiEdit and NotebookEdit, which every arm already has; any other tool is denied, as it is without a prompt tool.

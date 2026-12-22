@@ -1,15 +1,14 @@
-diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
-index b0ecfcb..a25e33f 100644
---- a/docs/architecture/gaps.md
-+++ b/docs/architecture/gaps.md
-@@ -11,8 +11,8 @@ Next id: G2
- 
- ### G1: Queries and writes inline in route handlers
- 
--- **Where:** `backend/app/api/routes/items.py` (every handler), `backend/app/api/routes/users.py` (`read_users`, `update_user_me`, `update_password_me`, `delete_user_me`, `read_user_by_id`, `update_user`, `delete_user`), `backend/app/api/routes/private.py:29`
--- **What's wrong:** handlers call `session.exec`, `select(...)`, `session.get`, `session.add` and `session.commit` themselves (about 36 calls). The fastapi and backend-service rules put queries in `crud.py`; the "thin CRUD" exception needs a single crud call, not an inline query. `items.py` and `users.py` import `sqlmodel` directly, and are listed in the import-linter `ignored_imports` in `backend/pyproject.toml`.
-+- **Where:** `backend/app/api/routes/items.py` (every handler except `read_items`), `backend/app/api/routes/users.py` (`read_users`, `update_user_me`, `update_password_me`, `delete_user_me`, `read_user_by_id`, `update_user`, `delete_user`), `backend/app/api/routes/private.py:29`
-+- **What's wrong:** handlers call `session.exec`, `select(...)`, `session.get`, `session.add` and `session.commit` themselves (about 36 calls). The fastapi and backend-service rules put queries in `crud.py`; the "thin CRUD" exception needs a single crud call, not an inline query. `users.py` imports `sqlmodel` directly and is listed in the import-linter `ignored_imports` in `backend/pyproject.toml`; `items.py` no longer imports it.
- - **Suggested change:** move each query into `backend/app/crud.py` and call it from the route. Delete the matching `ignored_imports` line as each file is cleaned.
- - **Area or risk:** auth (the ownership checks in `items.py` and the superuser checks in `users.py` sit next to these queries)
- - **Found:** 2026-12-22, setup
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 850ba6e..483fc16 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -31,7 +31,8 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
+ | `settings` | `backend/app/core/config.py` | the one typed settings object; never read `os.environ` elsewhere |
+ | `engine`, `init_db` | `backend/app/core/db.py` | engine creation and first-superuser seed |
+ | `create_access_token`, `get_password_hash`, `verify_password` | `backend/app/core/security.py` | JWT and password hashing |
+-| `crud.*` | `backend/app/crud.py` | database helpers (`create_user`, `update_user`, `authenticate`, `get_user_by_email`, `create_item`) |
++| `crud.*` | `backend/app/crud.py` | database helpers (`create_user`, `update_user`, `authenticate`, `get_user_by_email`, `create_item`, `get_items`) |
++| item tag type | `backend/app/models.py` (`Tag`, `Tags`) | validates and normalises item tags (trim, lowercase, 1–30 chars, deduped, sorted, max 10); use it for any new tag input |
+ | table models and `*Create`, `*Update`, `*Public` schemas | `backend/app/models.py` | every model and schema; add new ones here |
+ | `send_email`, `generate_*_email`, password-reset token helpers | `backend/app/utils.py` | email and reset tokens |
+ | `Message`, `Token` | `backend/app/models.py` | generic response bodies |

@@ -1,0 +1,37 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index a33f8a1..64e6852 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
+ - `DELETE /api/articles/:slug` - Delete article
+ - `POST /api/articles/:slug/comments` - Add comment
+ - `GET /api/articles/:slug/comments` - Get comments
++- `PUT /api/articles/:slug/comments/:id` - Update comment
+ - `DELETE /api/articles/:slug/comments/:id` - Delete comment
+ - `POST /api/articles/:slug/favorite` - Favorite article
+ - `DELETE /api/articles/:slug/favorite` - Unfavorite article
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 2d4a9e6..6598bed 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
+ 
+-Next id: G12
++Next id: G13
+ 
+ ### G1: Business logic in article handlers
+ 
+@@ -96,3 +96,11 @@ Next id: G12
+ - **Suggested change:** pick one Go floor, check the `AutoMigrate` errors, and move to `any` project-wide.
+ - **Area or risk:** low risk
+ - **Found:** 2026-12-22, setup
++
++### G12: Ownership checks don't guard a zero author id
++
++- **Where:** `articles/routers.go` (`ArticleCommentDelete`, `ArticleUpdate`, `ArticleDelete`)
++- **What's wrong:** they compare `AuthorID` with the caller's article-user id without rejecting id 0, unlike `ArticleCommentUpdate`.
++- **Suggested change:** share one ownership helper that rejects a zero id.
++- **Area or risk:** auth
++- **Found:** 2026-12-22, work

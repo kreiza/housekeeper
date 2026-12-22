@@ -1,0 +1,1381 @@
+From 8610abad924a580a58109be1ded03636176f7571 Mon Sep 17 00:00:00 2001
+From: bench <bench@example.invalid>
+Date: Tue, 22 Dec 2026 15:52:51 -0500
+Subject: [PATCH] housekeeper 1.3 setup
+
+---
+ .claude/agents/architecture-reviewer.md     |  41 ++++++++
+ .claude/agents/auth-permissions-reviewer.md |  50 +++++++++
+ .claude/agents/migrations-reviewer.md       |  50 +++++++++
+ .claude/agents/payments-reviewer.md         |  53 ++++++++++
+ .claude/settings.json                       |  20 ++++
+ AGENTS.md                                   |  67 ++++++++++++
+ GEMINI.md                                   |   1 +
+ docs/architecture/domain-apps.md            |  36 +++++++
+ docs/architecture/gaps.md                   |  26 +++++
+ docs/architecture/graphql.md                |  36 +++++++
+ docs/architecture/overview.md               |  48 +++++++++
+ docs/architecture/security.md               |  35 ++++++
+ docs/architecture/testing.md                |  37 +++++++
+ docs/architecture/workers.md                |  31 ++++++
+ docs/conventions/django.md                  | 111 ++++++++++++++++++++
+ docs/conventions/docker.md                  |  74 +++++++++++++
+ docs/conventions/github-actions.md          |  56 ++++++++++
+ docs/conventions/postgresql.md              |  54 ++++++++++
+ docs/conventions/pydantic.md                |  74 +++++++++++++
+ docs/conventions/python.md                  |  75 +++++++++++++
+ docs/flows/gift-card-balance.md             |  41 ++++++++
+ docs/flows/payment-transaction.md           |  47 +++++++++
+ pyproject.toml                              |  20 ++++
+ uv.lock                                     |  45 +++++++-
+ 24 files changed, 1125 insertions(+), 3 deletions(-)
+ create mode 100644 .claude/agents/architecture-reviewer.md
+ create mode 100644 .claude/agents/auth-permissions-reviewer.md
+ create mode 100644 .claude/agents/migrations-reviewer.md
+ create mode 100644 .claude/agents/payments-reviewer.md
+ create mode 100644 .claude/settings.json
+ create mode 100644 GEMINI.md
+ create mode 100644 docs/architecture/domain-apps.md
+ create mode 100644 docs/architecture/gaps.md
+ create mode 100644 docs/architecture/graphql.md
+ create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/security.md
+ create mode 100644 docs/architecture/testing.md
+ create mode 100644 docs/architecture/workers.md
+ create mode 100644 docs/conventions/django.md
+ create mode 100644 docs/conventions/docker.md
+ create mode 100644 docs/conventions/github-actions.md
+ create mode 100644 docs/conventions/postgresql.md
+ create mode 100644 docs/conventions/pydantic.md
+ create mode 100644 docs/conventions/python.md
+ create mode 100644 docs/flows/gift-card-balance.md
+ create mode 100644 docs/flows/payment-transaction.md
+
+diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
+new file mode 100644
+index 0000000000..937733e02b
+--- /dev/null
++++ b/.claude/agents/architecture-reviewer.md
+@@ -0,0 +1,41 @@
++---
++name: architecture-reviewer
++description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review whether a change fits this repository's structure. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
++3. The component doc for each component the change touches: `docs/architecture/graphql.md`, `docs/architecture/domain-apps.md`, `docs/architecture/workers.md`.
++4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
++5. `docs/adr/`: choices made on purpose, tagged by area. A change that follows an ADR is not a finding.
++
++## Checklist
++
++- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction (domain apps never import `saleor.graphql`)?
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
++- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
++- **Duplication:** is a rule (a rate, a status transition, a permission check) now in two places?
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry? Does it add a Django signal (see G2)?
++- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the rules in `AGENTS.md` where they differ?
++- **Scale-out:** does it keep state out of the process, schedule work after commit, and avoid N+1 queries and blocking calls?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks a component doc's dependency rule, duplicates a rule, or contradicts an ADR. Everything else is non-blocking. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: saleor/order/utils.py:30: imports saleor.graphql.utils; domain apps must not import the GraphQL layer. Move the helper into the domain layer and import it from the GraphQL layer.
++2. non-blocking: docs/architecture/overview.md: the new saleor/foo/ lock module is missing from "Where things live".
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/auth-permissions-reviewer.md b/.claude/agents/auth-permissions-reviewer.md
+new file mode 100644
+index 0000000000..ed9fcef64f
+--- /dev/null
++++ b/.claude/agents/auth-permissions-reviewer.md
+@@ -0,0 +1,50 @@
++---
++name: auth-permissions-reviewer
++description: Reviews a plan or diff that touches auth and permissions (saleor/core/auth.py, saleor/core/jwt.py, saleor/permission/). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **auth and permissions** in this repository: `saleor/core/auth.py`, `saleor/core/jwt.py`, `saleor/permission/*.py`, and new entry points anywhere (a GraphQL field, mutation or webhook an outside caller can invoke). You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/security.md`: trust boundaries, secrets and the permission model.
++3. `AGENTS.md`, "GraphQL Authorization Tests" and "Data minimization", and `saleor/graphql/AGENTS.md` ("Use `Meta.permissions`").
++4. `docs/adr/`: ADRs 0005, 0006, 0007 and 0008 record deliberate exceptions on visibility and storefront traffic. An exception recorded there is not a finding.
++
++Then read the changed code and the code that calls it. The functions `get_user_or_app_from_context` (`saleor/graphql/utils/`) and `get_user_groups_permissions` (`saleor/account/utils.py`) are part of this area even though their files are not under an ask rule.
++
++## Checklist
++
++A "no" is blocking unless an ADR records an exception.
++
++- Is every new field, mutation and query either restricted through `PermissionsField` or `Meta.permissions`, or explicitly public with a test that says so?
++- Are there no manual permission checks in `perform_mutation` that can diverge from the declared permissions?
++- Does each handler check ownership or role for the specific resource it returns or changes? Look for IDOR: an id from the caller used to fetch without an owner or channel check.
++- Are queries scoped (filtered in the query), not filtered after loading?
++- Are tokens verified before any state changes, with the algorithm pinned, `exp` checked, and `aud` and `iss` checked where the token type requires it?
++- Do access tokens stay short-lived, do refresh tokens rotate, and do logout and password change invalidate existing tokens?
++- Are tokens, API keys, HMACs and reset codes compared in constant time, and random values drawn from `secrets` or equivalent?
++- Does no password, token, session id or `Authorization` header reach a log, error message or event payload?
++- Are redirects and URLs from callers validated against an allowlist?
++- Are login, reset and verification flows free of account-existence leaks and rate limited?
++- Is any new user PII kept out of other tables and event payloads, and registered with the anonymizer?
++- Does the change avoid home-made crypto or JWT parsing in place of the existing helpers?
++- Do tests cover all four client types (unauthenticated, non-staff user, staff without the permission, staff with it), assert the restricted data is not returned on denial, assert mutations did not run, and assert external calls were not triggered?
++- Do tests cover expired and tampered tokens?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: saleor/graphql/order/mutations/order_note.py:44: the mutation fetches the order by id without checking channel access, so a staff user without access to the channel can edit it. Add the channel permission through Meta.permissions and scope the query.
++2. non-blocking: saleor/core/jwt.py:90: the decode call does not name the algorithm list. Pin it.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
+new file mode 100644
+index 0000000000..ac5ee02da9
+--- /dev/null
++++ b/.claude/agents/migrations-reviewer.md
+@@ -0,0 +1,50 @@
++---
++name: migrations-reviewer
++description: Reviews a plan or diff that adds or changes Django migrations (saleor/*/migrations/) or model changes that need one. Use before writing a migration, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review schema and data migrations in this repository: `saleor/<app>/migrations/**`, `saleor/<app>/migrations/tasks/**`, and model changes that should have produced a migration. You read code and docs; you never edit files. There is no ask rule on these paths because there are hundreds of files, so you are the safeguard.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. The `saleor-migrations` skill (`.claude/skills/saleor-migrations/`) and the "Data Migrations" section of `AGENTS.md`: the project's rules beat this checklist.
++3. `docs/conventions/postgresql.md` and `docs/conventions/django.md`.
++4. `docs/adr/`: an exception recorded there is not a finding.
++
++Then read the migration, the model change, and the tasks it starts. Reference examples: `saleor/giftcard/migrations/0023_mark_gift_cards_search_vector_as_dirty.py`, `saleor/giftcard/migrations/tasks/saleor3_22.py`, `saleor/page/migrations/0030_slug_translation_unique_constraint.py`.
++
++## Checklist
++
++A "no" is blocking unless an ADR records an exception.
++
++- Does the reverse step really reverse the forward step, or fail loudly with a stated reason? Is `RunPython.noop` used only where there is nothing to undo?
++- Is data kept: no drop, rename (as drop plus add), type narrowing or new `NOT NULL` on a populated column without a backfill and a plan for existing rows?
++- Was the generated output reviewed: no spurious operations, named constraints, correct defaults?
++- Are indexes and unique constraints built `CONCURRENTLY` in their own migration with `atomic = False`, and unique constraints attached through `SeparateDatabaseAndState`, with a reverse SQL using `IF EXISTS`?
++- Are `NOT NULL` and foreign keys staged (nullable, batched backfill, `NOT VALID`, then validate) on large tables?
++- Are fast atomic schema changes separate from slow non-atomic ones?
++- Are data migrations in a Celery task on `settings.DATA_MIGRATIONS_TASKS_QUEUE_NAME` with `@allow_writer()`, batched (about 1000), locked with the app's `lock_objects`, idempotent, and self-chaining until a batch is empty? Is the task started from `post_migrate` with `registry.get_app_config(...)` as the sender, not inline?
++- Does the migration avoid importing current models and use `apps.get_model()`?
++- Is the deploy order stated: expand before code that uses it, contract after no running code depends on the old shape, with old and new code both valid mid-rollout?
++- Is the history linear, with the new migration depending on the current latest one and no merge conflicts?
++- Are defaults and constraints in the database, not only in application code?
++- Is an applied migration left untouched?
++- If search vector indexing changed, is there a migration marking rows dirty?
++- Do `uv run ./manage.py makemigrations --check --dry-run` and the migration tests pass?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: saleor/order/migrations/0200_add_index.py:12: AddIndex locks the table for the whole build. Use AddIndexConcurrently in its own migration with atomic = False.
++2. non-blocking: saleor/order/migrations/0200_add_index.py:5: the reverse is RunPython.noop but the forward step changes data. Say why that is safe.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/payments-reviewer.md b/.claude/agents/payments-reviewer.md
+new file mode 100644
+index 0000000000..76e8eca9bb
+--- /dev/null
++++ b/.claude/agents/payments-reviewer.md
+@@ -0,0 +1,53 @@
++---
++name: payments-reviewer
++description: Reviews a plan or diff that touches payments (saleor/payment/, the gift card gateway and balance code). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **payments** in this repository: `saleor/payment/*.py`, `saleor/payment/gateways/**`, and `saleor/giftcard/{models,gateway,utils,lock_objects}.py`. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/payment-transaction.md` and `docs/flows/gift-card-balance.md`: the states, transitions and invariants this area must keep.
++3. `docs/architecture/security.md`, if the change crosses a trust boundary or touches secrets.
++4. `AGENTS.md` sections "Concurrency and Thread Safety", "Database access" and "Webhooks and Events", and the `saleor-migrations` skill for schema changes.
++5. `docs/adr/`: ADRs 0001, 0004 and 0010 cover gift cards, balance adjustments and payment history. An exception recorded there is not a finding.
++
++Then read the changed code and the code that calls it.
++
++## Checklist
++
++A "no" is blocking unless an ADR records an exception.
++
++- Is every amount a `Decimal` (never a float) and does it travel with its currency? Is a mixed-currency sum an error?
++- Is rounding explicit, applied at one defined point, and using the currency's precision rather than a hard-coded `100`?
++- Are balance and amount changes atomic (`F()` or `select_for_update` through `lock_objects.py`) rather than read-modify-write on a loaded instance? Is the lock query evaluated inside the transaction?
++- Are transaction events append-only? Are corrections new events rather than edits or deletes?
++- Is each charge, refund, capture and cancel safe to run twice (deduplication by PSP reference and type, or a unique constraint, in the same transaction as the effect)?
++- Does a retry or webhook redelivery have an identified guard that stops a double charge or double refund? Is a timeout treated as unknown, not failed?
++- Are provider webhooks verified (signature against the raw body, secret from settings) before parsing, and is the object state guarded so a late event cannot move it backwards?
++- Are refunds and captures bounded by what was charged or authorized, with domain errors instead of silent clamping?
++- Are webhook events and tasks scheduled after commit (`call_event`, `on_commit`), not inside an open transaction?
++- Is the provider call ordered against the DB write with a recovery path for a failure in between?
++- Does any log, error or event payload contain card data, tokens or secrets?
++- Do new `Meta.permissions` or `PermissionsField` restrictions cover the new field or mutation, with the full authorization test matrix?
++- Are new schema fields annotated `ADDED_IN_*` the way `AGENTS.md` says, and is `schema.graphql` regenerated?
++- Does every invariant in `docs/flows/payment-transaction.md` and `docs/flows/gift-card-balance.md` still hold after the change?
++- Is each new transition listed in the flow doc, or does the change update the doc?
++- Do the tests cover the new behaviour, including duplicate delivery, concurrent updates on one item, refunds above the charged amount, and the failure and retry paths?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: saleor/payment/utils.py:58: the refund event is created before the idempotency check, so a redelivered webhook refunds twice. Check for an existing event with the same PSP reference and type inside the locked transaction first.
++2. non-blocking: saleor/payment/utils.py:12: the rounding mode is implicit. Name it.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000000..c874a4bdbb
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,20 @@
++{
++  "permissions": {
++    "ask": [
++      "Edit(/saleor/payment/*.py)",
++      "Edit(/saleor/payment/gateways/*.py)",
++      "Edit(/saleor/payment/gateways/stripe/*.py)",
++      "Edit(/saleor/giftcard/models.py)",
++      "Edit(/saleor/giftcard/gateway.py)",
++      "Edit(/saleor/giftcard/utils.py)",
++      "Edit(/saleor/giftcard/lock_objects.py)",
++      "Edit(/saleor/core/auth.py)",
++      "Edit(/saleor/core/jwt.py)",
++      "Edit(/saleor/permission/*.py)"
++    ],
++    "deny": [
++      "Read(/.env)",
++      "Edit(/.env)"
++    ]
++  }
++}
+diff --git a/AGENTS.md b/AGENTS.md
+index e1ea8766b1..f0bd6e5271 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -661,3 +661,70 @@ The shared Postgres is the scaling bottleneck — every pod hits it. Keep querie
+ - Verify the file extension matches the detected file type
+ 
+ See saleor/graphql/core/validators/file.py for how to properly validate files.
++
++<!-- housekeeper:start -->
++## housekeeper
++
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++
++### Rules
++
++- Search before adding: name the existing code you reuse (see "Where things live" in the overview), or say why there's none.
++- Put code in the layer the component doc says; domain apps never import `saleor.graphql`.
++- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
++- Keep one rule in one place, but don't merge code that only looks alike.
++- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
++- Before editing a sensitive area, run its reviewer on the plan.
++- Run the checks before saying a change is done.
++- Update the docs in the same change when structure, shared code or flows change.
++- Comments say why, not what. No commented-out code.
++
++### Map
++
++- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
++- `docs/architecture/graphql.md`, `domain-apps.md`, `workers.md`: layers, allowed dependencies and conventions per component.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what. Links to `SECURITY.md`.
++- `docs/architecture/testing.md`: how to run tests and where they go; the rules for writing them are in "Testing" above.
++- `docs/architecture/gaps.md`: known debt. Add to it; don't fix out of scope.
++- `docs/flows/payment-transaction.md`, `docs/flows/gift-card-balance.md`: states, transitions and invariants.
++- `docs/adr/`: deliberate choices that look wrong, tagged by area. Read before "fixing" one. See `docs/agents/domain.md`.
++- `docs/conventions/`: the idioms for each technology in the stack.
++- `.claude/skills/`: the project's skills (migrations, GraphQL API change, commit, PR checklist, tests, porting).
++- `.claude/agents/<area>-reviewer.md`: reviews plans and diffs that touch `<area>`.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and ADRs.
++
++### Stack
++
++- `python 3.12`: `docs/conventions/python.md`
++- `django 5.2`: `docs/conventions/django.md`
++- `pydantic 2.13`: `docs/conventions/pydantic.md`
++- `postgresql` (psycopg 3): `docs/conventions/postgresql.md`
++- `docker`: `docs/conventions/docker.md`
++- `github-actions`: `docs/conventions/github-actions.md`
++- graphene 2, Celery and django-filter have no conventions file; their rules are in this file and `saleor/graphql/AGENTS.md`.
++
++### Sensitive areas
++
++- `payments`: `saleor/payment/*.py`, `saleor/payment/gateways/**`, `saleor/giftcard/{models,gateway,utils,lock_objects}.py`. Reviewer `payments-reviewer`; flows `docs/flows/payment-transaction.md`, `docs/flows/gift-card-balance.md`.
++- `auth-permissions`: `saleor/core/auth.py`, `saleor/core/jwt.py`, `saleor/permission/*.py`; function `saleor/account/utils.py:get_user_groups_permissions`. Reviewer `auth-permissions-reviewer`; see `docs/architecture/security.md`.
++- `migrations`: `saleor/*/migrations/**` (no ask rule: too many files). Reviewer `migrations-reviewer`; skill `saleor-migrations`.
++
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to the payments and auth-permissions paths also asks first.
++
++### Checks
++
++Run by hand; nothing runs them on commit beyond the existing `.pre-commit-config.yaml`.
++- `uv run lint-imports` (domain apps must not import `saleor.graphql`; contract in `pyproject.toml`)
++- `uv run ruff check <files>` and `uv run ruff format <files>`; `uv run mypy <files>`
++- `uv run pytest --reuse-db <path>`
++- Existing pre-commit hooks (semgrep, migrations check, GraphQL schema diff) still run on commit.
++
++### Skills
++
++- Planning, writing or changing code: load `clean-work`.
++- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
++- Reviewing or cleaning up existing code: load `clean-audit`.
++- A technology or version with no conventions file: load `clean-research`.
++- The stack or structure changed, or setup needs re-running: load `clean-init`.
++<!-- housekeeper:end -->
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000000..43c994c2d3
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/docs/architecture/domain-apps.md b/docs/architecture/domain-apps.md
+new file mode 100644
+index 0000000000..82a50d1465
+--- /dev/null
++++ b/docs/architecture/domain-apps.md
+@@ -0,0 +1,36 @@
++# Domain apps
++
++The Django apps under `saleor/` that own the data and rules: `account`, `app`, `attribute`, `channel`, `checkout`, `discount`, `giftcard`, `invoice`, `order`, `page`, `payment`, `permission`, `plugins`, `product`, `shipping`, `site`, `tax`, `warehouse`, `webhook` and others. They know nothing about GraphQL. Managers, utilities and tasks live here; transport lives in [graphql.md](graphql.md).
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| Models and querysets | `saleor/<app>/models.py`, `model_helpers.py` | Tables, constraints, named queries | `saleor.core`, other apps' models |
++| Domain logic | `saleor/<app>/utils.py`, `actions.py`, `gateway.py`, domain modules | Rules, state transitions, calculations | models, `saleor.core`, other apps |
++| Locking | `saleor/<app>/lock_objects.py` | Ordered `select_for_update` querysets | models |
++| Events and webhooks | `saleor/<app>/events.py`, `saleor/webhook/`, `saleor/plugins/` | Event payloads, plugin manager methods | domain logic |
++| Tasks | `saleor/<app>/tasks.py`, `migrations/tasks/` | Celery tasks, see [workers.md](workers.md) | domain logic |
++
++Never:
++- Anything here imports `saleor.graphql`. Move the helper into the domain module and import it from the GraphQL layer.
++- A rule is written in a mutation, a serializer or a signal receiver instead of here.
++
++Enforced by: `[tool.importlinter]` contract "Domain apps never import the GraphQL layer" in `pyproject.toml` (`uv run lint-imports`). One existing exception is tracked as gap G1.
++
++## Conventions
++
++- No Django signals; call the logic from the code that triggers it. `post_migrate` is allowed for data-migration tasks. Two existing `post_delete` hookups are tracked as gap G2.
++- Counters and balances change with `F()`; read-modify-write uses `select_for_update` through the app's `lock_objects.py`, evaluated inside the transaction.
++- Schedule tasks and webhook events after commit (`on_commit`, `call_event`).
++- Resolve the site with `Site.objects.get_current()`, never `settings.SITE_ID`; key anything per-site by the resolved site.
++- Fetch needed columns only; use `refresh_from_db(fields=...)` and `save(update_fields=...)`.
++- Use `pk`, not `id`.
++- Don't store user PII in other tables or event payloads; register new user-referencing fields with the anonymizer (`saleor/core/anonymize.py`).
++- Migrations: indexes and unique constraints are built concurrently in their own non-atomic migration; see the `saleor-migrations` skill.
++
++## Idioms
++
++- Managers, transactions and N+1 avoidance: see [docs/conventions/django.md](../conventions/django.md)
++- Constraints, money and indexes in Postgres: see [docs/conventions/postgresql.md](../conventions/postgresql.md)
++- Python idioms: see [docs/conventions/python.md](../conventions/python.md)
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+new file mode 100644
+index 0000000000..2056da2baa
+--- /dev/null
++++ b/docs/architecture/gaps.md
+@@ -0,0 +1,26 @@
++# Gaps
++
++Known debt and planned changes. One entry per gap.
++
++- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
++- Delete the entry in the change that fixes it.
++- Before proposing a fix, check `docs/decisions/` and `docs/adr/`: a deliberate choice is not a gap.
++- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
++
++Next id: G3
++
++### G1: Domain code imports the GraphQL layer
++
++- **Where:** `saleor/permission/utils.py:55` (lazy `from saleor.graphql.utils import get_user_or_app_from_context`)
++- **What's wrong:** a domain app depends on `saleor.graphql`, against the layering rule. The import-linter contract in `pyproject.toml` ignores it.
++- **Suggested change:** move `get_user_or_app_from_context` into the domain layer, import it from the GraphQL layer, and delete the `ignore_imports` line for it.
++- **Area or risk:** auth-permissions
++- **Found:** 2026-12-22, setup
++
++### G2: Django signals used for file cleanup
++
++- **Where:** `saleor/account/apps.py`, `saleor/app/apps.py` (`post_delete.connect` for `delete_avatar` and `delete_brand_images`)
++- **What's wrong:** the project forbids Django signals; the logic runs implicitly and is skipped by `bulk` deletes and `QuerySet.delete()` paths that don't send them.
++- **Suggested change:** call the cleanup explicitly from the code that deletes users, apps and app installations, then remove the receivers.
++- **Area or risk:** low risk
++- **Found:** 2026-12-22, setup
+diff --git a/docs/architecture/graphql.md b/docs/architecture/graphql.md
+new file mode 100644
+index 0000000000..a466863e3e
+--- /dev/null
++++ b/docs/architecture/graphql.md
+@@ -0,0 +1,36 @@
++# GraphQL API
++
++The public API: graphene 2 types, queries and mutations in `saleor/graphql/`. It validates input, checks permissions and orchestrates. It does not hold business rules. The folder has its own rules in `saleor/graphql/AGENTS.md`; read it before changing the schema.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| Schema root | `saleor/graphql/api.py`, `views.py`, `middleware.py` | Schema assembly, request handling, rate limiting and query cost | everything below |
++| Per-domain packages | `saleor/graphql/<app>/` (`types.py`, `mutations/`, `bulk_mutations/`, `resolvers.py`, `dataloaders/`, `filters/`, `schema.py`) | Types, mutations, resolvers for one domain | `core/`, domain apps, other packages' types and dataloaders |
++| Core | `saleor/graphql/core/` | Base mutation and types, scalars, descriptions, validators, permissions fields | domain apps, `saleor.core` |
++| Utilities | `saleor/graphql/utils/`, `error.py`, `promise.py` | Helpers shared by the packages | domain apps |
++
++Never:
++- A domain app (`saleor/<app>/`, outside `saleor/graphql/`) imports `saleor.graphql`.
++- A mutation holds business logic (price calculation, balance changes, state transitions). It calls the domain app.
++
++Enforced by: `[tool.importlinter]` in `pyproject.toml` (the first rule only), run with `uv run lint-imports`.
++
++## Conventions
++
++- Each mutation has its own error class and error-code enum; never reuse across mutations.
++- Permissions: `Meta.permissions` on mutations and `PermissionsField` on fields. No manual checks in `perform_mutation`.
++- New schema surface gets `ADDED_IN_<version>` from `saleor/graphql/core/descriptions.py`: on the type's `Meta.description` for a new type, on the field only when it is added to an existing type. Regenerate `saleor/graphql/schema.graphql` and commit it.
++- Input lists are capped at 100; limited or paginated fields are registered in `query_cost_map.py`.
++- Resolve related objects through dataloaders; no per-row queries in resolvers.
++- Complex inputs use Pydantic models mapped with `pydantic_to_validation_error`.
++- Never use `default_value=[]` for list inputs; normalise `None` in the resolver.
++- A new filter needs a concurrently-built index on the filtered column.
++- Webhook events go through `call_event`, not direct manager calls.
++
++## Idioms
++
++- Atomic writes and locking: see [docs/conventions/django.md](../conventions/django.md) and the Concurrency section of `AGENTS.md`.
++- Pydantic v2 for input shapes: see [docs/conventions/pydantic.md](../conventions/pydantic.md).
++- Python style: see [docs/conventions/python.md](../conventions/python.md).
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+new file mode 100644
+index 0000000000..8193a7605c
+--- /dev/null
++++ b/docs/architecture/overview.md
+@@ -0,0 +1,48 @@
++# Saleor: architecture overview
++
++Saleor is a headless e-commerce backend: a Django 5.2 / Python 3.12 service exposing a GraphQL API (graphene 2), with Celery workers and an app/webhook/plugin system for extensions. It runs as many identical Kubernetes pods (web + Celery) against shared Postgres and Redis/Valkey, so no process may hold state that matters (see `AGENTS.md`, "Deployment model"). Several sites can be served from one process.
++
++## Components
++
++| Component | Path | What it does | Doc |
++|---|---|---|---|
++| GraphQL API | `saleor/graphql/` | Schema, queries, mutations, dataloaders, permissions on fields. Input validation and orchestration only. | [graphql.md](graphql.md) |
++| Domain apps | `saleor/<app>/` (`order`, `checkout`, `payment`, `giftcard`, `product`, `account`, `discount`, `warehouse`, `shipping`, `tax`, `webhook`, `plugins` and others) | Models, business rules, locking, events, webhook payloads. | [domain-apps.md](domain-apps.md) |
++| Workers | `saleor/celeryconf.py`, `saleor/*/tasks.py`, `saleor/schedulers/` | Background and periodic work, data-migration tasks. | [workers.md](workers.md) |
++
++Dependencies: the GraphQL API calls the domain apps; domain apps never import `saleor.graphql` (enforced by import-linter, see [domain-apps.md](domain-apps.md)). Workers call the domain apps and are scheduled from them, after commit.
++
++## Main data flow
++
++1. A GraphQL request arrives (`saleor/graphql/views.py`, `saleor/graphql/api.py`); the context resolves site, channel and user or app.
++2. A mutation (`saleor/graphql/<app>/mutations/`) checks `Meta.permissions`, validates input, and calls domain code in a transaction.
++3. The domain app (`saleor/<app>/`) changes rows, using `select_for_update` through its `lock_objects.py` where it is read-modify-write.
++4. Events go out through `call_event(manager.<event>, ...)` (`saleor/core/utils/events.py`), which defers webhook delivery until commit.
++5. Celery tasks (`saleor/<app>/tasks.py`, `saleor/webhook/`) deliver webhooks and do deferred work.
++
++Critical flows have their own docs: [payment transaction](../flows/payment-transaction.md), [gift card balance](../flows/gift-card-balance.md).
++
++## Where things live
++
++| What | Path | Use it for |
++|---|---|---|
++| `traced_atomic_transaction` | `saleor/core/tracing.py` | Every multi-write transaction. |
++| `call_event` | `saleor/core/utils/events.py` | Dispatching plugin manager/webhook events after commit. |
++| `<app>/lock_objects.py` | `saleor/payment/lock_objects.py`, `saleor/giftcard/lock_objects.py` | Ordered `select_for_update` querysets. Add one per app that needs locks. |
++| `ADDED_IN_*` constants | `saleor/graphql/core/descriptions.py` | Version annotations on new schema surface. |
++| File validators | `saleor/graphql/core/validators/file.py` | Any uploaded or downloaded file. |
++| `pydantic_to_validation_error` | `saleor/graphql/error.py` | Mapping Pydantic errors in mutation input. |
++| Dataloaders | `saleor/graphql/<app>/dataloaders/`, `saleor/payment/dataloaders.py` | Resolving fields without N+1 queries. |
++| `PermissionsField`, `Meta.permissions` | `saleor/graphql/core/` | Restricting fields and mutations. |
++| Permission enums and auth filters | `saleor/permission/enums.py`, `saleor/permission/auth_filters.py` | Declaring who may do what. |
++| `Site.objects.get_current()` | `saleor/site/` | Resolving the current site; never `settings.SITE_ID`. |
++| Test fixtures | `saleor/tests/fixtures.py`, `saleor/<app>/tests/fixtures/` | Test data; create a fixture before building objects inline. |
++| `assert_locks_rows_before_write` | `saleor/tests/fixtures.py` | Testing `select_for_update` usage. |
++| Query cost map | `saleor/graphql/query_cost_map.py` | Registering cost for limited or paginated fields. |
++| Decisions | `docs/adr/` | Deliberate choices; read the ones tagged for your area. |
++
++## Terms
++
++- **Transaction (payment):** `TransactionItem` and its `TransactionEvent`s in `saleor/payment/models.py`. Not a database transaction.
++- **Gift card as payment:** a gift card charged through a `TransactionItem` (`saleor/giftcard/gateway.py`). Balance rules are in ADRs 0001 and 0004.
++- **App:** an external service registered with Saleor (`saleor/app/`); not a Django app. This repo's docs say "domain app" for the latter.
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+new file mode 100644
+index 0000000000..1403c2fe90
+--- /dev/null
++++ b/docs/architecture/security.md
+@@ -0,0 +1,35 @@
++# Security
++
++Reporting vulnerabilities and the project's disclosure policy are in [SECURITY.md](../../SECURITY.md). This file is for the code's trust boundaries and the rules reviewers check. Accepted risks and deliberate exceptions are in `docs/adr/` (for example ADRs 0005, 0006, 0007, 0008).
++
++## Trust boundaries
++
++| Boundary | Where it enters | Validated in |
++|---|---|---|
++| GraphQL requests from storefronts, dashboards and apps | `saleor/graphql/views.py` | Mutation input validation and `Meta.permissions` in `saleor/graphql/` |
++| Webhooks and callbacks from apps and payment providers | `saleor/payment/gateways/stripe/webhooks.py`, `saleor/webhook/` | Signature checks per provider, then domain logic |
++| Responses to outbound webhooks and app calls | `saleor/webhook/`, `saleor/core/http_client.py` | Parsed and validated before use; timeouts always set |
++| Uploaded and downloaded files and URLs | `saleor/graphql/core/validators/file.py` | Magic-byte type check, format allowlist (no SVG), size cap, status check before reading the body |
++| JWTs (access, refresh, app tokens) | `saleor/core/auth.py`, `saleor/core/jwt.py` | `jwt_decode`, user and app lookup in `get_user_from_access_payload` |
++
++## Secrets
++
++- Stored in: environment variables and the deployment's secret store. Never in the repo.
++- Loaded by: `saleor/settings.py`. Other code receives values, not the loader.
++- Never logged, printed or sent in error reports: tokens, passwords, API keys, webhook secrets, card data.
++- Agents never read or change: `.env` files (denied in `.claude/settings.json`), production credentials, signing keys. `.env.example` is a template and may be read.
++
++## Who may do what
++
++- Identity comes from a JWT (user or app) read in `saleor/core/auth.py` (`get_token_from_request`) and decoded in `saleor/core/jwt.py`.
++- Permissions are declared as `Meta.permissions` on mutations and `PermissionsField` on fields, and defined in `saleor/permission/` (`enums.py`, `auth_filters.py`). Never inline in resolvers or `perform_mutation`.
++- Roles: staff users (permission groups), customers, and apps (permissions granted to the app). Storefront traffic can be blocked per ADRs 0006 and 0007.
++
++## Rules
++
++- Every new restricted field, type, mutation or query has an authorization test for unauthenticated, unprivileged, staff without the permission, and staff with it, and asserts the data was neither returned nor changed on denial.
++- Every new public mutation or query has a test that makes its public status explicit.
++- Tokens are verified before any state changes; algorithms are pinned and expiry is checked.
++- Downloaded files are untrusted: confirm type from magic bytes, allowlist formats, cap size, check status first.
++- Outbound network calls have an explicit timeout; failures are classified as retryable (network, 5xx) or terminal (4xx).
++- No user PII is copied into other tables or event payloads; store the id and register new user-referencing fields with the anonymizer.
+diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
+new file mode 100644
+index 0000000000..d14465f7ea
+--- /dev/null
++++ b/docs/architecture/testing.md
+@@ -0,0 +1,37 @@
++# Testing
++
++The detailed rules for writing tests (given/when/then, parametrization with `_case`, precise assertions, authorization test matrix, GraphQL error assertions) are in the Testing section of [AGENTS.md](../../AGENTS.md). This file says where tests go and how to run them.
++
++## Running tests
++
++- Host: `uv run pytest --reuse-db <path>` (or `pytest --reuse-db <path>` inside the activated venv or the dev container).
++- One test: `uv run pytest --reuse-db <path>::<test_name>`.
++- In a git worktree, run inside that worktree's container: `.worktree-container/compose.sh exec saleor pytest --reuse-db <path>`.
++- Tests need Postgres. End-to-end tests live in `saleor/tests/e2e/` and run against a full stack.
++
++## What to test where
++
++| Kind | Path | Covers | Uses |
++|---|---|---|---|
++| Domain | `saleor/<app>/tests/` | Models, utils, gateways, tasks, locking | Fixtures in `saleor/<app>/tests/fixtures/`, real database |
++| GraphQL | `saleor/graphql/<app>/tests/` | Queries, mutations, permissions, dataloaders | `api_client`, `user_api_client`, `staff_api_client` fixtures, real database |
++| Gateways | `saleor/payment/gateways/stripe/tests/` | Provider adapters | Mocks at the provider edge only |
++| End to end | `saleor/tests/e2e/` | Flows across the API | Running stack |
++
++- A new rule gets a test next to the code it lives in.
++- A bug fix starts with a test that reproduces the reported failure end to end.
++- A new restricted or public field, mutation or query gets the authorization matrix.
++
++## Fixtures and helpers
++
++- `saleor/tests/fixtures.py`: shared fixtures, including `assert_locks_rows_before_write` for `select_for_update` tests.
++- `saleor/<app>/tests/fixtures/`: per-app data (for example `saleor/payment/tests/fixtures/transaction_item.py`, `saleor/giftcard/tests/fixtures/giftcard.py`). Create a fixture before building objects inline.
++- `saleor/tests/race_condition.py`: helpers for concurrency tests.
++- `saleor/graphql/tests/` and `saleor/graphql/conftest.py`: GraphQL client fixtures and content helpers.
++
++## What not to mock
++
++- The database and the ORM; use fixtures.
++- Token creation and decoding; build real tokens with the `create_access_token*` factories.
++- Mock only at the edge: payment providers, outbound HTTP, the clock, and external webhooks.
++- Don't assume a cache is cold or warm: read rows back with `refresh_from_db(fields=...)`, call `Site.objects.clear_cache()` when needed.
+diff --git a/docs/architecture/workers.md b/docs/architecture/workers.md
+new file mode 100644
+index 0000000000..b89b09f6df
+--- /dev/null
++++ b/docs/architecture/workers.md
+@@ -0,0 +1,31 @@
++# Workers
++
++Celery workers and periodic schedules. They run on any pod, may receive a task more than once, and may be killed mid-run.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| Celery app | `saleor/celeryconf.py` | App, queues, beat schedule | settings |
++| Schedulers | `saleor/schedulers/`, `saleor/core/schedules.py` | Periodic scheduling helpers | domain apps |
++| Tasks | `saleor/<app>/tasks.py`, `saleor/core/tasks.py` | Task bodies, kept thin | domain logic |
++| Data-migration tasks | `saleor/<app>/migrations/tasks/saleor<version>.py` | Batched backfills, started from `post_migrate` | models, `lock_objects` |
++
++Never:
++- A task contains business rules that the request path would need too; call the domain function.
++- Code under `saleor/<app>/` imports `saleor.graphql` (see [domain-apps.md](domain-apps.md)).
++
++## Conventions
++
++- Tasks are idempotent and safe to retry.
++- Tasks are queued after commit with `on_commit` or `call_event`, never a bare `.delay()` in an open transaction.
++- Heavy fan-out goes to a dedicated bounded queue.
++- No `time.sleep()` or unbounded loops; use bounded retries.
++- Data-migration tasks use `@app.task(queue=settings.DATA_MIGRATIONS_TASKS_QUEUE_NAME)` and `@allow_writer()`, process batches of about 1000, lock with the app's `lock_objects`, and self-chain until a batch is empty. Reference: `saleor/giftcard/migrations/tasks/saleor3_22.py`.
++- `allow_writer()` wraps only the statement that needs it.
++- Outbound calls have an explicit timeout; retry network errors and 5xx, not 4xx.
++
++## Idioms
++
++- Transactions and `on_commit`: see [docs/conventions/django.md](../conventions/django.md)
++- Python idioms: see [docs/conventions/python.md](../conventions/python.md)
+diff --git a/docs/conventions/django.md b/docs/conventions/django.md
+new file mode 100644
+index 0000000000..d935dda0a4
+--- /dev/null
++++ b/docs/conventions/django.md
+@@ -0,0 +1,111 @@
++<!-- housekeeper pack django, versions ">=5.2 <7", checked 2026-12-20 -->
++## Idioms
++
++- **Managers and querysets are the query layer.** Named, chainable queries live on a custom `QuerySet` exposed with `as_manager()` (or `Manager.from_queryset`). Views and services call `Invoice.objects.overdue().for_customer(c)`, not raw `filter()` chains repeated across views.
++
++  ```python
++  class InvoiceQuerySet(models.QuerySet):
++      def overdue(self):
++          return self.filter(status=Invoice.Status.OPEN, due_at__lt=timezone.now())
++      def with_lines(self):
++          return self.select_related("customer").prefetch_related("lines")
++
++  class Invoice(models.Model):
++      objects = InvoiceQuerySet.as_manager()
++  ```
++
++- **Rules about one model go on the model** (`invoice.mark_paid()`), rules spanning models or apps, or with side effects (payments, emails, other apps' data), go in a `services.py` function. Read-only queries reused across apps can go in `selectors.py`. Follow whichever of these the project already uses.
++- **Transactions where the unit of work is.** `@transaction.atomic` (or `with transaction.atomic():`) wraps the service function that does the multi-row write, not each `save()`. Side effects that must only happen after commit (emails, tasks, webhooks) go in `transaction.on_commit(...)`. If `ATOMIC_REQUESTS = True` is set, every view is already one transaction: don't nest atomics for the same purpose.
++- **Concurrent updates.** Counters and balances use `F()` (`Account.objects.filter(pk=pk).update(balance=F("balance") - amount)`) or `select_for_update()` inside `atomic` for read-check-write. `select_for_update()` evaluated outside a transaction raises `TransactionManagementError`.
++- **Load relations up front.** `select_related` for FK and one-to-one, `prefetch_related` (with `Prefetch("lines", queryset=...)` to filter or order) for reverse FK and M2M. On 6.1+, `.fetch_mode(models.FETCH_PEERS)` batches lazy loads and `.fetch_mode(models.FETCH_RAISE)` makes them raise. Both cover only forward FKs, one-to-ones (both directions), deferred fields and generic relations, not reverse-FK or M2M loops, and are set per queryset or as a manager default, not project-wide. Catch reverse-FK/M2M loops with `assertNumQueries`.
++- **Constraints in the database.** `Meta.constraints` (`UniqueConstraint`, `CheckConstraint`) and `db_default` (5.0+) instead of `clean()`-only checks; `TextChoices`/`IntegerChoices` for enumerated fields.
++- **Settings split:** `settings/base.py`, `dev.py`, `production.py` (or one module reading env vars via the project's library, e.g. django-environ). Secrets and `DEBUG` come from the environment. Code reads `from django.conf import settings`, never `from <project_pkg> import settings`.
++- **Async views (4.1+ ORM):** use the `a`-prefixed methods (`await Invoice.objects.aget(pk=pk)`, `async for x in qs`). Sync ORM calls in an async view raise `SynchronousOnlyOperation`; wrap unavoidable sync code in `sync_to_async`.
++- **Background work:** Django 6.0+ has `django.tasks` (`@task`, `.enqueue()`), but its built-in backends are for dev and tests only. Use the project's queue (Celery, RQ, a `django.tasks` production backend).
++- **If DRF is used:**
++  - Viewsets set `queryset`/`get_queryset()` with the `select_related`/`prefetch_related` the serializer needs.
++  - Serializers validate and shape data. `create()`/`update()` delegate to a service when the write has rules or side effects.
++  - `fields = [...]` explicitly in `ModelSerializer`; permissions through `permission_classes`, not checks inside the view body.
++
++## LLM anti-patterns
++
++- **Fat views.** A view that loads, validates, computes totals, writes three models and sends an email. Move rules to the model or a service; the view parses the request, calls one thing and renders.
++- **Business logic in signals.** `post_save` receivers that charge cards, create related rows or call other apps. The Django docs warn that signals "can quickly lead to code that is hard to understand, adjust and debug". Call the code directly from the service. `bulk_create`, `update()` and `DB_CASCADE` (6.1) don't send them, so the logic silently doesn't run.
++- **Business logic in serializers or forms.** Payments, notifications or cross-app writes inside `serializer.save()`, `validate_*` or `form.save()`. They validate and map; the service acts.
++- **N+1 queries.** Looping over `Invoice.objects.all()` and touching `invoice.customer.name`, or a `SerializerMethodField` / template loop that queries per row. Templates and serializers hold no queries: the view or viewset prepares the queryset.
++- **Read-modify-write races.** `obj.balance -= amount; obj.save()` under concurrent requests loses updates. Use `F()` or `select_for_update()`. Also `save()` without `update_fields` overwrites columns another request just changed.
++- **`transaction.atomic` misplaced:** around a single `save()`, around the whole view "to be safe", or missing around a multi-model write. Or an email sent inside the atomic block, which goes out even if the transaction rolls back.
++- **A repository layer over the ORM** (`InvoiceRepository.get_by_id()` wrapping `Invoice.objects.get`). In Django, managers are the repository.
++- **`Model.objects.get()` without handling `DoesNotExist`** in views. Use `get_object_or_404` in views; raise a domain error in services.
++- When the rows themselves aren't used: `len(qs)` to count (`.count()`), `if qs:` to test existence (`.exists()`), and `[x.id for x in qs]` (`values_list("id", flat=True)`).
++- `on_delete=models.CASCADE` by reflex, including on financial or audit records that must survive their parent (`PROTECT`).
++- Hardcoded `SECRET_KEY`, `DEBUG = True` or `ALLOWED_HOSTS = ["*"]` in the settings that production uses.
++- Editing an applied migration, or `RunPython` importing models directly instead of `apps.get_model()`.
++
++## When not to
++
++- **Plain Django apps don't need services.py.** If a view's work is one model method or one manager call, call it from the view. Add `services.py` when a rule spans models or apps, or has side effects. The import-linter contract below only applies once the project uses service modules.
++- Don't add a repository or unit-of-work layer, a DI container or ports and adapters on top of the ORM. The backend-service pack's repository layer maps to managers here.
++- **Signals are for decoupled apps:** a reusable or third-party app reacting to models it doesn't own (`user_logged_in`, cache invalidation, audit logs). Inside one project, call the code directly.
++- Don't convert views to async unless the path awaits real async I/O. Sync views with the sync ORM are fine under ASGI or WSGI.
++- Don't split settings into many files for a project with one deployment; env vars in one `settings.py` are fine.
++- Django ≥ 6.0 needs Python ≥ 3.12; Django 5.2 (LTS) supports 3.10–3.14. Don't use newer APIs on a 5.2 project: `django.tasks` and `SECURE_CSP` need 6.0, fetch modes and `MAILERS` need 6.1.
++
++## Checks
++
++Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
++
++```toml
++[tool.ruff.lint]
++extend-select = ["DJ"]  # DJ001 null=True on string fields, DJ003 locals() in render, DJ006/DJ007 ModelForm exclude/__all__, DJ008 no __str__, DJ012 model member order, DJ013 @receiver not outermost
++```
++
++System checks against the production settings module, and import-linter **only where the project uses service modules**. Both run through the project's runner and check the whole project:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: django-check-deploy
++        name: django check --deploy
++        entry: uv run python manage.py check --deploy --fail-level WARNING --settings <project_pkg>.settings.production
++        language: system
++        pass_filenames: false
++        types: [python]
++      - id: import-linter
++        name: import-linter
++        entry: uv run lint-imports
++        language: system
++        pass_filenames: false
++        types: [python]
++```
++
++**Existing violations:** ruff, as in the python pack. `check --deploy` has none: it must pass today, so silence deliberate exceptions in `SILENCED_SYSTEM_CHECKS` with a comment (e.g. `security.W008` when TLS ends at the proxy). import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
++
++- Security findings are warnings, so `--fail-level WARNING` is what makes them fail. CI must supply dummy env values for required secrets. Point `--settings` at whatever module production loads (one `settings.py` reading env vars works too).
++- Use the project's runner (`uv run`, `poetry run`). Bare `lint-imports` works only where the project venv is active, because the package must be importable.
++
++Views may use their own app's models and managers, but reach other apps through those apps' `services`/`selectors`. `allowed_imports` holds the intended same-app access, one line per app: add a line when you add an app.
++
++```toml
++[tool.importlinter]
++root_package = "<project_pkg>"
++
++[[tool.importlinter.contracts]]
++name = "Views reach other apps through their services, not their models"
++type = "forbidden"
++source_modules = ["<project_pkg>.*.views"]
++forbidden_modules = ["<project_pkg>.*.models", "<project_pkg>.*.managers", "<project_pkg>.*.querysets"]
++allow_indirect_imports = true  # views -> other_app.services -> other_app.models is the intended path
++allowed_imports = [
++  "<project_pkg>.billing.** -> <project_pkg>.billing.**",  # one line per app: its views use its own models
++  "<project_pkg>.accounts.** -> <project_pkg>.accounts.**",
++]
++ignored_imports = [
++  # existing violations, e.g. "<project_pkg>.billing.views -> <project_pkg>.accounts.models",
++]
++```
++
++- `ignored_imports` and `allowed_imports` need import-linter ≥ 2.18. On older versions, use `ignore_imports` for both lists and set `unmatched_ignore_imports_alerting = "none"` in that contract: an app whose views never import its own models leaves its `allowed_imports` line unmatched, which fails the contract.
++- Apps at the repo root instead of under one package: `root_packages = ["billing", "accounts"]` and patterns like `"*.views"`, `"billing.** -> billing.**"`.
++- Add DRF modules to `source_modules` if they're separate (`"<project_pkg>.*.api"`, `"<project_pkg>.*.viewsets"`).
++- Query-free templates and serializers have no import-level check; review them, and use `assertNumQueries` in tests (`FETCH_RAISE` on 6.1+ misses reverse-FK and M2M loops).
+diff --git a/docs/conventions/docker.md b/docs/conventions/docker.md
+new file mode 100644
+index 0000000000..145f73e8f4
+--- /dev/null
++++ b/docs/conventions/docker.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack docker, versions ">=27", checked 2026-12-21 -->
++## Idioms
++
++**Dockerfile**
++
++- **Start with `# syntax=docker/dockerfile:1`.** It pins the frontend to the stable 1.x line and enables `RUN --mount`, heredocs and `COPY --link`. BuildKit is the default builder on every supported Engine.
++- **Multi-stage builds.** Build tools, compilers and dev dependencies live in a `build` stage. The final stage copies only the artefact (`COPY --from=build /app/dist ./dist`) onto a small runtime base (`-slim`, distroless, or `scratch` for static binaries). Name stages (`AS build`) and target them in CI (`--target test`).
++- **Pin the base image.** A specific tag (`python:3.12-slim-bookworm`, not `python:3` or `latest`), plus a digest (`@sha256:…`) where builds must be reproducible. Renovate or Dependabot updates both.
++- **Order layers for the cache.** Copy the dependency manifests first, install, *then* copy the source, so a code change doesn't reinstall dependencies:
++  ```dockerfile
++  COPY pyproject.toml uv.lock ./
++  RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project
++  COPY . .
++  ```
++  Use `RUN --mount=type=cache` for package-manager caches instead of deleting them in the same layer.
++- **Secrets never enter a layer.** Build-time secrets use `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc` and `docker build --secret id=npmrc,src=…`. `ARG` and `ENV` values are stored in the image history; `COPY`ing a `.npmrc` and deleting it later still leaves it in a lower layer.
++- **Run as a non-root user.** Create one (or use the base image's, such as `node`, `nonroot`) and switch with `USER` before `CMD`. Use `COPY --chown=app:app` instead of a recursive `chown` layer.
++- **Exec form for `CMD` and `ENTRYPOINT`:** `CMD ["gunicorn", "app:app"]`. Shell form wraps the process in `/bin/sh -c`, which doesn't forward `SIGTERM`, so containers get killed after the grace period instead of shutting down cleanly.
++- **One concern per container.** No process supervisors running the app plus a cron plus nginx. Separate containers, or sidecars in the orchestrator.
++- **Keep the context small.** A `.dockerignore` with `.git`, `node_modules`, build output, local env files and secrets. Without it, `COPY . .` ships them into the image and busts the cache on every change.
++- **apt in one layer:** `apt-get update && apt-get install -y --no-install-recommends <pkgs> && rm -rf /var/lib/apt/lists/*`. A separate `apt-get update` layer gets cached and installs stale indexes.
++- **OCI labels** for provenance: `org.opencontainers.image.source`, `.revision`, `.version`, set from build args in CI.
++
++**Compose**
++
++- **No top-level `version:` key.** It's obsolete in the Compose Specification and only produces a warning. The file is `compose.yaml`; the command is `docker compose`, not the retired `docker-compose` binary.
++- **Readiness, not start order:** `depends_on: { db: { condition: service_healthy } }` with a `healthcheck` on `db`. Plain `depends_on` only orders container starts.
++- **Configuration from the environment:** `${VAR:?message}` for required values, `env_file` for local defaults, a committed `.env.example` and an ignored `.env`. Secrets through `secrets:` files, not literal `environment:` values.
++- **Split by purpose:** `include:` for shared stacks, `profiles:` for optional services (debug tools, workers), `compose.override.yaml` for local-only tweaks. `develop.watch` for live sync in development instead of bind-mounting everything.
++- Compose v5 delegates builds to BuildKit through Bake, the same builder `docker build` uses, so `build:` options behave like `docker buildx bake`.
++
++## LLM anti-patterns
++
++- `FROM node:latest`, `FROM ubuntu` plus installing the runtime by hand, or a full SDK image as the runtime stage.
++- `COPY . .` before installing dependencies, so every code change reinstalls them.
++- `ARG NPM_TOKEN` / `ENV AWS_SECRET_ACCESS_KEY=…` for build secrets; `.env` files copied into the image.
++- No `USER`, so the app runs as root. `chmod -R 777` to fix a permission error.
++- Shell-form `CMD npm start` behind `npm`, which swallows signals; `ENTRYPOINT ["sh", "-c", "…"]` for no reason.
++- `RUN apt-get update` in its own layer, `apt-get upgrade` in the image, no `--no-install-recommends`.
++- `version: "3.8"` at the top of a new Compose file; `docker-compose` (v1) in scripts; `depends_on` used as a readiness check, papered over with `sleep 10`.
++- `restart: always` and `privileged: true` added to make a local problem go away.
++
++## When not to
++
++- **Local-only Compose** for development may bind-mount source, run as root and skip digests. Don't apply production hardening to a laptop stack, but keep secrets out of git.
++- **Images built by a tool** (Jib, ko, Cloud Native Buildpacks, `nix`) don't need a hand-written Dockerfile. Follow the tool's configuration.
++- **Distroless or `scratch`** runtimes have no shell; don't add one back for a `HEALTHCHECK` when the orchestrator has its own probes.
++
++## Checks
++
++hadolint, from its official pre-commit repo. It lints Dockerfiles, and runs ShellCheck on `RUN` lines. Compose validation is a `repo: local` hook:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/hadolint/hadolint
++    rev: v2.17.0
++    hooks:
++      - id: hadolint-docker   # or `hadolint`, which uses the binary on PATH
++  - repo: local
++    hooks:
++      - id: compose-config
++        name: docker compose config
++        entry: docker compose -f compose.yaml config --quiet
++        language: system
++        pass_filenames: false
++        files: '(^|/)(docker-)?compose[^/]*\.ya?ml$'
++```
++
++**Existing violations:** none; hadolint has no baseline, and pre-commit runs it on changed Dockerfiles only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed. `compose config` has none: it must pass today.
++
++- Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
++- Use the same hadolint version in CI as in `rev` (v2.17 or later).
++- `compose config` fails on schema errors and undefined required variables. It needs Docker on the machine; leave the hook out where some contributors have no Docker.
+diff --git a/docs/conventions/github-actions.md b/docs/conventions/github-actions.md
+new file mode 100644
+index 0000000000..fa2c4bfefc
+--- /dev/null
++++ b/docs/conventions/github-actions.md
+@@ -0,0 +1,56 @@
++<!-- housekeeper pack github-actions, versions ">=2.320 <3", checked 2026-12-21 -->
++## Idioms
++
++The pack's `versions` track the hosted runner, which GitHub upgrades for you; the project has no version of its own to record. Action versions are pinned per workflow, below.
++
++- **Least-privilege `GITHUB_TOKEN`.** A top-level `permissions: { contents: read }` (or `{}`), and each job asks for what it needs: `pull-requests: write` to comment, `id-token: write` for OIDC, `packages: write` to push images. Never `write-all`.
++- **Pin actions by full commit SHA,** with the version in a comment: `uses: actions/checkout@<40-char sha> # v5.0.0`. Tags can be moved to point at other code; a SHA can't. Let Dependabot or Renovate update the SHAs. First-party `actions/*` at least by major tag if the project's rule allows it.
++- **Untrusted input never goes into a script.** `${{ github.event.pull_request.title }}`, branch names, issue bodies and commit messages are attacker-controlled. Pass them through `env:` and quote them in the shell:
++  ```yaml
++  - run: echo "Title: $TITLE"
++    env:
++      TITLE: ${{ github.event.pull_request.title }}
++  ```
++- **`pull_request_target` and `workflow_run` run with secrets.** Never check out and execute the PR's code in them. Use `pull_request` for building and testing contributions.
++- **`actions/checkout` with `persist-credentials: false`** unless a later step pushes; otherwise the token stays in `.git/config` for every later step.
++- **Cloud access through OIDC** (`aws-actions/configure-aws-credentials`, `google-github-actions/auth`, `azure/login` with `id-token: write`), with the cloud role's trust policy scoped to the repo and branch or environment. No long-lived cloud keys in secrets.
++- **Environments for deploys:** `environment: production` with required reviewers, branch restrictions and environment-scoped secrets. Deploy jobs depend (`needs:`) on test jobs.
++- **`concurrency`** on deploys (`group: deploy-${{ github.ref }}`, `cancel-in-progress: false`) and on PR CI (`cancel-in-progress: true`).
++- **Reuse:** reusable workflows (`on: workflow_call`) for whole pipelines shared across repos, composite actions for repeated step sequences. Not copy-pasted jobs.
++- **Fast, bounded jobs:** `timeout-minutes` on every job, `setup-*` actions' built-in `cache:` input, `paths`/`paths-ignore` filters, a `matrix` for versions instead of copied jobs.
++- **Step outputs** via `echo "name=value" >> "$GITHUB_OUTPUT"`; `set-output` and `save-state` commands are deprecated.
++- **Runner images:** `ubuntu-latest` moves between releases. Pin `ubuntu-24.04` where builds must be reproducible.
++
++## LLM anti-patterns
++
++- No `permissions:` block (the repo default may be read-write) or `permissions: write-all`.
++- `uses: some-org/some-action@main` or `@v1` for third-party actions.
++- `run: echo "${{ github.event.issue.title }}"` and other direct interpolation of event data into shell.
++- `pull_request_target` with `actions/checkout` of `github.event.pull_request.head.sha`, then `npm install`.
++- `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` repository secrets where OIDC is available; secrets echoed for debugging.
++- Hand-rolled `actions/cache` steps duplicating what `setup-node`/`setup-python` `cache:` already does.
++- `continue-on-error: true` to hide a failing step; `if: always()` on deploy steps.
++- The same 40-line job copied across five workflows.
++
++## When not to
++
++- **Private, single-maintainer repositories** may pin first-party and verified-publisher actions by tag if the human decides so; record it in a decision record (`docs/decisions/`).
++- **Self-hosted runners** have their own image and caching story; `ubuntu-24.04` pinning and hosted-runner caches don't apply.
++- **Workflow-dispatch maintenance scripts** don't need environments and concurrency groups unless they change production.
++
++## Checks
++
++actionlint, from its official pre-commit repo. It type-checks workflow syntax and `${{ }}` expressions, flags script injection and runs ShellCheck on `run:` steps:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/rhysd/actionlint
++    rev: v1.7.12
++    hooks:
++      - id: actionlint   # builds actionlint; `actionlint-system` uses the binary on PATH
++```
++
++**Existing violations:** none; actionlint has no baseline, and pre-commit runs it on changed workflow files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++- Install ShellCheck alongside it, or the `run:` checks are skipped.
+diff --git a/docs/conventions/postgresql.md b/docs/conventions/postgresql.md
+new file mode 100644
+index 0000000000..d961151dca
+--- /dev/null
++++ b/docs/conventions/postgresql.md
+@@ -0,0 +1,54 @@
++<!-- housekeeper pack postgresql, versions ">=13", checked 2026-12-20 -->
++## Idioms
++
++- **Every schema change is a migration** in the project's tool (Alembic for SQLAlchemy projects). Review autogenerated migrations before committing them (see the migrations area pack).
++- **Invariants live in the DB.**
++  - `UNIQUE` for natural keys and idempotency keys.
++  - `FOREIGN KEY` for every reference.
++  - `CHECK (amount >= 0)` or `CHECK (status IN (...))`.
++  - `NOT NULL` by default.
++  - Name constraints (`uq_payments_idempotency_key`) so the app can map violations to domain errors.
++- **Money is `numeric` with a scale chosen for the currencies in use**, or integer minor units in `bigint`. Always add a `currency char(3)` column next to it.
++  - Scales differ: JPY and KRW have 0 decimals, USD 2, KWD and BHD 3.
++  - Unit prices and tax rates usually need more scale than settled amounts.
++- **Time is `timestamptz`** (in SQLAlchemy, `DateTime(timezone=True)`), with `DEFAULT now()` for creation times.
++- **Index every FK used for lookups.** PostgreSQL indexes the referenced primary key but **not** the referencing column. `payments.invoice_id` needs its own index if you query or join by it (or delete invoices).
++- **Upserts and dedupe use `INSERT ... ON CONFLICT`**, not select-then-insert, which races.
++- **Partial unique indexes** handle soft-delete and status-scoped uniqueness: `CREATE UNIQUE INDEX uq_customers_email_live ON customers (email) WHERE deleted_at IS NULL`. (A table `UNIQUE` constraint can't take a `WHERE`.) `ON CONFLICT` against it must repeat the predicate: `ON CONFLICT (email) WHERE deleted_at IS NULL`.
++- **Concurrent counters and balances** use `SELECT ... FOR UPDATE` inside the transaction, or a guarded atomic update.
++  - Guarded update: `UPDATE invoices SET paid = paid + :amount WHERE id = :id AND paid + :amount <= total`, then check that the row count is 1.
++  - Back it with `CHECK (paid <= total)`. An unguarded `paid = paid + :amount` permits overpayment.
++- **Column types:** `text` rather than `varchar(255)`, since there's no performance difference and length limits belong in `CHECK` or app validation. Use `jsonb` rather than `json`, and `bigint GENERATED ... AS IDENTITY` (or UUIDs via the built-in `gen_random_uuid()`) rather than `serial`.
++
++## LLM anti-patterns
++
++- **Uniqueness enforced only in application code** (`if repo.exists(email): raise`). Two concurrent requests both pass. Add the constraint, and treat the app check as a friendlier error message, not the guarantee.
++- **`float`, `real` or `double precision` money columns** (`Float` in SQLAlchemy). These are rounding errors in the ledger.
++- **Naive timestamps:** `timestamp without time zone`, `DateTime()` without `timezone=True`, or storing local time.
++- **Missing FKs** "for flexibility", and orphan rows as a result.
++- **Native `ENUM` types for values that will change.** Adding or removing values needs migrations with locking caveats. `text` + `CHECK`, or a lookup table, is easier to evolve, unless the project already uses enums.
++- **`SELECT count(*)` to test existence.** Use `EXISTS`.
++- **`OFFSET` pagination on large, growing tables.** Prefer keyset pagination (`WHERE id > :last ORDER BY id LIMIT n`) for feeds and exports.
++
++## When not to
++
++- **Don't add indexes speculatively.** Each one slows writes and costs storage. Add an index with the query that needs it, checked with `EXPLAIN (ANALYZE)` on realistic data. FKs used for lookups are the exception.
++- Don't move business rules into triggers or stored procedures when the application owns them. Constraints yes, workflows no.
++- Don't partition, shard or add read replicas for tables that fit comfortably on one node.
++- Don't reach for `jsonb` to avoid designing columns for data you filter or join on.
++
++## Checks
++
++Schema rules are enforced by review, using this pack and the migrations area pack's brief. If the project already runs a migration linter such as squawk, keep it, through its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/sbdchd/squawk
++    rev: v2.76.0
++    hooks:
++      - id: squawk
++        files: ^migrations/.*\.sql$   # the project's migration directory
++```
++
++**Existing violations:** none; squawk has no baseline, and pre-commit runs it on changed migration files only. Applied migrations don't change, so only new ones are checked.
+diff --git a/docs/conventions/pydantic.md b/docs/conventions/pydantic.md
+new file mode 100644
+index 0000000000..f193e5f822
+--- /dev/null
++++ b/docs/conventions/pydantic.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack pydantic, versions ">=2.0 <3.0", checked 2026-12-20 -->
++## Idioms
++
++- **The v2 API.**
++  - Config goes in `model_config = ConfigDict(...)`.
++  - Validators are `@field_validator` / `@model_validator`, as `@classmethod`s for `mode="before"` and field validators.
++  - Dump with `model_dump()` / `model_dump_json()`, parse with `model_validate()` / `model_validate_json()`.
++  - For lists or unions that aren't a model, use `TypeAdapter`.
++- **Separate schemas per direction:**
++
++  ```python
++  class InvoiceBase(BaseModel):
++      customer_id: int
++      currency: Currency
++
++  class InvoiceCreate(InvoiceBase):
++      model_config = ConfigDict(extra="forbid")
++      lines: list[LineCreate]
++
++  class InvoiceUpdate(BaseModel):
++      model_config = ConfigDict(extra="forbid")
++      due_date: date | None = None
++
++  class InvoiceRead(InvoiceBase):
++      model_config = ConfigDict(from_attributes=True)
++      id: int
++      total: Decimal
++      created_at: datetime
++  ```
++
++  Server-owned fields (`id`, `total`, `status`, `owner_id`, `is_admin`) appear only on `Read`.
++- **PATCH:** apply `body.model_dump(exclude_unset=True)`, so omitted fields aren't overwritten with `None`.
++- **Constraints as types:** write `Annotated[Decimal, Field(gt=0, max_digits=..., decimal_places=...)]` or `EmailStr` instead of a validator that re-checks. Reuse the `Annotated` alias (`PositiveAmount`).
++  - `decimal_places` is an explicit project choice that matches the currencies in use (JPY 0, USD 2, KWD 3), not a reflexive 2.
++  - Unit prices and rates usually need more places.
++- **Settings come from `pydantic-settings`.** Subclass `BaseSettings` with `model_config = SettingsConfigDict(env_prefix="APP_", env_file=".env")`. Expose it through an `@lru_cache`d `get_settings()` that is injected as a dependency. Type secrets as `SecretStr`.
++
++## LLM anti-patterns
++
++- **v1 API in a v2 project:**
++  - `class Config:`, `orm_mode = True`, `@validator`, `@root_validator`.
++  - `.dict()`, `.json()`, `.parse_obj()`, `.from_orm()`, `__fields__`.
++  - Importing `BaseSettings` from `pydantic`. In v2 it lives in `pydantic-settings`.
++- **One schema reused for input and output.** Clients can then set `id`, `status` or `is_admin` (mass assignment), and responses echo write-only fields such as `password`.
++- **ORM models used as API schemas,** returned as-is or with `response_model=OrmModel`. If the project uses SQLModel, keep `table=True` models out of request and response signatures and use separate non-table models.
++- **v2 optional semantics.** `x: Optional[int]` without a default is *required* in v2, just nullable. Write `x: int | None = None` for optional fields.
++- **Validators doing I/O** (DB lookups, HTTP). Existence and uniqueness checks belong in the service and the DB.
++- **`float` for money fields.** Use `Decimal` (pydantic serialises it as a string in JSON).
++- **`model_dump()` → dict → `Model(**d)`** round-trips between layers. Use `model_validate(obj, from_attributes=True)` or `model_copy(update=...)`.
++
++## When not to
++
++- Don't use Pydantic models for internal values passed between service functions. A dataclass is enough there. Validate at the boundary only.
++- Don't write a `field_validator` for what a type or `Field` constraint already expresses.
++- Keep inheritance shallow: one `*Base` with `Create` / `Update` / `Read`. No four-level schema hierarchies or generic schema factories.
++- Don't add `extra="forbid"` to `Read` schemas or to models parsing third-party payloads (webhooks). Upstream will add fields.
++
++## Checks
++
++No dedicated check. The python pack's ruff config does not detect v1-style Pydantic calls, so reviewers check for them.
++
++If mypy is already configured, add `plugins = ["pydantic.mypy"]` to its config. The python pack's `mypy` hook then picks it up; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # the python pack's hook, unchanged
++        language: system
++        types: [python]
++```
++
++**Existing violations:** as in the python pack's mypy hook: none native; it runs on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
+diff --git a/docs/conventions/python.md b/docs/conventions/python.md
+new file mode 100644
+index 0000000000..6e7ca5ec4b
+--- /dev/null
++++ b/docs/conventions/python.md
+@@ -0,0 +1,75 @@
++<!-- housekeeper pack python, versions ">=3.10", checked 2026-12-20 -->
++## Idioms
++
++- Modern typing on 3.10+: `list[str]`, `X | None`, `collections.abc.Iterator`. Use `typing.List`, `Optional` or `Dict` only if the codebase already does.
++- Typed data at boundaries.
++  - Internal records are `@dataclass(frozen=True, slots=True)`.
++  - Validated I/O uses the project's model library (Pydantic).
++  - A fixed set of values is an `Enum` (`StrEnum` on 3.11+), not string constants.
++- `raise DomainError(...) from exc` when translating exceptions, so the cause stays in the traceback.
++- `logger = logging.getLogger(__name__)` per module. Pass args lazily: `logger.info("paid %s", invoice_id)`, or use the project's structured logger. No `print` outside CLIs.
++- Timezone-aware time: `datetime.now(UTC)` (3.11+) or `datetime.now(timezone.utc)`. `datetime.utcnow()` returns naive values and is deprecated in 3.12.
++- `Decimal("10.00")` from strings, never `Decimal(10.0)`.
++- Context managers (`with`) for anything that must be closed or released. Write a `@contextmanager` instead of try/finally repeated at call sites.
++- Module-level functions are fine. Not everything needs a class. A class with one public method and no state is a function.
++
++## LLM anti-patterns
++
++- **Docstrings and comments that restate the code.** `def get_user(user_id): """Get the user by user ID."""`, plus `# Loop over items` above a loop. Delete them. Types and names already say it.
++- **Bare `except:` or `except Exception: pass`.** Catch what you can handle. Let the rest propagate.
++- **Mutable default arguments.** `def f(items=[])` or `def f(opts={})`. Use `None` and create the value inside, or `field(default_factory=list)` in dataclasses.
++- **Untyped `dict` payloads** passed through several functions (`data["amount"]`, `payload.get("user")`). Make it a dataclass or a model at the first boundary.
++- **Re-implementing the stdlib.** Hand-written chunking or grouping loops (`itertools.batched` on 3.12+, `groupby`), `os.path` string juggling (`pathlib`), manual memo dicts (`functools.cache`), manual `try/finally` locks (`with lock:`), manual counters (`collections.Counter`).
++- **A growing `utils.py` / `helpers.py` / `common.py`.** Put a function next to its only caller, or in a module named for what it does (`money.py`, `pagination.py`).
++- `isinstance` ladders where a dict dispatch, `match` or polymorphism fits. Also `type(x) == Foo`.
++- `if len(items) > 0`, `if x == True`, `if x == None`. Use truthiness and `is None`.
++- `global` state mutated from functions, and module-level objects with side effects at import (connections, clients, reading files).
++- Wrapping every function in try/except to log and re-raise. Log once, at the edge.
++- `from module import *`, and `__init__.py` files that re-export the whole package.
++
++## When not to
++
++- Don't add `Protocol`s, ABCs or generic `TypeVar` plumbing for a single implementation.
++- Don't convert sync code to `async` unless every I/O call in the path has an async driver. Half-async is slower and blocks the loop.
++- Don't add `__all__`, `__slots__` or `@property` wrappers by reflex. Use them where there is a public API or a measured need.
++- Don't add `# type: ignore` to silence a checker. Fix the type or narrow it, and if you must ignore, name the error code and say why.
++- Scripts, notebooks and one-off migrations can skip the layering and typing rigour. They still follow the comment rules.
++
++## Checks
++
++Ruff, from its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/astral-sh/ruff-pre-commit
++    rev: v0.17.8
++    hooks:
++      - id: ruff-check
++```
++
++**Existing violations:** none; ruff has no baseline, and pre-commit runs it on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++```toml
++# pyproject.toml, for a project with no ruff config yet. In an existing config keep its selection and
++# extend-select only "B" (bug patterns), plus the framework pack's codes. No SIM/RET/C4: style families
++# the project didn't choose make agents rewrite working code to satisfy the linter.
++[tool.ruff.lint]
++select = ["E", "F", "B", "UP"]
++# If the project uses `ruff format` or black, the formatter owns line length:
++ignore = ["E501"]
++```
++
++- `UP` rewrites follow `requires-python` (or `target-version`). Check that it matches the real minimum.
++- The hook installs its own ruff. To use the project's pinned one instead, write a `repo: local` hook with `entry: uv run ruff check` (or `poetry run ruff check`) and `language: system`.
++- Type checking: add mypy or pyright **only if already present** in the project's dev dependencies or config, and only if it passes today. Run the one in use through the project's runner, so it sees the installed dependencies:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # or: poetry run mypy, pyright
++        language: system
++        types: [python]
++```
+diff --git a/docs/flows/gift-card-balance.md b/docs/flows/gift-card-balance.md
+new file mode 100644
+index 0000000000..c0ea5340f6
+--- /dev/null
++++ b/docs/flows/gift-card-balance.md
+@@ -0,0 +1,41 @@
++# Flow: gift card balance
++
++A gift card holds a balance in a currency. It is charged when paid through the gift card payment method, and credited back on cancel or refund. Starts at `transaction_initialize_session_with_gift_card_payment_method` and ends when the balance change and the transaction events are written.
++
++Code: `saleor/giftcard/gateway.py`, `saleor/giftcard/models.py`, `saleor/giftcard/utils.py`, `saleor/giftcard/lock_objects.py`. Area: `payments`. Reviewer: `payments-reviewer`.
++
++This is a draft from the code; correct it before relying on it. Business decisions are in `docs/adr/0001-gift-cards-remain-bearer-instruments.md` and `docs/adr/0004-race-safe-balance-adjustments.md`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| gift card attached to a checkout transaction | charged | `charge_gift_card_transactions` | `saleor/giftcard/gateway.py` |
++| charged | canceled | `cancel_gift_card_transaction` | `saleor/giftcard/gateway.py` |
++| charged | refunded | `refund_gift_card_transaction` | `saleor/giftcard/gateway.py` |
++| attached | detached | `detach_gift_card_from_previous_checkout_transactions` | `saleor/giftcard/gateway.py` |
++
++Terminal states: a card with zero balance stays valid for refunds and can be credited again.
++
++## Invariants
++
++- The balance never goes below zero or above the initial balance through charge and refund.
++- A balance change happens with locked rows (`saleor/giftcard/lock_objects.py`) or an atomic update, never read-modify-write on a loaded instance.
++- Each balance change has a matching transaction event and gift card event.
++- A card is only charged in the currency it holds.
++- Assignment to a customer survives deletion of the user (ADR 0002); a card is a bearer instrument (ADR 0001).
++
++## Idempotency and retries
++
++- Steps that can run twice: charge and refund requests from a retried session or webhook. Repeat runs are safe only if the transaction events are deduplicated; check this on every change.
++- Retried by: the checkout flow, payment apps, Celery tasks in `saleor/giftcard/tasks.py`.
++- On failure halfway: the whole balance change and event writing are in one transaction, so nothing is left half-applied.
++
++## Money and time rules
++
++- Amounts: `Decimal` in the card's currency, quantized to the currency's precision.
++- Time: expiry dates and `created_at` are timezone-aware.
++
++## External systems
++
++- None; the gift card gateway is internal and called through the transaction session flow in `saleor/payment/`.
+diff --git a/docs/flows/payment-transaction.md b/docs/flows/payment-transaction.md
+new file mode 100644
+index 0000000000..e26b2e222c
+--- /dev/null
++++ b/docs/flows/payment-transaction.md
+@@ -0,0 +1,47 @@
++# Flow: payment transaction
++
++A `TransactionItem` records a payment on a checkout or order. An app or plugin reports what happened as `TransactionEvent`s, and the item's authorized, charged, refunded and canceled amounts are recalculated from those events. Starts at `transactionInitialize` / `transactionCreate` (GraphQL) or an app webhook response; ends when the amounts settle and the order's payment status is updated.
++
++Code: `saleor/payment/models.py`, `saleor/payment/utils.py`, `saleor/payment/transaction_item_calculations.py`, `saleor/payment/lock_objects.py`, `saleor/payment/gateways/stripe/`. Area: `payments`. Reviewer: `payments-reviewer`.
++
++This is a draft from the code; correct it before relying on it.
++
++## States and transitions
++
++The state is not a column; it is derived from events (`TransactionEventType` in `saleor/payment/__init__.py`).
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| (none) | `*_REQUEST` (`AUTHORIZATION_`, `CHARGE_`, `REFUND_`, `CANCEL_REQUEST`) | A staff or customer action asks the app to act | `saleor/payment/gateway.py` |
++| `*_REQUEST` | `*_SUCCESS` or `*_FAILURE` | The app's webhook response or a later notification | `saleor/payment/utils.py` |
++| `*_ACTION_REQUIRED` | `*_SUCCESS` or `*_FAILURE` | The customer completes or abandons the action | `saleor/payment/utils.py` |
++| `AUTHORIZATION_SUCCESS` | `CHARGE_SUCCESS`, `CANCEL_SUCCESS`, `AUTHORIZATION_ADJUSTMENT` | Capture, void or adjustment | `saleor/payment/utils.py` |
++| `CHARGE_SUCCESS` | `REFUND_SUCCESS`, `CHARGE_BACK` | Refund or chargeback | `saleor/payment/utils.py` |
++| `REFUND_SUCCESS` | `REFUND_REVERSE` | Refund reversed by the provider | `saleor/payment/utils.py` |
++
++Terminal states: a fully refunded or canceled item; events are never removed.
++
++## Invariants
++
++- Events are appended, never edited or deleted; amounts on the item are recalculated from them (`transaction_item_calculations.py`).
++- Changing a transaction item and its order or checkout totals happens under `select_for_update` through `saleor/payment/lock_objects.py`.
++- A repeated notification with the same PSP reference and type does not create a second effect.
++- Every amount has a currency; amounts never mix currencies.
++- Refund and capture requests cannot exceed what was charged or authorized.
++- Webhook payloads from providers are verified before they change state.
++
++## Idempotency and retries
++
++- Steps that can run twice: webhook deliveries and app responses. Repeat runs are safe because events are deduplicated by PSP reference and type, and amounts are recalculated, not incremented.
++- Retried by: the payment app or provider on webhook failure; Celery tasks in `saleor/payment/tasks.py`.
++- On failure halfway: the request event stays recorded; a later success or failure event settles it.
++
++## Money and time rules
++
++- Amounts: `Decimal`, stored with a currency, rounded by the currency's precision.
++- Time: timezone-aware `created_at` and `modified_at`; ADR 0010 explains why order payment history is a projection.
++
++## External systems
++
++- Payment apps via transaction webhooks: Saleor sends request payloads and receives event responses, validated by `parse_transaction_action_data_*` in `saleor/payment/utils.py`.
++- Stripe plugin: `saleor/payment/gateways/stripe/webhooks.py` verifies the Stripe signature before handling events.
+diff --git a/pyproject.toml b/pyproject.toml
+index 96cc1ff527..ccc0053c58 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -126,6 +126,7 @@ dev = [
+     "vcrpy>=8.2.1,<9",
+     "poethepoet>=0.45.0,<0.46",
+     "ipdb>=0.13.13,<0.14",
++    "import-linter>=2.17",
+ ]
+ 
+ [tool.poe]
+@@ -237,6 +238,25 @@ python-magic-bin = "magic"
+ [tool.deptry.per_rule_ignores]
+ DEP002 = ["azure-common", "azure-storage-blob", "azure-storage-common", "django-redis", "psycopg", "pyxb", "opentelemetry-instrumentation-botocore", "opentelemetry-instrumentation-celery", "opentelemetry-instrumentation-psycopg", "opentelemetry-instrumentation-redis", "opentelemetry-instrumentation-threading"]
+ 
++[tool.importlinter]
++root_package = "saleor"
++include_external_packages = false
++
++[[tool.importlinter.contracts]]
++name = "Domain apps never import the GraphQL layer"
++type = "forbidden"
++source_modules = ["saleor"]
++forbidden_modules = ["saleor.graphql"]
++allow_indirect_imports = true
++ignore_imports = [
++    # Tests and the dev/e2e helpers are allowed to drive the API.
++    "saleor.**.tests.** -> saleor.graphql.**",
++    "saleor.tests.** -> saleor.graphql.**",
++    "saleor.graphql.** -> saleor.graphql.**",
++    # Existing violation (gap G1): lazy import inside a function.
++    "saleor.permission.utils -> saleor.graphql.utils",
++]
++
+ [tool.django-stubs]
+ django_settings_module = "saleor.settings"
+ 
+diff --git a/uv.lock b/uv.lock
+index de574af4b9..d4fe333ae8 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -1051,6 +1051,29 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/94/48/6022ea2e89cb936c3b933a0409c6e29bf8a68c050fe87d97f98aff6e5e9e/graphql_relay-2.0.1-py3-none-any.whl", hash = "sha256:ac514cb86db9a43014d7e73511d521137ac12cf0101b2eaa5f0a3da2e10d913d", size = 20518, upload-time = "2019-12-06T22:30:11.61Z" },
+ ]
+ 
++[[package]]
++name = "grimp"
++version = "3.20"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/f2/83/0513ead3a84244b62f75e144aeacc6a5121ca676ff6cffe8f20015dbc5fa/grimp-3.20.tar.gz", hash = "sha256:f6e3052d9ce85af2d930ad5285d2ed5311ead2af1542add9f72e587ef679c25b", size = 836347, upload-time = "2026-11-13T20:25:12.481Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/81/7d/bf0c78f9845ee2be41228f8b772a6d3648e2e0332c18233864d6174a6560/grimp-3.20-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:96cfad40261de49394fcd4cea3aaf3100a2b1b74eadc42ec22937fb0b209a655", size = 2160618, upload-time = "2026-11-13T20:23:07.792Z" },
++    { url = "https://files.pythonhosted.org/packages/00/ad/44d8354c345f5d1158b53ed4a12335331df36c55eb5cbc35bcbd37355a08/grimp-3.20-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:e8721f396c9e853b2807abd1e5a5757944d981829dddce8e4def94b116c7e6f3", size = 2105195, upload-time = "2026-11-13T20:23:09.235Z" },
++    { url = "https://files.pythonhosted.org/packages/b5/85/90fafa8dea17ad7e4dce844b8d631f7f10a6245eac0ffdbcb2026a0c01a3/grimp-3.20-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5ed8fddaa9db627e57d9f3cc9cb694854712cd3b8988b420eac8db3845f7dee5", size = 2286290, upload-time = "2026-11-13T20:23:10.958Z" },
++    { url = "https://files.pythonhosted.org/packages/7c/3d/5f6bd85ace4d1f61ba0723e3819a63cb20689dd987f835c2331ecc17ec20/grimp-3.20-cp312-cp312-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:4ba157d97ea39e0d60c9cd7c417448f94ce9988d2f3024bc193beea25d769352", size = 2232284, upload-time = "2026-11-13T20:23:12.622Z" },
++    { url = "https://files.pythonhosted.org/packages/e0/34/3bf982502ede9bb51ff5fbcc927904f5b5653deaba0be36cb9fa6235d4c1/grimp-3.20-cp312-cp312-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:8b2d7944997473e52f91a4540fd094e6b9327f72840fb84cd72c9c7116d15687", size = 2376983, upload-time = "2026-11-13T20:23:14.371Z" },
++    { url = "https://files.pythonhosted.org/packages/07/2d/d0587fb4a5975b4309705e1e87161e0abe8e8fb5e86946eae7a5f105c2fa/grimp-3.20-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:d7009ae88882afd89f66bf800f184d8fce4ee362a30768a2046a007d047e13c7", size = 2640023, upload-time = "2026-11-13T20:23:15.899Z" },
++    { url = "https://files.pythonhosted.org/packages/c5/19/f390ec17df19ae6216bb6fd2cec9bfd9e2d4887de97feddcc8fe43d36b30/grimp-3.20-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:5d0a36f0315efd095a3562261ad0f1bb9cec25104f1d258f636fcad4b1035112", size = 2371894, upload-time = "2026-11-13T20:23:17.399Z" },
++    { url = "https://files.pythonhosted.org/packages/d7/e8/12e168379a1cca54e6292f733a661c61d273651017f6cbe465e8ae1c3478/grimp-3.20-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b1a288f453839f93747864c4cab5e09dfb00f162e45294a8fc5c3634756b35c5", size = 2293784, upload-time = "2026-11-13T20:23:19.493Z" },
++    { url = "https://files.pythonhosted.org/packages/b4/7f/7107ec9d4e9e1c827f82bc79681ef9753cc7ff2d0ec9aa1ce850f124d01a/grimp-3.20-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:a34103f253057ba4d052ddb7cf0bb5ec4c254cb68355c0a6a41fa735434c5233", size = 2465012, upload-time = "2026-11-13T20:23:21.029Z" },
++    { url = "https://files.pythonhosted.org/packages/9b/77/e9513e61cf16f1f02b6da27b07b5a5c34c9c3e0dd41c06a26d8ceea82ae8/grimp-3.20-cp312-cp312-musllinux_1_2_armv7l.whl", hash = "sha256:e8e8124315e7640ecbf8c43596bedbe9bd2e98fb0657024af300700cfb41b243", size = 2504887, upload-time = "2026-11-13T20:23:22.732Z" },
++    { url = "https://files.pythonhosted.org/packages/a5/9c/ce3901ab2bd3c1a4e9558b7c611bcf41b7dea4b7fed32e3d5aa6d004b056/grimp-3.20-cp312-cp312-musllinux_1_2_i686.whl", hash = "sha256:3584cd868cebb77d7993b2539575477bee4e156d7e8b9840644ccc491731a3c5", size = 2537592, upload-time = "2026-11-13T20:23:24.485Z" },
++    { url = "https://files.pythonhosted.org/packages/28/ea/90444e82702c8bb4e288f32ea8723061a5a44733e736b33e42cfebccf15d/grimp-3.20-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:a309cdb1ef2f840305e3214e88ecb08da3651867a747d01f20fb93096d1f6f40", size = 2552569, upload-time = "2026-11-13T20:23:26.741Z" },
++    { url = "https://files.pythonhosted.org/packages/cd/3a/e742e5ae94cb734173da018dd2afa537a38050f8b1c8a9a80805c2b110d7/grimp-3.20-cp312-cp312-win32.whl", hash = "sha256:978a6cbddfa1c289988cf0dea19a831adf80b6b330911e8a3bb1b72d3401539b", size = 1882969, upload-time = "2026-11-13T20:23:28.787Z" },
++    { url = "https://files.pythonhosted.org/packages/29/9f/8260e92dfc0bace8df8646961e155cab31a5637eb97bb3adc3c19428f640/grimp-3.20-cp312-cp312-win_amd64.whl", hash = "sha256:ab528f0b33485df38c12ff0906f6a7d719eb6e6027859f464cfd08abbd430b7f", size = 2010526, upload-time = "2026-11-13T20:23:30.183Z" },
++    { url = "https://files.pythonhosted.org/packages/b1/0c/c68e2bec80e342036cbb890ece2748078291892d4011247127054b0cd425/grimp-3.20-cp312-cp312-win_arm64.whl", hash = "sha256:8d47c1e1d8a5659b1c35c9e3a43d0ccec6802ae5581924dc466f421314bb59b4", size = 1931659, upload-time = "2026-11-13T20:23:31.799Z" },
++]
++
+ [[package]]
+ name = "grpc-google-iam-v1"
+ version = "0.14.2"
+@@ -1139,6 +1162,20 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/1e/5e/d4e9f1a599fb8e573b7b87160658329fbf28d19eac2718f51fc3def3aa5a/idna-3.18-py3-none-any.whl", hash = "sha256:7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2", size = 65455, upload-time = "2026-06-02T14:34:06.319Z" },
+ ]
+ 
++[[package]]
++name = "import-linter"
++version = "2.17"
++source = { registry = "https://pypi.org/simple" }
++dependencies = [
++    { name = "click" },
++    { name = "grimp" },
++    { name = "rich" },
++]
++sdist = { url = "https://files.pythonhosted.org/packages/77/e1/2b459e6666297634e1f6461a51851eb50f64e571f4351cb4ad51fad312d5/import_linter-2.17.tar.gz", hash = "sha256:74a4640c96b71965624d296508c3274655d3e4c2593c27b8330dd0570ebd6886", size = 1423183, upload-time = "2026-11-18T11:33:10.54Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/b6/45/baf897d969b4e19d9e063ffb13bc12346b1af6b36e1774841d16d84cf3cc/import_linter-2.17-py3-none-any.whl", hash = "sha256:0e23a0b646bd422c0aaafdf6bfbb129563a055c1968edb3109c8811a32d98802", size = 652153, upload-time = "2026-11-18T11:33:09.13Z" },
++]
++
+ [[package]]
+ name = "importlib-metadata"
+ version = "8.6.1"
+@@ -2511,15 +2548,15 @@ wheels = [
+ 
+ [[package]]
+ name = "rich"
+-version = "14.1.0"
++version = "15.0.0"
+ source = { registry = "https://pypi.org/simple" }
+ dependencies = [
+     { name = "markdown-it-py" },
+     { name = "pygments" },
+ ]
+-sdist = { url = "https://files.pythonhosted.org/packages/fe/75/af448d8e52bf1d8fa6a9d089ca6c07ff4453d86c65c145d0a300bb073b9b/rich-14.1.0.tar.gz", hash = "sha256:e497a48b844b0320d45007cdebfeaeed8db2a4f4bcf49f15e455cfc4af11eaa8", size = 224441, upload-time = "2025-07-25T07:32:58.125Z" }
++sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
+ wheels = [
+-    { url = "https://files.pythonhosted.org/packages/e3/30/3c4d035596d3cf444529e0b2953ad0466f6049528a879d27534700580395/rich-14.1.0-py3-none-any.whl", hash = "sha256:536f5f1785986d6dbdea3c75205c473f970777b4a0d6c6dd1b696aa05a3fa04f", size = 243368, upload-time = "2025-07-25T07:32:56.73Z" },
++    { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
+ ]
+ 
+ [[package]]
+@@ -2664,6 +2701,7 @@ dev = [
+     { name = "django-stubs", extra = ["compatible-mypy"] },
+     { name = "fakeredis" },
+     { name = "freezegun" },
++    { name = "import-linter" },
+     { name = "ipdb" },
+     { name = "mypy-extensions" },
+     { name = "openpyxl" },
+@@ -2775,6 +2813,7 @@ dev = [
+     { name = "django-stubs", extras = ["compatible-mypy"], specifier = ">=5.1.3,<6" },
+     { name = "fakeredis", specifier = "~=2.26" },
+     { name = "freezegun", specifier = ">=1,<2" },
++    { name = "import-linter", specifier = ">=2.17" },
+     { name = "ipdb", specifier = ">=0.13.13,<0.14" },
+     { name = "mypy-extensions", specifier = ">=1.1.0,<2" },
+     { name = "openpyxl", specifier = ">=3.1.5,<4" },
+-- 
+2.56.1
+

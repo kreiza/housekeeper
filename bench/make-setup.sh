@@ -33,6 +33,11 @@ eval "$(node -e 'for (const [k, v] of Object.entries(require(process.argv[1])[pr
 while IFS= read -r cmd; do [ -n "$cmd" ] && bash -c "$cmd"; done < <(field prep)
 before=$scratch/$setup-before.json
 node "$bench/setup-files.mjs" snapshot "$before"
+# housekeeper's own paths, and the files under them the repo's .gitignore hides (saleor ignores .claude/):
+# git status never lists those, so they are force-added below when setup creates them
+hk_paths=$(node -e 'import(process.argv[1]).then((m) => console.log(m.HOUSEKEEPER_FILES.join("\n")))' "$bench/housekeeper-files.mjs")
+ignored_hk() { printf '%s\n' "$hk_paths" | tr '\n' '\0' | xargs -0 git ls-files --others --ignored --exclude-standard -- | sort; }
+ignored_before=$(ignored_hk)
 
 read_tools=(Read Grep Glob Skill WebFetch WebSearch "Bash(node:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(git ls-files:*)" "Bash(git log:*)" "Bash(find:*)" "Bash(grep:*)" "Bash(wc:*)" "Bash(uv run:*)" "Bash(.venv/bin/ruff:*)" "Bash(.venv/bin/python:*)" "Bash(.venv/bin/lint-imports:*)" "Bash(go:*)" "Bash(cargo:*)" "Bash(./mvnw:*)" "Bash(npx:*)" "Bash(npm run:*)")
 apply_tools=("${read_tools[@]}" Edit Write "Bash(mkdir:*)" "Bash(mktemp:*)" "Bash(git status:*)" "Bash(git diff:*)" "Bash(uv add:*)" "Bash(uv lock:*)")
@@ -52,6 +57,7 @@ node -e 'for (const f of process.argv.slice(1)) { const j = require(f); console.
 
 # commit only what setup wrote, not what prep left behind
 node "$bench/setup-files.mjs" changed "$before" | xargs -0 git add --
+comm -13 <(printf '%s\n' "$ignored_before") <(ignored_hk) | while IFS= read -r f; do [ -n "$f" ] && { echo "force-adding ignored $f"; git add -f -- "$f"; }; done
 git status --short
 git commit -q -m "housekeeper $version setup"
 git format-patch -1 --stdout > "$bench/setups/$setup-$version.patch"
