@@ -109,3 +109,9 @@ test("component examples cover three domains side by side", () => {
 test("no CI pipeline template ships", () => {
   assert.equal(existsSync(join(templates, "github-workflow.yml")), false);
 });
+
+test("decision template: only for a human's choice, never to permit placement debt", () => {
+  const hint = read("decision.md").split("\n")[0];
+  assert.match(hint, /only for a choice the human made in the setup proposal or later/i);
+  assert.match(hint, /never to permit placement debt/);
+});

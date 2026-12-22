@@ -57,7 +57,7 @@ detect:
 - A single-file app with a few routes (a webhook receiver, an internal tool) can keep a module-level `app` and no blueprints. Move to the factory when tests need different config or a second feature arrives.
 - Don't add marshmallow, pydantic, Flask-RESTX or flask-smorest just for validation if the project doesn't use them. Don't add a second validation library next to the existing one.
 - Don't add a DI container (Flask-Injector, dependency-injector). Construct services in the view or in a small factory function.
-- Thin CRUD may call a repository (or `db.get_or_404`) directly from the view (backend-service Relax); record each such import in `ignored_imports` below.
+- Thin CRUD may call one repository function directly from the view (backend-service Relax), but never `db.session`, `Model.query` or `db.get_or_404` itself; record each such import in `ignored_imports` below.
 - Don't make views `async def` for performance. Flask still runs each request in a worker thread; async views only help when they await several I/O calls concurrently.
 
 ## Checks

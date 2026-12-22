@@ -23,7 +23,7 @@ Set up housekeeper in this repository: plain docs that describe how the code is 
 | `docs/architecture/testing.md` | [templates/testing.md](templates/testing.md) |
 | `docs/architecture/gaps.md` | [templates/gaps.md](templates/gaps.md) |
 | `docs/flows/<flow>.md`, 1 to 3 critical flows in sensitive areas | [templates/flow.md](templates/flow.md) |
-| `docs/decisions/NNNN-<title>.md`, only for deliberate choices that look wrong | [templates/decision.md](templates/decision.md) |
+| `docs/decisions/NNNN-<title>.md`, only for choices the human made in the proposal | [templates/decision.md](templates/decision.md) |
 | `docs/conventions/<tech>.md`, one per technology pack | the pack itself |
 | `.claude/agents/<area>-reviewer.md`, one per sensitive area | [templates/reviewer-agent.md](templates/reviewer-agent.md) |
 | `.claude/agents/architecture-reviewer.md` | [templates/architecture-reviewer.md](templates/architecture-reviewer.md) |
@@ -75,10 +75,12 @@ If the repo was set up with housekeeper 1.x, step 8 applies. An empty repo skips
 6. **Boundary lint:** if the domain pack has `## Enforcing the structure`, take the rule for this component's language. It goes into the component doc's "Enforced by" line, and into pre-commit if the human agrees.
 7. **Sort each place the code differs from a pack:**
    - **Convention:** a deliberate choice the pack doesn't warn against, such as naming, folder layout, error shape or the lint tool. The project wins; it goes into the component doc's Conventions.
-   - **Debt:** the code does what a pack's `## LLM anti-patterns` lists, or what its Structure says must not happen: work in the wrong layer, such as storage calls in input-handling code, game rules inside rendering code, or file and network I/O inside a CLI's core logic. Never record debt as a convention by default, even when the whole codebase does it. Propose that new code follows the pack, existing instances become `gaps.md` entries, and `clean-audit` plans the clean-up.
-   - **Keep debt as a convention** only when the pack's `## Relax` covers the case (quote the line) or the human says it is deliberate. Then propose a decision record, so the next agent doesn't "fix" it.
-   - **Placement debt** (work in the wrong layer, deprecated APIs, missing transactions or cleanup): recommend that new code follows the pack, because each new instance deepens the problem. **Consistency debt** (a codebase-wide style the pack would do differently: naming, the error type, an older but supported API style): recommend keeping it, and changing it project-wide through `clean-audit`. One feature in a second style makes the codebase less consistent, not cleaner. Say which kind each item is.
-   - **A missing layer isn't debt; a layer doing another's job is.** If the codebase consistently skips an optional layer, that is a convention, and new code follows it.
+   - **Debt:** the code does what a pack's `## LLM anti-patterns` lists, or what its Structure says must not happen. Setup describes existing code; it never approves it. Never record debt as a convention by default, even when the whole codebase does it.
+   - **Placement debt** (work in the wrong layer, such as storage calls in input-handling code, game rules inside rendering code, or file and network I/O inside a CLI's core logic; also deprecated APIs, missing transactions or cleanup) always becomes `gaps.md` entries, with the default "new code follows the pack": each new instance deepens the problem. `clean-audit` plans the clean-up.
+   - **Consistency debt** (a codebase-wide style the pack would do differently: naming, the error type, an older but supported API style): recommend keeping it, and changing it project-wide through `clean-audit`. One feature in a second style makes the codebase less consistent, not cleaner. Say which kind each item is.
+   - **`## Relax` lines:** a Relax line applies only when the code meets its exact condition. Quote the line, then check the condition against the code: "calls one storage function" is not "queries the database inline", and "a thin input handler" is not "a handler holding the rules". A `## Relax` line can't turn placement debt into a convention.
+   - **Decision records** are only for a choice the human makes in the proposal: they answer "keep this as a convention" for an item. Never write one on your own initiative, and never one that permits what the domain pack's Structure or a technology pack's `## LLM anti-patterns` forbid, unless the human explicitly chose it.
+   - **A missing layer isn't debt; a layer doing another's job is.** If the codebase consistently skips an optional layer, that is a convention, and new code follows it. Skipping a layer never moves its work into another one: that is placement debt.
 
 ### 4. Find the sensitive code
 
@@ -116,7 +118,7 @@ Send a single message with these parts, then stop until the human approves or ed
 2. **Stack and packs:** first the domain pack for each component, with the signal that suggested it, and the question from step 2.5 for a weak signal. Then each technology with the project's version, the pack's range and its conventions file. In a monorepo, group them under each component's own stack. Name each `clean-research` draft, with its key rules and sources.
 3. **Components:** for each, its layers with paths and allowed dependencies, its conventions, and the boundary lint if there is one.
 4. **Where things live:** the shared code to reuse, with paths.
-5. **Debt and decisions:** each debt item with its pack rule, a file or two as evidence, placement or consistency, and the question "new code follows the pack **(default)**, or keep this as a convention?". Then the decision records you propose, one line each.
+5. **Debt and decisions:** each debt item with its pack rule, a file or two as evidence, placement or consistency, and the question "new code follows the pack **(default)**, or keep this as a convention?". Default: no decision records. Propose one only for an item the human answers "keep this as a convention", one line each.
 6. **Sensitive areas:** per area, its globs with the matched files and counts, its reviewer, its flow docs, and one line per entry on why it's critical. Default: keep every proposed area.
 7. **Ask rules:** the `Edit(/<pattern>)` rules, merged into `.claude/settings.json`. Optional **deny rules** for the secret files from step 4: `Read(/<path>)` and `Edit(/<path>)` in `permissions.deny`, approved per path. Default: on for the `.env*` files found in the repo, off for everything else.
 8. **Checks:** each check, its command, how existing violations are handled, and new dev dependencies. Default for tests: on commit only if the repo already runs them there. Then **where they run**; the human picks one:

@@ -45,6 +45,7 @@ Check your own plan too: if the same new definition (a validated type, a constan
 
 - Put each piece in the layer or module the component doc assigns it, and depend only in the directions it allows. Follow the project's naming and file locations.
 - Use the idioms from the conventions files that apply. Respect their `When not to` sections. Don't add interfaces, factories, base classes, wrappers or layers the change doesn't need.
+- **Add or update tests** the way `docs/architecture/testing.md` says: where they live, what they use, how they run. Cover the new behaviour and its failure cases: not found, not allowed, empty or invalid input, concurrent or repeated edits, whichever apply.
 - Comments explain *why*: constraints, trade-offs, non-obvious decisions. Never restate what the code does. No section-banner or changelog comments, no commented-out code.
 - Keep the change to what the task needs. Debt you notice outside that scope becomes a gap (step 7); don't fix it here.
 - **Don't reformat code you aren't changing.** Run the project's formatter only on files you changed, and only if the project runs it. If it rewrites untouched lines, revert those hunks before you finish: unrelated churn hides the real change in review.
@@ -67,6 +68,7 @@ In Claude Code, an edit to a sensitive path asks the human first. If they declin
 5. Self-review your diff (`git diff`):
    - **Placement:** each piece is in the layer its component doc says, and no dependency points the wrong way.
    - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff.
+   - **Tests:** the new behaviour and its failure cases have tests, in the place and style `testing.md` gives.
    - **Comment noise:** delete comments that restate the code.
    - **Idioms:** the conventions files' idioms are used, and none of their LLM anti-patterns appear.
 6. Fix what you found, then run the checks again.

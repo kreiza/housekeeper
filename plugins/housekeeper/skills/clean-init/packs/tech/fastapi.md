@@ -72,6 +72,7 @@ detect:
 - Don't add a DI container library (dependency-injector, punq) on top of `Depends`.
 - Don't write class-based "controller" or "view" wrappers around routers.
 - A tiny service (a handful of routes, one feature) can keep routes in `main.py`. Split into routers when a second feature arrives.
+- Thin CRUD (backend-service Relax) means the route calls one repository or crud function. It never calls `session.exec`, `session.get`, `select(...)` or `session.add` itself; that is the anti-pattern above.
 - Don't make every endpoint `async def` "for performance". With sync I/O it's slower.
 - Don't set both `response_model=` and an identical return annotation (ruff `FAST001`).
 

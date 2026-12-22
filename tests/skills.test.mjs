@@ -239,3 +239,26 @@ test("review fixes: no automatic architecture-reviewer, conditional diff re-revi
   assert.match(readFileSync(join(skillsDir, "clean-init/templates/gaps.md"), "utf8"), /^Next id: G\d+$/m);
   assert.match(audit, /working tree has any changes, stop and ask the human to commit or stash/);
 });
+
+test("clean-init: setup records existing placement debt as gaps, never as a decision on its own", () => {
+  const sorting = (initBody.match(/^7\. \*\*Sort each place the code differs from a pack:\*\*[\s\S]*?(?=^### )/m) || [""])[0];
+  assert.ok(sorting, "step 3.7 exists");
+  assert.match(sorting, /Setup describes existing code; it never approves it\./);
+  assert.match(sorting, /\*\*Placement debt\*\*[^\n]*always becomes `gaps\.md` entries/);
+  assert.match(sorting, /A `## Relax` line can't turn placement debt into a convention/);
+  assert.match(sorting, /quote the line[^\n]*exact condition|exact condition[^\n]*quote the line/i);
+  assert.match(sorting, /only for a choice the human makes in the proposal/);
+  assert.doesNotMatch(sorting, /covers the case \(quote the line\) or the human says it is deliberate\. Then propose a decision record/);
+  const proposal = initBody.match(/^### 6\.[\s\S]*?(?=^### 7\.)/m)[0];
+  const debtItem = proposal.match(/^5\. \*\*Debt and decisions:\*\*.*$/m)[0];
+  assert.match(debtItem, /Default: no decision records\./);
+});
+
+test("clean-work adds tests the testing doc describes, and self-reviews them", () => {
+  const body = bodyOf(workText);
+  const step4 = body.match(/^## 4\.[\s\S]*?(?=^## 5\.)/m)[0];
+  assert.match(step4, /`docs\/architecture\/testing\.md`/);
+  for (const c of ["not found", "not allowed", "empty or invalid input", "repeated"]) assert.ok(step4.includes(c), c);
+  const step6 = body.match(/^## 6\.[\s\S]*?(?=^## 7\.)/m)[0];
+  assert.match(step6, /^\s+- \*\*Tests:\*\*/m);
+});

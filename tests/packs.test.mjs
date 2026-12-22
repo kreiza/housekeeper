@@ -221,3 +221,17 @@ test("every technology pack's Checks has a pre-commit yaml block and an Existing
   }
   assert.deepEqual(bad, []);
 });
+
+test("thin-CRUD exceptions still keep storage calls out of the handler", () => {
+  const real = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
+  const bad = [];
+  for (const p of loadPacks(real).filter((p) => p.layer === "technology" || p.id === "backend-service")) {
+    const prose = p.body.replace(/^```[\s\S]*?^```/gm, "");
+    for (const line of prose.split("\n").filter((l) => /thin crud/i.test(l))) {
+      if (!/\bnever\b/i.test(line)) bad.push(`${p.path}: ${line.slice(0, 60)}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  const backend = loadPacks(real).find((p) => p.id === "backend-service");
+  assert.match(backend.body, /Thin CRUD may skip the service layer\.\*\*[^\n]*never calls the session, the ORM's query API or SQL itself/);
+});

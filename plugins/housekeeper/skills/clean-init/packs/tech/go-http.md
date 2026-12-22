@@ -50,7 +50,7 @@ detect:
 
 - A health check or a static redirect may live inside `routes.go` with no service behind it.
 - `ServeMux` lacks route groups and per-group middleware. If the service already uses chi, gin or echo, follow it; don't migrate as a drive-by.
-- A thin CRUD endpoint may call the store directly if the project records that choice (see backend-service's Relax). Then add its handler directory to the backend-service pack's `transport` rule `files` as a negated glob, in the same PR.
+- A thin CRUD endpoint may call one store method directly if the project records that choice (see backend-service's Relax), but never `database/sql`, GORM or other query calls in the handler. Then add its handler directory to the backend-service pack's `transport` rule `files` as a negated glob, in the same PR.
 - Services without HTTP (consumers, CLIs) skip this pack's rules but keep the go pack's.
 
 ## Checks
