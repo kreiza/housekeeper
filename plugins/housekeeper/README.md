@@ -11,7 +11,6 @@ Full documentation, the benchmark and the changelog: https://github.com/kreiza/h
 - **`clean-safeguard`**: changes to a sensitive area get a focused AI review against that area's checklist, then your approval, once per plan.
 - **`clean-audit`**: say *"audit this codebase"* for a ranked improvement plan. It doesn't edit code.
 - **`clean-research`**: for a technology or version without a pack, the agent reads the official docs and writes a pack for your project.
-- **`using-housekeeper`**: decides when the other skills apply.
 
 45 packs cover 8 domains, 7 languages, 17 frameworks and data libraries, 7 DevOps tools and 5 sensitive areas.
 

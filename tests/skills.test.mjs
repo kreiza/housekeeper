@@ -1,6 +1,6 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -132,4 +132,100 @@ test("clean-init: proposal lists domain packs and gives every choice a default",
 
 test("clean-init: a check clean today gets no gap", () => {
   assert.match(initBody, /Clean today: it runs on all files, with no baseline and no gap/);
+});
+
+const skillsDir = join(root, "plugins/housekeeper/skills");
+const readSkill = (name) => readFileSync(join(skillsDir, name, "SKILL.md"), "utf8");
+const bodyOf = (text) => text.slice(text.indexOf("\n---\n", 4) + 5);
+const descriptionOf = (text) => text.match(/^description: (.*)$/m)[1];
+const workText = readSkill("clean-work");
+// clean-work's first step: from its heading to the next step heading.
+const workFirstStep = (bodyOf(workText).match(/^## 1\.[\s\S]*?(?=^## 2\.)/m) || [""])[0];
+const MACHINERY = /\.housekeeper\b|cli\.mjs|ratchet|run-checks|safeguards\.json|checks\.json|profile\.md|project profile|approve --|docs\/housekeeper\//;
+
+test("no skill references 1.2 machinery", () => {
+  const skills = readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+  assert.ok(workFirstStep.includes(".housekeeper/"), "clean-work's first step offers the migration");
+  for (const name of skills) {
+    let text = readSkill(name);
+    // The two places allowed to name the 1.x layout: clean-init's migration (and its trigger) and clean-work's first step.
+    if (name === "clean-init") text = bodyOf(text).replace(migration, "");
+    if (name === "clean-work") text = text.replace(workFirstStep, "");
+    assert.doesNotMatch(text, MACHINERY, `${name}/SKILL.md`);
+    const templates = join(skillsDir, name, "templates");
+    if (!existsSync(templates)) continue;
+    for (const f of readdirSync(templates)) assert.doesNotMatch(readFileSync(join(templates, f), "utf8"), MACHINERY, `${name}/templates/${f}`);
+  }
+});
+
+test("using-housekeeper is gone and nothing links to it", () => {
+  assert.ok(!existsSync(join(skillsDir, "using-housekeeper")));
+  const r = spawnSync("git", ["grep", "-n", "using-housekeeper", "--", "plugins/"], { cwd: root, encoding: "utf8" });
+  assert.equal(r.stdout, "");
+  assert.equal(r.status, 1, "git grep exits 1 when nothing matches");
+});
+
+test("clean-safeguard names the reviewer subagent and the three verdicts", () => {
+  const text = readSkill("clean-safeguard");
+  assert.ok(text.includes("`<area>-reviewer`"));
+  assert.match(text, /subagent/);
+  for (const v of ["`Verdict: OK`", "`Verdict: OK with notes`", "`Verdict: BLOCK`"]) assert.ok(text.includes(v), v);
+  assert.match(text, /about 30 (changed )?lines/);
+  assert.match(text, /plan or the diff/);
+  assert.match(text, /without subagents[\s\S]{0,300}\.claude\/agents\/<area>-reviewer\.md/i);
+  assert.match(text, /don't ask again[\s\S]{0,200}session/);
+  assert.match(text, /Sensitive areas/);
+});
+
+test("clean-audit writes gaps and checks decisions first", () => {
+  const body = bodyOf(readSkill("clean-audit"));
+  const decisions = body.search(/^## \d+\. Check each finding against the decisions/m);
+  const gaps = body.search(/^## \d+\. Record the findings as gaps/m);
+  assert.ok(decisions > 0 && gaps > decisions, "decisions step comes before the gaps step");
+  assert.ok(body.includes("docs/architecture/gaps.md"));
+  assert.match(body, /\*\*Found:\*\* <YYYY-MM-DD>, audit/);
+  assert.ok(body.includes("docs/architecture/audits/<YYYY-MM-DD>-audit.md"));
+  assert.match(body, /never edits code/);
+  const template = readFileSync(join(skillsDir, "clean-audit/templates/audit-plan.md"), "utf8");
+  assert.ok(template.includes("](../gaps.md)"), "the plan links gap ids to ../gaps.md");
+  assert.ok(!template.includes("../../architecture/"));
+});
+
+test("clean-work updates docs and gaps in the same change", () => {
+  const body = bodyOf(workText);
+  assert.match(workFirstStep, /`clean-init`/);
+  assert.match(workFirstStep, /stop/i);
+  assert.ok(body.includes('"Where things live"'));
+  assert.ok(body.includes("`Reusing <x> (<path>)`"));
+  assert.ok(body.includes("`No existing <x>; adding <y> in <path> because <reason>`"));
+  assert.ok(body.includes("pre-commit run --files <changed files>"));
+  assert.match(body, /Checks section/);
+  assert.match(body, /same change/);
+  assert.match(body, /`AGENTS\.md` Stack/);
+  assert.match(body, /\*\*Found:\*\* <YYYY-MM-DD>, work/);
+  assert.match(body, /[Dd]elete the gap entries the change fixes/);
+  assert.ok(body.includes('`Docs: <files updated>` or `Docs: no change`'));
+  assert.match(body, /`clean-safeguard`/);
+});
+
+test("clean-research writes a conventions file and its Stack line", () => {
+  const body = bodyOf(readSkill("clean-research"));
+  assert.ok(body.includes("docs/conventions/<tech>.md"));
+  assert.ok(body.includes('<!-- housekeeper pack <id>, versions "<range>", checked <YYYY-MM-DD> -->'));
+  assert.match(body, /`AGENTS\.md` Stack/);
+  for (const h of ["## Idioms", "## LLM anti-patterns", "## When not to", "## Checks"]) assert.ok(body.includes(h), h);
+});
+
+test("work, safeguard, audit and research skills use neutral wording", () => {
+  const WEB = /\b(routers?|controllers?|endpoints?|route handlers?|request handlers?|alembic|fastapi|sqlalchemy|django|service layer|repository layer|ORM models?)\b|Depends\(|repositories\//i;
+  for (const name of ["clean-work", "clean-safeguard", "clean-audit", "clean-research"]) {
+    const files = [join(skillsDir, name, "SKILL.md")];
+    const templates = join(skillsDir, name, "templates");
+    if (existsSync(templates)) for (const f of readdirSync(templates)) files.push(join(templates, f));
+    for (const file of files) {
+      readFileSync(file, "utf8").split("\n").forEach((line, i) => {
+        if (!line.includes("<!-- neutral-ok -->")) assert.doesNotMatch(line, WEB, `${file}:${i + 1}`);
+      });
+    }
+  }
 });

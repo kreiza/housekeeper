@@ -1,109 +1,71 @@
 ---
 name: clean-safeguard
-description: Use when a change touches a sensitive area defined in .housekeeper/safeguards.json, or a housekeeper hook denied an edit - runs a focused AI review and gets human approval for the plan scope
+description: Use when a plan or change touches a path listed under "Sensitive areas" in AGENTS.md, or Claude Code asked before an edit to such a path - runs the area's reviewer agent on the plan or the diff, shows its verdict, and gets the human's approval of the plan before any edit
 ---
 
 # clean-safeguard
 
-Sensitive areas (billing, auth, migrations…) get a focused AI review, then human approval. Approval is **once per plan**: after it, edits inside the approved areas proceed without stopping. Run commands from the repository root.
+Sensitive areas, such as billing, auth, a firmware update path, save-game migration or deploy config, get a review by the area's reviewer agent, then the human approves the plan. In Claude Code, the `ask` rules in `.claude/settings.json` then prompt the human on each edit to those paths. Run commands from the repository root.
 
-## 1. Identify the areas
+## 1. Find the areas
 
-- From a hook denial: the message names them, e.g. `"app/billing/refunds.py" is in sensitive area(s) billing, which this plan has not approved.`
-- Otherwise, run `node .housekeeper/bin/cli.mjs sensitive <path> [<path> ...]` for every file the plan creates or edits. It prints `{"<path>": ["<area id>", ...]}`.
-- See what's already approved by running this exact command, alone on the line (it doesn't prompt):
+- For each file the plan creates or edits, match its path against the "Sensitive areas" section of `AGENTS.md`. Each line gives an area's paths, its reviewer (`<area>-reviewer`, in `.claude/agents/<area>-reviewer.md`) and its flow doc.
+- Only path matches count. A change that merely sounds related to an area is not in it.
+- No match: stop here and continue with `clean-work`.
+- The human already approved, in this session, a plan that lists these areas and these files: don't review or ask again. Continue with step 5.
+- An area with no reviewer file: tell the human, and suggest re-running `clean-init`. Go on only if they say so.
 
-  ```
-  node .housekeeper/bin/cli.mjs approve --status
-  ```
+## 2. Run the reviewer
 
-  It prints `{"approval": {"plan", "areas", "approvedAt"} | null, "expired": bool}`.
-- The areas to review are the ones `sensitive` or a hook denial reports for the files the plan edits, and that aren't in a current, unexpired approval. An area the change only relates to by topic doesn't count. If `sensitive` reports no areas, stop here and continue with `clean-work`.
-- If every area is already covered by a current approval, stop here and continue with `clean-work`. Don't review or approve again.
+Give the reviewer the plan or the diff itself, never a summary of it. A reviewer given neither reports that and returns `Verdict: BLOCK`.
 
-## 2. Read each area's brief
+- **What it reviews:** the plan. For a small change, under about 30 changed lines, the proposed diff instead: write it out as text in the prompt, before editing any file.
+- **With subagents** (Claude Code's Agent tool): start `<area>-reviewer` as a subagent, one per area, in parallel when there are several. In its prompt put the plan or the diff, the files it touches, and the area's flow doc. It reads the rest from its own "Read first" list: the flow doc, `docs/architecture/security.md`, the project's review docs and `docs/decisions/`.
+- **If the plan also adds a module, moves code between layers or adds shared code**, run `architecture-reviewer` on it the same way.
+- **Without subagents:** read `.claude/agents/<area>-reviewer.md` and apply it yourself, as a separate pass. Read everything its "Read first" lists, then answer every checklist item one by one, from the files, not from memory. Write the result in the reviewer's output format, ending with its verdict line.
 
-In `.housekeeper/safeguards.json`, each area has a `brief`: one string, or a list of them.
+The reviewer's last line is its verdict: `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Show the human the findings and that line as they are.
 
-- **A pack** (a file under `.housekeeper/packs/`): read its `## Review brief` section.
-- **A project doc** (any other file, such as `docs/billing.md` or `security.md`): read the whole file. Every rule, checklist item or "must" in it is a brief item.
-- **Not a file path:** the string itself is the brief.
+## 3. Act on the verdict
 
-With a list, the first entry is the project's own doc, and it wins. Review against all of them, and skip any pack item the doc contradicts; report it as `N/A <item>: project doc <path> overrides`. When the doc and a pack say the same thing, report it once.
+- **`Verdict: OK`:** go to step 4.
+- **`Verdict: OK with notes`:** fix the notes that are cheap to fix in the plan. List the rest as open findings in step 4.
+- **`Verdict: BLOCK`:** stop. No edits in the area. Fix the plan for each blocking finding, then run the reviewer again. Repeat until the verdict is no longer `BLOCK`.
+  - If you think a blocking finding is wrong, or you can't fix it, show it to the human. Only the human can override a `BLOCK`, and only by saying so in chat.
+  - If the finding is about a choice the team made on purpose, suggest a decision record in `docs/decisions/`, so the next review doesn't raise it again.
 
-## 3. Review
+## 4. Ask the human to approve the plan
 
-Review the plan, or the proposed diff if there's no plan yet, against every item of every brief.
-
-- **With subagents** (e.g. Claude Code's Agent or Task tool): start a fresh subagent. Give it the brief text, the plan or diff, and the list of files, and ask for one line per brief item.
-- **Without subagents**: do a separate, explicit pass. Re-read the brief and go through it item by item, not from memory.
-
-Report exactly one line per brief item:
-
-- `PASS <item>`: how the plan satisfies it.
-- `FINDING <item>`: `path:line` or plan step, the evidence, and the fix.
-- `N/A <item>`: why it doesn't apply to this change.
-
-For each `FINDING`, fix the plan (or the diff), then re-check that item. Any finding you don't fix goes to the human as an open finding.
-
-## 4. Present the scope to the human
-
-Send one message:
+Send one message, then wait for an explicit yes:
 
 ```
 Sensitive change: approval needed
-Plan: <plan path>
-Areas: <id>, <id>
-Files: <path>, <path>
-Review (<area id>):
-  PASS ... / FINDING ... / N/A ...
+Areas: <area> (<files>), <area> (<files>)
+Plan: <plan path, or "below">
+Review (<area>-reviewer): Verdict: <verdict>
+  <findings, as the reviewer wrote them>
 Open findings: <none | list>
 ```
 
-The plan must be a file:
+- **In Claude Code**, after the approval, each edit to a sensitive path still prompts. The human answers each prompt; "Yes, and don't ask again" lets that kind of edit through until the session ends. Expect the prompts.
+- **In other agents**, nothing prompts. The human's yes in chat is the gate: keep to the files the plan lists.
+- If the human says no, or declines an edit prompt, stop and ask what to change.
 
-- With superpowers, use its plan file.
-- When carrying out a `clean-audit` step, use the audit report (`docs/housekeeper/audits/YYYY-MM-DD-audit.md`) as is. Don't copy it.
-- Otherwise, save the plan to `docs/housekeeper/plans/YYYY-MM-DD-<topic>.md` first.
+## 5. Work, then review the diff
 
-## 5. Record the approval
+- Do the work with `clean-work` steps 4, 6 and 7.
+- Edit only the sensitive files the approved plan lists. Another file in an area, or a different approach, goes back to step 1 for it.
+- Before saying the change is done, run the reviewer again on the real diff (`git diff` of the area's files), unless step 2 already reviewed this exact diff. A `BLOCK` means fix and review again. Put the final verdict line in your report.
 
-Run this, alone on the line, with **every** area of the plan. A new approval replaces the old one, so include the areas that are already approved too:
+## Never work around a safeguard
 
-```
-node .housekeeper/bin/cli.mjs approve --plan <plan path> --areas <id>,<id>
-```
-
-- **Claude Code**: this command raises a native permission prompt, and the human's answer to it **is** the approval. Run it right after step 4; don't ask a separate question in chat. If the human declines, stop and ask what to change.
-- **Other agents**: run it only after the human has explicitly said yes in chat to the scope from step 4.
-
-Confirm with `node .housekeeper/bin/cli.mjs approve --status`. Approvals expire after 24 hours. If it expired, present the same scope again and repeat this step.
-
-## 6. Proceed
-
-- Edits in the approved areas now go through. Follow `clean-work` steps 4–5.
-- If you need to touch a sensitive area that isn't in the approval, stop and repeat from step 1 for that area.
-- When the plan is complete, `clean-work` step 7 clears the approval. Run this exact command, alone on the line:
-
-  ```
-  node .housekeeper/bin/cli.mjs approve --clear
-  ```
-
-## 7. Never write approval state any other way
-
-- Only the `approve` command writes `.housekeeper/.state/`.
-- Never create, edit, copy or delete files there with any tool or script.
-- Never add `&&`, `;`, pipes or comments to an `approve` command.
-- If a hook denies something, follow this skill; don't look for a workaround.
+- Never write a sensitive file another way after a refused or declined edit: no shell redirect, script, copy or rename. Bash can still write these paths, so the reviewer and the human's approval are what protect them.
+- Never edit `.claude/settings.json` to remove or loosen an `ask` or `deny` rule, and never edit a reviewer file to get a better verdict. If a rule or a checklist item is wrong, tell the human.
 
 ## With superpowers
 
 The superpowers plan already gets the human's approval.
 
-- When writing the plan, include each sensitive area, its files and its step 3 review (via `clean-work`).
-- If the plan the human approved already listed these areas with their review findings, that plan approval is step 4. Run step 5 straight after it with no extra question, still through the `approve` command, with the plan's file path.
-- If the plan didn't list an area you now need, that area isn't approved. Run steps 1–5 for it.
-
-## Without hooks
-
-On agents without Claude Code hooks, nothing blocks the edit mechanically. Follow these steps anyway. Pre-commit/CI checks (`run-checks`) and code review are the backstop.
+- When writing the plan, run the reviewer on it (step 2), with the plan file's path and the tasks that touch the area. Put the areas, their files and each reviewer's findings and verdict into the plan.
+- If the plan the human approved lists the areas with their verdicts, that approval is step 4: don't ask a second time.
+- If a task needs an area the approved plan didn't list, run steps 1 to 4 for it.

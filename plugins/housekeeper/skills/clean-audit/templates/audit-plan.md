@@ -1,6 +1,6 @@
 # Audit: <project> (<YYYY-MM-DD>)
 
-> Written by `clean-audit`. No code was changed. Each finding is a gap entry in `docs/architecture/gaps.md` (`Found: <YYYY-MM-DD>, audit`); this plan links them by id. To carry out the plan, use superpowers' executing skills if present, otherwise `clean-work`, one step at a time. Steps marked `Sensitive:` go through `clean-safeguard` first. Delete each gap entry in the step that fixes it.
+> Written by `clean-audit` to `docs/architecture/audits/`. No code was changed. Each finding is a gap entry in `docs/architecture/gaps.md` (`Found: <YYYY-MM-DD>, audit`); this plan links them by id. To carry out the plan, use superpowers' executing skills if present, otherwise `clean-work`, one step at a time. Steps marked `Sensitive:` go through `clean-safeguard` first. Delete each gap entry in the step that fixes it.
 
 ## Summary
 
@@ -13,12 +13,12 @@
 
 ## Findings
 
-Each id is a gap entry in [gaps.md](../../architecture/gaps.md). Category is one of `layering`, `idiom`, `duplication`, `over-abstraction`, `under-abstraction`, `comments`, `dead-code`, `safety`.
+Each id is a gap entry in [gaps.md](../gaps.md). Category is one of `layering`, `idiom`, `duplication`, `over-abstraction`, `under-abstraction`, `comments`, `dead-code`, `safety`.
 
 | id | category | location | evidence | suggested fix |
 |---|---|---|---|---|
-| [G4](../../architecture/gaps.md) | layering | `src/billing/refund_command.py:42` | builds the storage query and checks the balance itself, where the component doc puts both in the billing core | Move the query to the storage module and the balance rule to the billing core |
-| [G5](../../architecture/gaps.md) | duplication | `src/cart/total.ts:40`, `src/export/csv.ts:88` | two price-rounding helpers with different rounding modes | One `roundMoney` in `src/money/`, called by both |
+| [G4](../gaps.md) | layering | `src/billing/refund_command.py:42` | builds the storage query and checks the balance itself, where the component doc puts both in the billing core | Move the query to the storage module and the balance rule to the billing core |
+| [G5](../gaps.md) | duplication | `src/cart/total.ts:40`, `src/export/csv.ts:88` | two price-rounding helpers with different rounding modes | One `roundMoney` in `src/money/`, called by both |
 
 ## Plan
 
@@ -37,7 +37,7 @@ Steps are ranked by payoff vs risk, highest payoff for the lowest risk first. Ea
 
 **Verify:**
 - [ ] `<test command>` passes
-- [ ] `pre-commit run --all-files` passes
+- [ ] The checks in `AGENTS.md` pass (`pre-commit run --all-files`, or the listed commands)
 
 **Baseline entries removed:** none
 
@@ -56,7 +56,7 @@ Steps are ranked by payoff vs risk, highest payoff for the lowest risk first. Ea
 
 **Verify:**
 - [ ] Step 1 tests pass unchanged
-- [ ] `pre-commit run --all-files` passes
+- [ ] The checks in `AGENTS.md` pass (`pre-commit run --all-files`, or the listed commands)
 
 **Baseline entries removed:** the boundary-lint entry for `src/billing/refund_command.py`, if the component doc's lint rule has one
 
@@ -72,6 +72,6 @@ Steps are ranked by payoff vs risk, highest payoff for the lowest risk first. Ea
 - [ ] Confirm every gap fixed above is gone from `gaps.md`
 
 **Verify:**
-- [ ] `pre-commit run --all-files` passes, and the baselines are smaller than at the start of the audit
+- [ ] The checks in `AGENTS.md` pass, and the baselines are smaller than at the start of the audit
 
 **Baseline entries removed:** every entry listed in the steps above
