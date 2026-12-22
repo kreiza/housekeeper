@@ -70,3 +70,25 @@ test("approver answers tools/list and tools/call with allow and logs the call", 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a denied command refuses only that call and names the commands that still work", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bench-approver-"));
+  const log = join(dir, "approvals.jsonl");
+  const allowed = ["Read", "Edit", "Bash(go:*)", "Bash(git diff:*)"];
+  const s = session({ BENCH_APPROVALS: log, BENCH_APPROVE_TOOLS: "Edit,Write", BENCH_ALLOWED_TOOLS: JSON.stringify(allowed) });
+  try {
+    await s.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } });
+    const input = { command: "go test ./... ; python3 -c 1" };
+    const call = await s.request("tools/call", { name: "approve", arguments: { tool_name: "Bash", input } });
+    const reply = JSON.parse(call.result.content[0].text);
+    assert.equal(reply.behavior, "deny");
+    assert.match(reply.message, /only this call was refused/);
+    assert.match(reply.message, /Bash\(go:\*\), Bash\(git diff:\*\)/);
+    assert.match(reply.message, /Edit or Write/);
+    assert.doesNotMatch(reply.message, /Bash is not allowed/);
+    assert.equal(JSON.parse(readFileSync(log, "utf8").trim()).behavior, "deny");
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

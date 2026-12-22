@@ -121,9 +121,11 @@ mkdirSync(approverDir, { recursive: true });
 const approvalsLog = join(approverDir, `${repoId}-${id}.jsonl`);
 const mcpConfig = join(approverDir, `${repoId}-${id}.json`);
 rmSync(approvalsLog, { force: true });
+const allowedTools = [...TOOLS, ...(repo.tools ?? [])];
+// the approver's denials name this list, so a refused command doesn't read as "no shell at all"
 writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { approver: { type: "stdio", command: process.execPath, args: [join(BENCH, "approver-mcp.mjs")],
-  env: { BENCH_APPROVALS: approvalsLog, BENCH_APPROVE_TOOLS: PROMPT_TOOLS.join(",") } } } }));
-const args = ["-p", prompt, "--model", MODEL, "--setting-sources", "project,local", "--allowedTools", ...TOOLS, ...(repo.tools ?? []),
+  env: { BENCH_APPROVALS: approvalsLog, BENCH_APPROVE_TOOLS: PROMPT_TOOLS.join(","), BENCH_ALLOWED_TOOLS: JSON.stringify(allowedTools) } } } }));
+const args = ["-p", prompt, "--model", MODEL, "--setting-sources", "project,local", "--allowedTools", ...allowedTools,
   "--mcp-config", mcpConfig, "--strict-mcp-config", "--permission-prompt-tool", "mcp__approver__approve",
   "--output-format", "json", "--max-budget-usd", BUDGET];
 if (version) args.push("--plugin-dir", PLUGIN);
