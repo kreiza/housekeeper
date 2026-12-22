@@ -68,7 +68,7 @@ If the repo was set up with housekeeper 1.x, step 8 applies. An empty repo skips
 ### 3. Find the components
 
 1. **Find the components:** entry points (`main` files, binaries, console scripts, app or engine project files), build targets, workspace members and top-level packages. A small repo may have one.
-2. **For each component, read a sample:** its 2 to 3 most-imported files (count the import lines that point at each module), plus one test. Don't read the whole repo.
+2. **For each component, read a sample:** its 2 to 3 most-referenced files, plus one test. Count every kind of reference that points at a file or module: imports, `#include` lines, module declarations, scene and resource references, build-file entries. Don't read the whole repo.
 3. **Use the domain pack's `## Structure` as vocabulary:** a web service, a game, a CLI, firmware and a pipeline each name their layers differently. The code wins when they disagree; describe what the code does, in the project's own names.
 4. **Record, per component:** its layers or modules and their paths, what each may depend on, the conventions a newcomer would get wrong, and the idioms it relies on most.
 5. **Record what to reuse:** shared modules, helpers, base types, data models, error types and test fixtures, with paths. These become "Where things live" in `overview.md`. Search for `common`, `core`, `shared`, `utils`, `base`, `errors` and the most-imported modules.
@@ -102,7 +102,7 @@ If the repo was set up with housekeeper 1.x, step 8 applies. An empty repo skips
 
 ### 6. Write one proposal, then wait
 
-Send a single message with these parts, then stop until the human approves or edits:
+Send a single message with these parts, then stop until the human approves or edits. Give every open choice a recommended default, marked **(default)**, so "approved" means the defaults:
 
 1. **Files:** a table with one row per file: the path, **create**, **extend** or **link**, and one line on why. Existing docs keep their path. Example rows:
 
@@ -113,24 +113,24 @@ Send a single message with these parts, then stop until the human approves or ed
    | `docs/adr/` | extend | decisions go into the existing ADRs, in their format |
    | `docs/architecture/game.md` | create | the one component, from the `game` Structure |
 
-2. **Stack and packs:** each technology with the project's version, the pack's range and its conventions file. In a monorepo, group them under each component's own stack. Name each `clean-research` draft, with its key rules and sources.
+2. **Stack and packs:** first the domain pack for each component, with the signal that suggested it, and the question from step 2.5 for a weak signal. Then each technology with the project's version, the pack's range and its conventions file. In a monorepo, group them under each component's own stack. Name each `clean-research` draft, with its key rules and sources.
 3. **Components:** for each, its layers with paths and allowed dependencies, its conventions, and the boundary lint if there is one.
 4. **Where things live:** the shared code to reuse, with paths.
-5. **Debt and decisions:** each debt item with its pack rule, a file or two as evidence, placement or consistency, and the question "new code follows the pack (recommended), or keep this as a convention?". Then the decision records you propose, one line each.
-6. **Sensitive areas:** per area, its globs with the matched files and counts, its reviewer, its flow docs, and one line per entry on why it's critical. Ask which to keep.
-7. **Ask rules:** the `Edit(/<pattern>)` rules, merged into `.claude/settings.json`. Optional **deny rules** for the secret files from step 4: `Read(/<path>)` and `Edit(/<path>)` in `permissions.deny`, approved per path.
-8. **Checks:** each check, its command, how existing violations are handled, and new dev dependencies. Then **where they run**; the human picks one:
+5. **Debt and decisions:** each debt item with its pack rule, a file or two as evidence, placement or consistency, and the question "new code follows the pack **(default)**, or keep this as a convention?". Then the decision records you propose, one line each.
+6. **Sensitive areas:** per area, its globs with the matched files and counts, its reviewer, its flow docs, and one line per entry on why it's critical. Default: keep every proposed area.
+7. **Ask rules:** the `Edit(/<pattern>)` rules, merged into `.claude/settings.json`. Optional **deny rules** for the secret files from step 4: `Read(/<path>)` and `Edit(/<path>)` in `permissions.deny`, approved per path. Default: on for the `.env*` files found in the repo, off for everything else.
+8. **Checks:** each check, its command, how existing violations are handled, and new dev dependencies. Default for tests: on commit only if the repo already runs them there. Then **where they run**; the human picks one:
    - the pre-commit framework (`.pre-commit-config.yaml`);
    - a plain git hook, respecting `core.hooksPath` and any existing hook;
    - a CI step;
    - none: the commands stay in `AGENTS.md`.
-   If `.pre-commit-config.yaml` exists, it is the default.
+   Default: the pre-commit framework if `.pre-commit-config.yaml` exists, otherwise a plain git hook.
 
 Apply the human's edits, and re-send only the parts that changed.
 
 ### 7. Write after approval
 
-Show the diff for every existing file before writing it. For new files, write them and list them in step 9.
+Write what was approved without asking again. Show the diff of each existing file as you write it, and list new files in step 9. If a file would differ from the approved proposal (a file not in the table, a rule or section that changed), stop and ask before writing it.
 
 1. **Conventions:** for each approved technology pack, write `docs/conventions/<tech>.md`. The first line is the header, then the pack body without its frontmatter:
    `<!-- housekeeper pack <id>, versions "<range>", checked <YYYY-MM-DD> -->`
@@ -138,10 +138,14 @@ Show the diff for every existing file before writing it. For new files, write th
 2. **Docs:** fill `overview.md`, one doc per component, `security.md`, `testing.md`, `gaps.md`, the flow docs and the decision records from their templates. Use the project's names, and delete every `<!-- -->` hint. To **extend**, add the missing sections to the existing doc in its style. To **link**, write nothing and point the Map at it.
    - Debt the human agreed to track becomes `gaps.md` entries, found by `setup`.
    - Flow docs are drafts: ask the human to correct them, because reviewers rely on them.
-3. **Reviewers:** one `.claude/agents/<area>-reviewer.md` per approved area. Its checklist is the area pack's review brief, rewritten with this project's paths, flows and names. Its "Read first" lists the flow docs, `security.md` and the project's review docs. Then `.claude/agents/architecture-reviewer.md`, with this project's component docs. Keep an existing agent file with the same name: show it, and extend it only if the human agrees.
+3. **Reviewers:** one `.claude/agents/<area>-reviewer.md` per approved area. Its checklist is the area pack's review brief, rewritten with this project's paths, flows and names. Its "Read first" lists the flow docs, `security.md` and the project's review docs. Then `.claude/agents/architecture-reviewer.md`, with this project's component docs. Keep an existing agent file with the same name; the Files table says whether to extend or link it.
 4. **Settings:** merge the ask rules into `.claude/settings.json` as [templates/settings.md](templates/settings.md) says. Read the file, keep every existing key, append only rules that aren't there, and never replace it. Merge approved deny rules into `permissions.deny` the same way.
 5. **Checks:** write the pre-commit config or git hook per [templates/pre-commit.md](templates/pre-commit.md). Merge each tool's config into the project's existing config file (extend its rule selection, keep its ignores). Add the boundary lint rule where approved, and record it in the component doc. For a CI step, show the commands to add to the pipeline the repo uses; edit a pipeline file only if the human asks.
-6. **Existing violations:** run each new check once on the whole repo. Where the pack names a native baseline, create it now. Where it doesn't, the check runs on changed files only: add one gap per tool with the count of existing violations. Never delete rules silently to get a green run.
+6. **Existing violations:** run each new check once on the whole repo.
+   - Clean today: it runs on all files, with no baseline and no gap.
+   - Violations, and the pack names a native baseline: create the baseline now.
+   - Violations, and no native baseline: the check runs on changed files only, and one gap per tool records the count of existing violations.
+   - Never delete rules silently to get a green run.
 7. **`AGENTS.md`:** fill [templates/agents-section.md](templates/agents-section.md), at most 120 lines, aiming for 100. The Rules come from `principles` and the project's own rules. The Map lists the docs and reviewers that exist, including the ones you linked. The Stack lists each technology, its version and its conventions file. If `AGENTS.md` has the markers, replace what's between them; if it exists without them, append the section; otherwise create it.
 8. **`CLAUDE.md` and `GEMINI.md`:** add `@AGENTS.md` as the first line if it is missing, creating the file if needed. Codex, Cursor and Copilot read `AGENTS.md` directly. Agents other than Claude Code ignore `.claude/settings.json`; for them the reviewers and the `AGENTS.md` rules carry the safeguard.
 
@@ -151,8 +155,10 @@ If `.housekeeper/` exists, the repo was set up with housekeeper 1.x. Read every 
 
 - profile.md migrates into the new docs: its reuse map becomes "Where things live" in `overview.md`, its layers become the component docs, its conventions go into the component docs' Conventions, and its packs table becomes the `AGENTS.md` Stack.
 - safeguards.json migrates into ask rules and reviewers: each area's `paths` become `Edit(/<pattern>)` rules, and each area gets a reviewer. A project doc in its `brief` (such as `docs/billing.md`) stays where it is and is linked from the reviewer's "Read first"; a brief under `.housekeeper/packs/` is folded into the checklist.
-- checks.json migrates into pre-commit hooks, one per check. Each baseline under `.housekeeper/baselines/` moves to the tool's native baseline where its pack names one. Where the tool has no native baseline, the hook runs on changed files only, and one entry per tool goes into `gaps.md` with the count of existing violations from the old baseline. That keeps commits from being wedged by old violations.
-- The packs folder migrates into `docs/conventions/`: each vendored pack becomes `docs/conventions/<id>.md` with the header line built from its frontmatter. Where the plugin's pack has a newer `checked` date, show the diff and offer the plugin's copy. Packs written by `clean-research` move as they are.
+- checks.json migrates into pre-commit hooks, one per check. Each baseline under `.housekeeper/baselines/` moves to the tool's native baseline where its pack names one. Where the old baseline holds violations and the tool has no native baseline, the hook runs on changed files only, and one entry per tool goes into `gaps.md` with the count of existing violations. An empty baseline means the check runs on all files. That keeps commits from being wedged by old violations.
+- The packs folder migrates by layer, as in "Where each pack layer lands". Technology packs and `clean-research` packs become `docs/conventions/<id>.md`, with the header line built from their frontmatter. Domain packs fold into `overview.md` and the component docs, area packs into their reviewers, and `principles` into the `AGENTS.md` Rules; none of them is copied.
+  - A replacement pack (frontmatter `replaces: <tech>`, such as a pack for an older major version) becomes `docs/conventions/<tech>.md`, named after the technology it replaces. Its header records its own id and range.
+  - Where the plugin's pack has a newer `checked` date, show the diff and offer the plugin's copy. Researched packs move as they are.
 - Remove the 1.x leftovers: the housekeeper hook entry in `.pre-commit-config.yaml` or `.git/hooks/pre-commit` that calls a script under `.housekeeper/`, the `.housekeeper/` lines in `.gitignore`, and the old section between the `AGENTS.md` markers, which the new section replaces.
 - Propose deleting `.housekeeper/`. Delete it (`git rm -r .housekeeper`) only after the human approves, and only after the new files are written.
 

@@ -116,3 +116,20 @@ test("clean-init: description triggers on set up housekeeper", () => {
   assert.match(description, /pack/);
   assert.ok(description.includes(".housekeeper/"));
 });
+
+test("clean-init: migration copies only technology packs, folds the rest, maps replacement packs", () => {
+  assert.match(migration, /Technology packs and `clean-research` packs become `docs\/conventions\/<id>\.md`/);
+  assert.match(migration, /Domain packs fold/);
+  assert.match(migration, /`replaces: <tech>`[\s\S]*docs\/conventions\/<tech>\.md/);
+});
+
+test("clean-init: proposal lists domain packs and gives every choice a default", () => {
+  const proposal = initBody.match(/^### 6\.[\s\S]*?(?=^### 7\.)/m)[0];
+  assert.match(proposal, /\*\*Stack and packs:\*\* first the domain pack for each component/);
+  assert.ok((proposal.match(/Default/gi) || []).length >= 5);
+  assert.match(initBody, /Write what was approved without asking again/);
+});
+
+test("clean-init: a check clean today gets no gap", () => {
+  assert.match(initBody, /Clean today: it runs on all files, with no baseline and no gap/);
+});
