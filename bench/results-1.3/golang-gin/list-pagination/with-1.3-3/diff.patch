@@ -70,39 +70,80 @@ index 590d6c3..7ca56f3 100644
  	}
  
 diff --git a/articles/routers.go b/articles/routers.go
-index 5a4c860..0a7c828 100644
+index 5a4c860..be5933b 100644
 --- a/articles/routers.go
 +++ b/articles/routers.go
-@@ -67,8 +67,11 @@ func ArticleList(c *gin.Context) {
+@@ -62,13 +62,48 @@ func ArticleCreate(c *gin.Context) {
+ 	c.JSON(http.StatusCreated, gin.H{"article": serializer.Response()})
+ }
+ 
++const (
++	defaultLimit = 20
++	maxLimit     = 100
++)
++
++// parsePagination reads and validates ?limit and ?offset. On invalid input it
++// writes a 422 naming every bad parameter and returns ok=false.
++func parsePagination(c *gin.Context) (limit, offset int, ok bool) {
++	limit, offset = defaultLimit, 0
++	errs := common.CommonError{Errors: map[string][]string{}}
++	if raw, present := c.GetQuery("limit"); present {
++		n, err := strconv.Atoi(raw)
++		if err != nil || n < 1 || n > maxLimit {
++			errs.Errors["limit"] = []string{"must be an integer between 1 and 100"}
++		} else {
++			limit = n
++		}
++	}
++	if raw, present := c.GetQuery("offset"); present {
++		n, err := strconv.Atoi(raw)
++		if err != nil || n < 0 {
++			errs.Errors["offset"] = []string{"must be an integer of 0 or more"}
++		} else {
++			offset = n
++		}
++	}
++	if len(errs.Errors) > 0 {
++		c.JSON(http.StatusUnprocessableEntity, errs)
++		return 0, 0, false
++	}
++	return limit, offset, true
++}
++
+ func ArticleList(c *gin.Context) {
+ 	//condition := ArticleModel{}
  	tag := c.Query("tag")
  	author := c.Query("author")
  	favorited := c.Query("favorited")
 -	limit := c.Query("limit")
 -	offset := c.Query("offset")
-+	limit, offset, errs := parsePagination(c)
-+	if len(errs.Errors) > 0 {
-+		c.JSON(http.StatusUnprocessableEntity, errs)
++	limit, offset, ok := parsePagination(c)
++	if !ok {
 +		return
 +	}
  	articleModels, modelCount, err := FindManyArticle(tag, author, limit, offset, favorited)
  	if err != nil {
  		c.JSON(http.StatusNotFound, common.NewError("articles", errors.New("Invalid param")))
-@@ -79,8 +82,11 @@ func ArticleList(c *gin.Context) {
+@@ -79,13 +114,15 @@ func ArticleList(c *gin.Context) {
  }
  
  func ArticleFeed(c *gin.Context) {
 -	limit := c.Query("limit")
 -	offset := c.Query("offset")
-+	limit, offset, errs := parsePagination(c)
-+	if len(errs.Errors) > 0 {
-+		c.JSON(http.StatusUnprocessableEntity, errs)
-+		return
-+	}
  	myUserModel := c.MustGet("my_user_model").(users.UserModel)
  	if myUserModel.ID == 0 {
  		c.AbortWithError(http.StatusUnauthorized, errors.New("{error : \"Require auth!\"}"))
+ 		return
+ 	}
++	limit, offset, ok := parsePagination(c)
++	if !ok {
++		return
++	}
+ 	articleUserModel := GetArticleUserModel(myUserModel)
+ 	articleModels, modelCount, err := articleUserModel.GetArticleFeed(limit, offset)
+ 	if err != nil {
 diff --git a/articles/unit_test.go b/articles/unit_test.go
-index f386ef0..e541ebb 100644
+index f386ef0..e22fe27 100644
 --- a/articles/unit_test.go
 +++ b/articles/unit_test.go
 @@ -221,41 +221,37 @@ func TestFindManyArticle(t *testing.T) {
@@ -181,7 +222,7 @@ index f386ef0..e541ebb 100644
  	asserts.NoError(err, "GetArticleFeed should succeed even with no followings")
  	asserts.Equal(0, count, "Count should be 0 with no followings")
  	asserts.NotNil(articles, "Articles should not be nil")
-@@ -1423,13 +1419,32 @@ func TestArticleListErrorHandling(t *testing.T) {
+@@ -1423,13 +1419,31 @@ func TestArticleListErrorHandling(t *testing.T) {
  
  	r := setupRouter()
  
@@ -189,114 +230,58 @@ index f386ef0..e541ebb 100644
 -	req, _ := http.NewRequest("GET", "/api/articles?limit=abc&offset=xyz", nil)
 -	w := httptest.NewRecorder()
 -	r.ServeHTTP(w, req)
-+	cases := []struct{ query, param string }{
++	cases := []struct{ query, field string }{
 +		{"limit=abc", "limit"},
-+		{"limit=0", "limit"},
 +		{"limit=-5", "limit"},
++		{"limit=0", "limit"},
 +		{"limit=101", "limit"},
 +		{"limit=100000", "limit"},
-+		{"offset=xyz", "offset"},
 +		{"offset=-1", "offset"},
++		{"offset=xyz", "offset"},
++		{"limit=", "limit"},
 +	}
 +	for _, tc := range cases {
 +		req, _ := http.NewRequest("GET", "/api/articles?"+tc.query, nil)
 +		w := httptest.NewRecorder()
 +		r.ServeHTTP(w, req)
-+
 +		asserts.Equal(http.StatusUnprocessableEntity, w.Code, tc.query)
-+		asserts.Contains(w.Body.String(), `"`+tc.param+`":[`, tc.query)
++		asserts.Contains(w.Body.String(), `"errors":{"`+tc.field+`"`, tc.query)
 +	}
-+
-+	for _, query := range []string{"", "limit=1", "limit=100&offset=0", "offset=3"} {
-+		req, _ := http.NewRequest("GET", "/api/articles?"+query, nil)
-+		w := httptest.NewRecorder()
-+		r.ServeHTTP(w, req)
  
 -	asserts.Equal(http.StatusOK, w.Code, "List with invalid params should still return 200")
 -	asserts.Contains(w.Body.String(), `"articles"`, "Response should contain articles array")
-+		asserts.Equal(http.StatusOK, w.Code, query)
-+		asserts.Contains(w.Body.String(), `"articles"`, query)
++	for _, q := range []string{"", "limit=1", "limit=100&offset=0", "offset=3"} {
++		req, _ := http.NewRequest("GET", "/api/articles?"+q, nil)
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, req)
++		asserts.Equal(http.StatusOK, w.Code, q)
++		asserts.Contains(w.Body.String(), `"articles"`, q)
 +	}
  }
  
  func TestArticleFeedErrorPath(t *testing.T) {
-@@ -1438,13 +1453,26 @@ func TestArticleFeedErrorPath(t *testing.T) {
+@@ -1438,13 +1452,20 @@ func TestArticleFeedErrorPath(t *testing.T) {
  	r := setupRouter()
  	user := createTestUser()
  
 -	// Test with invalid limit/offset
 -	req, _ := http.NewRequest("GET", "/api/articles/feed?limit=invalid&offset=invalid", nil)
-+	req, _ := http.NewRequest("GET", "/api/articles/feed?limit=invalid&offset=-1", nil)
++	for _, q := range []string{"limit=invalid&offset=invalid", "limit=0", "limit=101", "offset=-1"} {
++		req, _ := http.NewRequest("GET", "/api/articles/feed?"+q, nil)
++		common.HeaderTokenMock(req, user.ID)
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, req)
++		asserts.Equal(http.StatusUnprocessableEntity, w.Code, q)
++		asserts.Contains(w.Body.String(), `"errors"`, q)
++	}
++
++	req, _ := http.NewRequest("GET", "/api/articles/feed?limit=100&offset=0", nil)
  	common.HeaderTokenMock(req, user.ID)
  	w := httptest.NewRecorder()
  	r.ServeHTTP(w, req)
- 
+-
 -	asserts.Equal(http.StatusOK, w.Code, "Feed with invalid params should return 200")
-+	asserts.Equal(http.StatusUnprocessableEntity, w.Code, "Feed with invalid params should return 422")
-+	asserts.Contains(w.Body.String(), `"limit":[`)
-+	asserts.Contains(w.Body.String(), `"offset":[`)
-+
-+	req, _ = http.NewRequest("GET", "/api/articles/feed?limit=101", nil)
-+	common.HeaderTokenMock(req, user.ID)
-+	w = httptest.NewRecorder()
-+	r.ServeHTTP(w, req)
-+	asserts.Equal(http.StatusUnprocessableEntity, w.Code, "Feed limit above 100 should return 422")
-+
-+	req, _ = http.NewRequest("GET", "/api/articles/feed?limit=100&offset=0", nil)
-+	common.HeaderTokenMock(req, user.ID)
-+	w = httptest.NewRecorder()
-+	r.ServeHTTP(w, req)
 +	asserts.Equal(http.StatusOK, w.Code, "Feed with valid params should return 200")
  	asserts.Contains(w.Body.String(), `"articles"`, "Response should contain articles")
  }
  
-diff --git a/articles/validators.go b/articles/validators.go
-index ef0268d..6b921ae 100644
---- a/articles/validators.go
-+++ b/articles/validators.go
-@@ -1,6 +1,8 @@
- package articles
- 
- import (
-+	"strconv"
-+
- 	"github.com/gin-gonic/gin"
- 	"github.com/gosimple/slug"
- 	"github.com/gothinkster/golang-gin-realworld-example-app/common"
-@@ -84,6 +86,36 @@ func (s *ArticleUpdateValidator) invalidFields() []string {
- 	return fields
- }
- 
-+const (
-+	defaultLimit = 20
-+	maxLimit     = 100
-+)
-+
-+// parsePagination reads the limit and offset query parameters. Invalid values
-+// are reported per parameter in the RealWorld errors format instead of being
-+// replaced by defaults, so clients notice a mistyped page request.
-+func parsePagination(c *gin.Context) (limit, offset int, errs common.CommonError) {
-+	errs.Errors = map[string][]string{}
-+	limit, offset = defaultLimit, 0
-+	if raw, ok := c.GetQuery("limit"); ok {
-+		n, err := strconv.Atoi(raw)
-+		if err != nil || n < 1 || n > maxLimit {
-+			errs.Errors["limit"] = []string{"must be an integer between 1 and 100"}
-+		} else {
-+			limit = n
-+		}
-+	}
-+	if raw, ok := c.GetQuery("offset"); ok {
-+		n, err := strconv.Atoi(raw)
-+		if err != nil || n < 0 {
-+			errs.Errors["offset"] = []string{"must be an integer of 0 or more"}
-+		} else {
-+			offset = n
-+		}
-+	}
-+	return limit, offset, errs
-+}
-+
- type CommentModelValidator struct {
- 	Comment struct {
- 		Body string `form:"body" json:"body" binding:"required,max=2048"`

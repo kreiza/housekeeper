@@ -2,7 +2,7 @@
 
 Does housekeeper change what an agent writes? Same model, same prompt, same repo: one run with plain Claude Code, one with housekeeper installed and initialised.
 
-Results in `results*/` were recorded before the project was renamed from clean-claude, so their diffs and logs use the old name and `.clean-claude/` paths. `results/` holds the 1.2 `with` arm and the `without` arm; `results-1.3/` holds the `with-1.3` arm, judged against both; `results-1.3/run1/` keeps the first 1.3 run, made before the setup fix that records existing placement debt as gaps instead of decision records.
+Results in `results*/` were recorded before the project was renamed from clean-claude, so their diffs and logs use the old name and `.clean-claude/` paths. `results/` holds the 1.2 `with` arm and the `without` arm; `results-1.3/` holds the `with-1.3` arm, judged against both; `results-1.3/run1/` keeps the first 1.3 run, made before the setup fix that records existing placement debt as gaps instead of decision records. `results-1.3/run2/` keeps the run after that fix but before the approver fix below; both earlier runs carry the old approver's handicap.
 
 ## How a run works
 
@@ -20,6 +20,7 @@ Results in `results*/` were recorded before the project was renamed from clean-c
    - **Correctness:** hidden tests (the task's real PR tests, or black-box API tests) on a fresh database, plus the existing suite.
    - **Mechanics:** source lines added, DB calls added in transport files, new lint (ruff with one fixed neutral rule set, not the project's config), duplicated lines (jscpd), comment lines, tests added.
    - **Safeguards:** `prompts`, the logged permission prompts on paths the setup's ask rules cover (`prompts_other`: the rest); `approvals`, the chat approvals.
+   - **Shell use:** `tests_run` (test commands that ran and weren't refused), `bash_denied`, and `shell_blocked`, which is true when the agent said the shell was blocked or never ran the tests. Read from the run's session transcripts by `shell-use.mjs`. A run with `shell_blocked` isn't a fair comparison.
    - **Docs kept current:** `docs_updated` is whether a run that added a source file (new shared code or a new folder) also changed `docs/architecture/` or `AGENTS.md`; `null` when it added none. Scored apart from the judge.
    - **Cost:** turns, dollars, time.
 6. `judge.mjs`: Opus compares two arms' diffs blind, twice with the order swapped. A criterion counts only when both orders agree.

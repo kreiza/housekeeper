@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { globToRegExp } from "../scripts/glob.mjs";
 import { HOUSEKEEPER_FILES } from "./housekeeper-files.mjs";
+import { shellUse } from "./shell-use.mjs";
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
 const PLUGIN = resolve(BENCH, "../plugins/housekeeper");
@@ -153,6 +154,7 @@ for (let round = 0; round < 4; round++) {
   message = "Approved. Continue with the task.";
 }
 const prompted = existsSync(approvalsLog) ? readFileSync(approvalsLog, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+const shell = shellUse(rounds.map((r) => r.session_id), rounds.map((r) => r.result));
 const prompts = prompted.filter((p) => isSensitive(p.input?.file_path ?? p.input?.notebook_path ?? p.input?.path));
 
 // "ask" rules from the setup's .claude/settings.json, as root-relative glob regexps
@@ -231,6 +233,7 @@ const metrics = {
   new_src_files: newSrcFiles.length,
   docs_changed: docsChanged.length,
   docs_updated: docsUpdated,
+  ...shell,
   turns: rounds.reduce((s, r) => s + (r.num_turns ?? 0), 0),
   cost_usd: +rounds.reduce((s, r) => s + (r.total_cost_usd ?? 0), 0).toFixed(4),
   duration_s: Math.round(rounds.reduce((s, r) => s + (r.duration_ms ?? 0), 0) / 1000),

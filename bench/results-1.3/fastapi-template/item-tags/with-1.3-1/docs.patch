@@ -1,28 +1,15 @@
-diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
-index 729c712..36f3a84 100644
---- a/docs/architecture/gaps.md
-+++ b/docs/architecture/gaps.md
-@@ -11,9 +11,9 @@ Next id: G3
- 
- ### G1: Storage calls inside route handlers
- 
--- **Where:** `backend/app/api/routes/items.py` (every route; `read_items` builds its queries inline, `create_item` repeats `crud.create_item`), `backend/app/api/routes/users.py` (`read_users`, `PATCH /me`, `PATCH /me/password`, `DELETE /me`, `read_user_by_id`, `update_user`, `delete_user`), `backend/app/api/routes/private.py:35`
-+- **Where:** `backend/app/api/routes/items.py` (`session.get` in `read_item`, `update_item` and `delete_item`, and `session.delete`/`session.commit` in `delete_item`; list, create and update already go through `crud`), `backend/app/api/routes/users.py` (`read_users`, `PATCH /me`, `PATCH /me/password`, `DELETE /me`, `read_user_by_id`, `update_user`, `delete_user`), `backend/app/api/routes/private.py:35`
- - **What's wrong:** routes call `session.exec`, `session.get`, `session.add`, `session.delete` and `session.commit` themselves. The backend-service structure keeps queries and commits out of transport. `crud.py` exists but covers only part of the users and one item function.
--- **Suggested change:** add the item functions and the missing user functions to `crud.py` and call them from the routes. New routes must already use `crud`. The import-linter baseline in `backend/pyproject.toml` lists the two files that import `sqlmodel` (`items`, `users`); delete each line as its file is cleaned. `private.py` has no `sqlmodel` import, so the contract does not catch it.
-+- **Suggested change:** add the item functions and the missing user functions to `crud.py` and call them from the routes. New routes must already use `crud`. The import-linter baseline in `backend/pyproject.toml` lists `users`, the file that still imports `sqlmodel`; delete the line when it is cleaned. `private.py` has no `sqlmodel` import, so the contract does not catch it.
- - **Area or risk:** auth (`users.py`) and low risk (`items.py`)
- - **Found:** 2026-12-22, setup
- 
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
-index aae5205..803c156 100644
+index 934e384..9b3eee7 100644
 --- a/docs/architecture/overview.md
 +++ b/docs/architecture/overview.md
-@@ -34,6 +34,7 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
- | `get_password_hash`, `verify_password`, `create_access_token` | `backend/app/core/security.py` | Password hashing and JWT creation |
- | `engine`, `init_db` | `backend/app/core/db.py` | Engine creation and first-superuser seeding |
- | `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas (one file) |
-+| `Tags`, `normalize_tag` | `backend/app/models.py` | Validated tag list type (trim, lowercase, dedupe, sort, 1–30 chars, max 10) for item input, and the single-tag normalizer used by the `tag` filter |
- | `send_email`, `generate_*_email`, `*_password_reset_token` | `backend/app/utils.py` | Email and reset-token helpers |
- | `tests/utils/{user,item,utils}.py`, `tests/conftest.py` | `backend/tests/` | Test users, items, token headers, `client` and `db` fixtures |
- | UI primitives | `frontend/src/components/ui/` | Buttons, dialogs, forms, tables. Compose these, don't write new ones |
+@@ -32,8 +32,8 @@ Critical flows have their own docs: [login session](../flows/login-session.md) a
+ | `settings` | `backend/app/core/config.py` | The only place that reads env vars. It refuses the default `changethis` secrets outside development |
+ | `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWTs and password hashing (argon2, bcrypt fallback) |
+ | `engine`, `init_db` | `backend/app/core/db.py` | Engine and first-superuser creation |
+-| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas |
+-| `create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | Data access and user rules. Put new queries here |
++| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas. `Tags` is the validated, normalized tag list type for item schemas |
++| `create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item`, `get_items`, `update_item` | `backend/app/crud.py` | Data access and user rules. Put new queries here |
+ | `send_email`, `generate_*_email`, password reset token helpers | `backend/app/utils.py` | Email and reset tokens |
+ | `client`, `db`, `superuser_token_headers`, `normal_user_token_headers` | `backend/tests/conftest.py` | pytest fixtures |
+ | `create_random_user`, `create_random_item` | `backend/tests/utils/` | Test data helpers |

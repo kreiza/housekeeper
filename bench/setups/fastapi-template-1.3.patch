@@ -1,35 +1,36 @@
-From 17f27d69f67fe61a93861164f07bca324790073f Mon Sep 17 00:00:00 2001
+From 321d79d48000644f8aabc15f5c6874e1da93e170 Mon Sep 17 00:00:00 2001
 From: bench <bench@example.invalid>
-Date: Tue, 22 Dec 2026 14:21:34 -0500
+Date: Tue, 22 Dec 2026 15:03:06 -0500
 Subject: [PATCH] housekeeper 1.3 setup
 
 ---
- .claude/agents/architecture-reviewer.md |  40 ++++++++
- .claude/agents/auth-reviewer.md         |  51 ++++++++++
- .claude/agents/migrations-reviewer.md   |  48 ++++++++++
- .claude/settings.json                   |  14 +++
- AGENTS.md                               |  71 ++++++++++++++
+ .claude/agents/architecture-reviewer.md |  41 ++++++++
+ .claude/agents/auth-reviewer.md         |  50 ++++++++++
+ .claude/agents/migrations-reviewer.md   |  46 +++++++++
+ .claude/settings.json                   |  19 ++++
+ AGENTS.md                               |  70 ++++++++++++++
  CLAUDE.md                               |   1 +
  GEMINI.md                               |   1 +
- backend/pyproject.toml                  |  18 ++++
- docs/architecture/backend.md            |  45 +++++++++
- docs/architecture/frontend.md           |  33 +++++++
- docs/architecture/gaps.md               |  26 ++++++
- docs/architecture/overview.md           |  42 +++++++++
- docs/architecture/security.md           |  38 ++++++++
- docs/architecture/testing.md            |  32 +++++++
+ backend/pyproject.toml                  |  25 +++++
+ docs/architecture/backend.md            |  43 +++++++++
+ docs/architecture/frontend.md           |  40 ++++++++
+ docs/architecture/gaps.md               |  18 ++++
+ docs/architecture/overview.md           |  50 ++++++++++
+ docs/architecture/security.md           |  35 +++++++
+ docs/architecture/testing.md            |  33 +++++++
  docs/conventions/docker.md              |  74 +++++++++++++++
  docs/conventions/fastapi.md             | 119 ++++++++++++++++++++++++
- docs/conventions/github-actions.md      |  56 +++++++++++
+ docs/conventions/github-actions.md      |  58 ++++++++++++
  docs/conventions/postgresql.md          |  54 +++++++++++
  docs/conventions/pydantic.md            |  74 +++++++++++++++
  docs/conventions/python.md              |  75 +++++++++++++++
- docs/conventions/react.md               |  97 +++++++++++++++++++
- docs/conventions/sqlmodel.md            |  31 ++++++
- docs/conventions/typescript.md          | 107 +++++++++++++++++++++
- docs/flows/login-session.md             |  42 +++++++++
+ docs/conventions/react.md               |  98 +++++++++++++++++++
+ docs/conventions/sqlmodel.md            |  42 +++++++++
+ docs/conventions/typescript.md          | 108 +++++++++++++++++++++
+ docs/flows/login-session.md             |  43 +++++++++
  docs/flows/password-reset.md            |  40 ++++++++
- 25 files changed, 1229 insertions(+)
+ uv.lock                                 |  70 ++++++++++++++
+ 26 files changed, 1327 insertions(+)
  create mode 100644 .claude/agents/architecture-reviewer.md
  create mode 100644 .claude/agents/auth-reviewer.md
  create mode 100644 .claude/agents/migrations-reviewer.md
@@ -57,10 +58,10 @@ Subject: [PATCH] housekeeper 1.3 setup
 
 diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
 new file mode 100644
-index 0000000..a6f2a5e
+index 0000000..442a61b
 --- /dev/null
 +++ b/.claude/agents/architecture-reviewer.md
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +---
 +name: architecture-reviewer
 +description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
@@ -79,12 +80,13 @@ index 0000000..a6f2a5e
 +
 +## Checklist
 +
-+- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction? In the backend, does a new or changed route call `crud` instead of using `session` for queries, adds, deletes or commits? In the frontend, does `components/ui/` stay free of features and the client?
-+- **Reuse:** does the change add a helper, type, model, dependency alias or UI primitive that "Where things live" or the code already has? Search by name and by concept before reporting.
++- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction? Does a new query live in `backend/app/crud.py` rather than in a route (G1)?
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
 +- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
-+- **Duplication:** is a rule (an ownership check, a status transition, a permission check) now in two places?
-+- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry? Does it remove a line from the import-linter `ignored_imports` when it cleans a file?
-+- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc? Was the generated frontend client regenerated if the API changed, never edited by hand?
++- **Duplication:** is a rule (an ownership check, a status code, a password rule) now in two places?
++- **Gaps:** does the change fix a gap without deleting its entry (and its import-linter `ignored_imports` line), or add debt without a new entry?
++- **Generated code:** are `frontend/src/client/**` and `routeTree.gen.ts` regenerated rather than edited, after any API change?
++- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
 +- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ?
 +
 +## Output format
@@ -96,24 +98,24 @@ index 0000000..a6f2a5e
 +Example:
 +
 +```text
-+1. blocking: backend/app/api/routes/tags.py:22: the new route calls session.exec(select(Tag)) itself. Add get_tags to crud.py and call it. This also adds a new case of gap G1.
-+2. non-blocking: docs/architecture/overview.md: the new app/services/ module is missing from "Where things live".
++1. non-blocking: backend/app/api/routes/items.py:70: adds another inline query to a route, known as gap G1. Add the query to crud.py and call it from the route.
++2. non-blocking: docs/architecture/overview.md: the new backend/app/services/ module is missing from "Where things live".
 +
-+Verdict: BLOCK
++Verdict: OK with notes
 +```
 diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
 new file mode 100644
-index 0000000..1d2933e
+index 0000000..045dcee
 --- /dev/null
 +++ b/.claude/agents/auth-reviewer.md
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,50 @@
 +---
 +name: auth-reviewer
-+description: Reviews a plan or diff that touches auth (backend/app/core/security.py, backend/app/api/deps.py, backend/app/api/routes/login.py, and authenticate in backend/app/crud.py). Use before planning a change there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches auth (backend/app/core/security.py, backend/app/api/deps.py, backend/app/api/routes/login.py, frontend/src/hooks/useAuth.ts). Use before planning a change there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **auth** in this repository: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`, and `authenticate` in `backend/app/crud.py`. Also review every new route anywhere in `backend/app/api/routes/` that an outside caller can invoke. You read code and docs; you never edit files.
++You review changes to **auth** in this repository: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`, `frontend/src/hooks/useAuth.ts`. Also review any new route anywhere that returns or changes user data, and changes to `crud.authenticate`, `crud.update_user`, the reset-token helpers in `backend/app/utils.py` and the secret checks in `backend/app/core/config.py`. You read code and docs; you never edit files.
 +
 +## Read first
 +
@@ -121,28 +123,27 @@ index 0000000..1d2933e
 +2. `docs/flows/login-session.md` and `docs/flows/password-reset.md`: the states, transitions and invariants this area must keep.
 +3. `docs/architecture/security.md`: trust boundaries, secrets and the permission model.
 +4. `docs/decisions/`: an exception recorded there is not a finding.
++5. `docs/architecture/gaps.md`: G1 (inline queries in routes) is known; say whether the change makes it worse.
 +
 +Then read the changed code and the code that calls it.
 +
 +## Checklist
 +
-+A "no" is blocking unless a decision records an exception.
-+
-+- Are passwords hashed only through `get_password_hash` and checked through `verify_password` in `core/security.py` (argon2, then bcrypt through `pwdlib`), with no new hashing scheme, and is the hash upgraded on login?
-+- Does JWT verification pin `algorithms=[security.ALGORITHM]` and keep `exp` required, never taking the algorithm from the token?
-+- Does `get_current_user` still load the user from the database and reject inactive users, and does `get_current_active_superuser` still check `is_superuser`?
-+- Does every new or changed route that takes an id (`/{id}`, `/{user_id}`) check that the caller owns the row or is a superuser, before returning or changing it? Is the query scoped, not filtered after loading? (Look for IDOR.)
-+- Is every new route either behind `CurrentUser` or the superuser dependency, or deliberately public and listed in `docs/architecture/security.md`?
-+- Do login, signup and password recovery still give the same response for existing and unknown accounts, and does `crud.authenticate` still verify the dummy hash when the user is missing?
-+- Is the reset token still kept apart from the access token: different `sub`, and neither accepted where the other is expected?
-+- Do passwords, tokens, reset links and the `Authorization` header stay out of logs, error messages and exceptions?
-+- Do secrets come only from `settings`, with no `os.environ`, no literal secret and no `changethis` default accepted outside development?
-+- Are comparisons of tokens or codes constant-time, and is randomness from `secrets`, never `random` or `uuid1`?
-+- Is CORS still limited to `settings.FRONTEND_HOST`, and is no redirect target taken from user input without an allowlist?
-+- Is there a new rate limit, or is the missing one still the known gap? A change must not make brute force easier.
++- Are passwords hashed only through `get_password_hash` / `verify_password` (argon2 with bcrypt fallback), with no other hash or home-made salt?
++- Is a stale hash replaced on successful login, and does `crud.authenticate` still verify a dummy hash for unknown users?
++- Do passwords, tokens, reset links and `SECRET_KEY` stay out of logs, error messages and responses?
++- Does `jwt.decode` still pin `algorithms=[security.ALGORITHM]`, and does every issued token carry `exp`?
++- Does every new or changed route depend on `CurrentUser` or `get_current_active_superuser`, unless it is intentionally public (login, sign-up, password recovery)?
++- Does a route taking an id (`/{id}`) check that the caller owns the resource or is a superuser (no IDOR)? Are list queries scoped to the owner unless superuser?
++- Is `is_superuser` or `is_active` settable only by superusers? Do `UserRegister` and `UserUpdateMe` still exclude these fields (no mass assignment)?
++- Do login and password recovery answer the same way for unknown and known emails, and does reset use the same error for an unknown user and a bad token?
++- Do secrets, tokens or random values come from `secrets` or the JWT library, not `random`? Is there any new token or code comparison with `==` instead of a constant-time compare?
++- Is `SECRET_KEY` read only through `settings`, and do the `changethis` checks in `core/config.py` still reject default secrets outside development?
++- Do the `/private/*` routes stay mounted only when `FASTAPI_ENV == "development"`?
++- Does the frontend keep the token only where `useAuth` puts it, and treat UI hiding as UX, not authorisation?
 +- Does every invariant in `docs/flows/login-session.md` and `docs/flows/password-reset.md` still hold after the change?
-+- Is each new transition listed in the flow doc, or does the change update the doc?
-+- Do the tests cover the new behaviour, including the forbidden path (another user's resource gives 403 or 404), expired and tampered tokens, and the failure path?
++- Is each new transition listed in the flow docs, or does the change update them?
++- Do the tests cover the new behaviour, including another user's resource returning 403/404, expired and tampered tokens, and the inactive-user path?
 +
 +## Output format
 +
@@ -153,50 +154,48 @@ index 0000000..1d2933e
 +Example:
 +
 +```text
-+1. blocking: backend/app/api/routes/items.py:106: delete_item fetches by id and deletes without the owner check, so any user can delete another user's item. Add the ownership check before the delete.
-+2. non-blocking: backend/app/api/routes/login.py:34: the error text differs from the inactive-user branch. Keep both messages generic.
++1. blocking: backend/app/api/routes/items.py:60: the new route fetches an item by id without the owner-or-superuser check, so any user can read another user's item. Add the same check as read_item.
++2. non-blocking: backend/app/api/routes/login.py:34: the new error message differs for inactive users. Keep it generic.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
 new file mode 100644
-index 0000000..45d980a
+index 0000000..53b2340
 --- /dev/null
 +++ b/.claude/agents/migrations-reviewer.md
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,46 @@
 +---
 +name: migrations-reviewer
-+description: Reviews a plan or diff that touches migrations (backend/app/alembic/**) and any change to backend/app/models.py that should have produced one. Use before planning a change there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches migrations (backend/app/alembic/versions/, backend/app/alembic/env.py, backend/alembic.ini) or a model change in backend/app/models.py that needs one. Use before planning a change there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **migrations** in this repository: `backend/app/alembic/**`, and every table change in `backend/app/models.py` that needs a migration. You read code and docs; you never edit files.
++You review changes to **migrations** in this repository: `backend/app/alembic/versions/*.py`, `backend/app/alembic/env.py`, `backend/alembic.ini`. Also review any change to the tables in `backend/app/models.py`, because it should come with a revision. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
-+2. `docs/conventions/postgresql.md`: the schema rules (constraints, money, time, indexes).
-+3. `docs/architecture/backend.md`: where models and migrations sit.
++2. `docs/conventions/postgresql.md` and `docs/conventions/sqlmodel.md`: column types, constraints and datetimes.
++3. `docs/architecture/backend.md`: models and migration conventions.
 +4. `docs/decisions/`: an exception recorded there is not a finding.
 +
-+Then read the changed migration and the models it should match.
++Then read the changed revision, the model change behind it, and the latest existing revision.
 +
 +## Checklist
 +
-+A "no" is blocking unless a decision records an exception.
-+
-+- Does `downgrade()` really reverse `upgrade()`? If it can't (dropped data, lossy type change), does it fail loudly with a comment saying why? An empty `downgrade()` is a finding.
-+- Does the migration lose no data: no drop or rename of a column or table, no narrowing of a type, and no `NOT NULL` on a populated column, without a backfill and a stated plan for existing rows? Is a rename an `op.alter_column`/rename, not a drop plus add?
-+- Was the autogenerated output reviewed: no spurious drops, server defaults present, constraints named, and no enum or type change it can't detect?
-+- Do indexes on populated tables use `CREATE INDEX CONCURRENTLY` (outside the transaction), and is `NOT NULL` staged (nullable, backfill, `CHECK ... NOT VALID`, validate, set) and FKs added `NOT VALID` then validated, when the table is large?
-+- Is any data backfill separate from the schema change, batched, safe to re-run, and free of imports of the current `app.models` (use SQL or table stubs)?
-+- For the change, is the deploy order stated: expand before the code that uses it, contract after no running code depends on the old shape? Do old and new code both work against the new schema mid-rollout?
-+- Is the history linear: the new revision's `down_revision` is the current head, with no branches?
-+- Do defaults and constraints live in the database (server defaults, named `UNIQUE`, `CHECK`, FK), not only in the model?
-+- Does the model change in `models.py` match the migration, so `alembic revision --autogenerate` would find no difference?
-+- Is an already-applied migration left unedited, with the fix as a new revision?
-+- Are new timestamps `timestamptz`, money `numeric` or integer minor units with a currency, and every FK used for lookups indexed?
-+- Do the tests still pass against the migrated schema?
++- Does `downgrade()` really reverse `upgrade()`? If it can't (dropped data, lossy type change), does it fail loudly with a comment? Is an empty `downgrade()` a finding?
++- Does the change drop, rename or narrow a column or table, or add `NOT NULL` to a populated column, without a backfill and a plan for existing rows? Is a rename written as `op.alter_column(..., new_column_name=...)` rather than drop + add?
++- Was the autogenerated output reviewed: no spurious drops, server defaults present, constraints named, nothing missed (enums, types)?
++- Does the new revision's `down_revision` point at the current single head, with no branched history?
++- Is an already-applied revision left unedited, with the fix in a new revision?
++- Are indexes on populated tables built without blocking writes (`postgresql_concurrently=True` inside an autocommit block)? Is `NOT NULL` staged and are foreign keys added `NOT VALID` then validated on big tables?
++- Are data backfills separate from schema changes, batched, idempotent, and written in SQL or table stubs rather than importing `app.models`?
++- Is the deploy order stated? Expand changes ship before the code that uses them; contract changes ship after nothing depends on the old shape. Do old and new code both work against the new schema?
++- Do foreign keys have `ondelete` behaviour that matches the model's `cascade_delete`, and are lookup foreign keys (`owner_id`) indexed?
++- Are timestamps timezone-aware and IDs UUIDs, as in the existing revisions?
++- Does `env.py` still import all table models so autogenerate sees them, and still read the URL from `settings`?
++- Do the tests (`backend/tests/`) still run against the migrated schema, and does the change avoid `create_all` at startup?
 +
 +## Output format
 +
@@ -207,37 +206,42 @@ index 0000000..45d980a
 +Example:
 +
 +```text
-+1. blocking: backend/app/alembic/versions/ab12cd34ef56_add_status.py:20: adds `status` as NOT NULL with no default to a populated table, so the upgrade fails on existing rows. Add it nullable, backfill, then set NOT NULL.
-+2. non-blocking: backend/app/alembic/versions/ab12cd34ef56_add_status.py:31: the index is unnamed. Name it.
++1. blocking: backend/app/alembic/versions/ab12cd34_rename_title.py:20: the column rename is written as drop_column + add_column, which loses the data. Use op.alter_column with new_column_name.
++2. non-blocking: backend/app/alembic/versions/ab12cd34_rename_title.py:30: downgrade() is empty. Reverse the rename.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/settings.json b/.claude/settings.json
 new file mode 100644
-index 0000000..9b386b3
+index 0000000..ba533d8
 --- /dev/null
 +++ b/.claude/settings.json
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,19 @@
 +{
 +  "permissions": {
 +    "ask": [
 +      "Edit(/backend/app/core/security.py)",
 +      "Edit(/backend/app/api/deps.py)",
 +      "Edit(/backend/app/api/routes/login.py)",
-+      "Edit(/backend/app/alembic/**)"
++      "Edit(/frontend/src/hooks/useAuth.ts)",
++      "Edit(/backend/app/alembic/versions/*.py)",
++      "Edit(/backend/app/alembic/env.py)",
++      "Edit(/backend/alembic.ini)"
 +    ],
 +    "deny": [
 +      "Read(/.env)",
-+      "Edit(/.env)"
++      "Edit(/.env)",
++      "Read(/frontend/.env)",
++      "Edit(/frontend/.env)"
 +    ]
 +  }
 +}
 diff --git a/AGENTS.md b/AGENTS.md
 new file mode 100644
-index 0000000..d048bc5
+index 0000000..ec3c3fc
 --- /dev/null
 +++ b/AGENTS.md
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,70 @@
 +<!-- housekeeper:start -->
 +## housekeeper
 +
@@ -249,57 +253,56 @@ index 0000000..d048bc5
 +- Put code in the layer or module the component doc says, and depend only in the directions it allows.
 +- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
 +- Keep one rule in one place, but don't merge code that only looks alike.
-+- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. Debt listed in `docs/architecture/gaps.md` (inline queries in routes, G1) is not a pattern to follow: new queries go in `backend/app/crud.py`.
 +- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
 +- Before planning a change to a sensitive area, run its reviewer on the plan.
 +- Run the checks before saying a change is done.
 +- Update the docs in the same change when structure, shared code or flows change.
 +- Comments say why, not what. No commented-out code.
-+- New backend routes call `crud` functions. Never put `session.exec`, `select`, `session.add` or `session.commit` in a route (existing routes that do are gap G1).
-+- Never read or edit `.env*` files.
-+- `frontend/src/client/` and `frontend/src/routeTree.gen.ts` are generated. Don't edit them by hand.
++- After changing routes or models, regenerate the client with `bash ./scripts/generate-client.sh`. Never edit `frontend/src/client/**` or `frontend/src/routeTree.gen.ts` by hand.
++- Never read or edit `.env` or `frontend/.env`.
 +
 +### Map
 +
-+- `docs/architecture/overview.md`: what the system is, its two components, the main data flow, and "Where things live".
-+- `docs/architecture/backend.md`: backend layers, allowed dependencies and conventions.
-+- `docs/architecture/frontend.md`: frontend layers, allowed dependencies and conventions.
++- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
++- `docs/architecture/backend.md`: FastAPI layers, allowed dependencies and conventions.
++- `docs/architecture/frontend.md`: React app layers, conventions and the email package.
 +- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
 +- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
 +- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
-+- `docs/flows/login-session.md`, `docs/flows/password-reset.md`: states, transitions and invariants of the auth flows.
++- `docs/flows/login-session.md`, `docs/flows/password-reset.md`: states and invariants of the auth flows.
++- `docs/decisions/`: deliberate choices that look wrong. None recorded yet.
 +- `docs/conventions/`: the idioms for each technology in the stack.
-+- `README.md`, `CONTRIBUTING.md`, `development.md`, `deployment.md`: the project's own setup, contribution and deploy docs.
++- `README.md`, `development.md`, `deployment.md`, `deployment-docker-compose.md`, `CONTRIBUTING.md`: the project's own setup, deploy and contribution docs.
 +- `.claude/agents/auth-reviewer.md`, `.claude/agents/migrations-reviewer.md`: review plans and diffs that touch those areas.
 +- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
 +
 +### Stack
 +
-+- `Python 3.14`: `docs/conventions/python.md`
-+- `FastAPI >=0.141`: `docs/conventions/fastapi.md`
-+- `Pydantic >=2.13`: `docs/conventions/pydantic.md`
-+- `SQLModel 0.0.50`: `docs/conventions/sqlmodel.md`
-+- `PostgreSQL (psycopg 3)`: `docs/conventions/postgresql.md`
-+- `Docker / Compose`: `docs/conventions/docker.md`
-+- `GitHub Actions`: `docs/conventions/github-actions.md`
-+- `TypeScript 6`: `docs/conventions/typescript.md`
-+- `React 19`: `docs/conventions/react.md`
++- `python 3.14`: `docs/conventions/python.md`
++- `fastapi 0.141`: `docs/conventions/fastapi.md`
++- `sqlmodel 0.0.46`: `docs/conventions/sqlmodel.md`
++- `pydantic 2.13`: `docs/conventions/pydantic.md`
++- `postgresql (psycopg 3.3)`: `docs/conventions/postgresql.md`
++- `typescript 6.0`: `docs/conventions/typescript.md`
++- `react 19.3`: `docs/conventions/react.md`
++- `docker`: `docs/conventions/docker.md`
++- `github-actions`: `docs/conventions/github-actions.md`
 +
 +### Sensitive areas
 +
-+- `auth`: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py` (and `authenticate` in `backend/app/crud.py`). Reviewer `auth-reviewer`; flows `docs/flows/login-session.md`, `docs/flows/password-reset.md`.
-+- `migrations`: `backend/app/alembic/**`. Reviewer `migrations-reviewer`.
++- `auth`: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`, `frontend/src/hooks/useAuth.ts`. Reviewer `auth-reviewer`; flows `docs/flows/login-session.md`, `docs/flows/password-reset.md`.
++- `migrations`: `backend/app/alembic/versions/*.py`, `backend/app/alembic/env.py`, `backend/alembic.ini`. Reviewer `migrations-reviewer`.
 +
 +Before changing these, run the area's reviewer on the plan and ask the human to approve the plan. In Claude Code, each edit to these paths also asks first.
 +
 +### Checks
 +
-+Run from the repo root unless noted. Nothing runs automatically on commit.
-+- Lint and format: `uv run ruff check backend/app && uv run ruff format --check backend/app`
-+- Types: `uv run mypy backend/app && uv run ty check backend/app`
-+- Layering: `cd backend && uv run lint-imports`
-+- Frontend: `cd frontend && npm run lint && npm run build`
-+- Tests: `bash scripts/test.sh` (see `docs/architecture/testing.md`)
++- Backend: `uv run ruff check backend`, `uv run ruff format --check backend`, `uv run mypy backend/app`, `uv run ty check backend/app`
++- Layering: `uv run --directory backend lint-imports` (routes must not import `sqlmodel`; baseline in `backend/pyproject.toml`)
++- Frontend: `bun run lint`; tests: `bash scripts/test.sh` (see `docs/architecture/testing.md`)
++- Workflows: `uv run zizmor .`; typos: `typos`
++- These checks aren't wired into a hook or CI by housekeeper. The repo's own `.pre-commit-config.yaml` still runs its existing hooks.
 +
 +### Skills
 +
@@ -324,39 +327,48 @@ index 0000000..43c994c
 @@ -0,0 +1 @@
 +@AGENTS.md
 diff --git a/backend/pyproject.toml b/backend/pyproject.toml
-index 7892d50..ec299a2 100644
+index 7892d50..4a8e580 100644
 --- a/backend/pyproject.toml
 +++ b/backend/pyproject.toml
 @@ -27,6 +27,7 @@ dev = [
      "ty>=0.0.25",
      "ruff<1.0.0,>=0.16.0",
      "coverage<8.0.0,>=7.4.3",
-+    "import-linter>=2.18,<3.0.0",
++    "import-linter>=2.18",
  ]
  
  [build-system]
-@@ -59,11 +60,28 @@ ignore = [
-     "W191",  # indentation contains tabs
-     "B904",  # Allow raising exceptions without from e, for HTTPException
+@@ -53,6 +54,7 @@ select = [
+     "ARG001", # unused arguments in functions
+     "T201",   # print statements are not allowed
  ]
-+extend-select = ["FAST"]  # FastAPI rules: redundant response_model, non-Annotated Depends, unused path params
- 
- [tool.ruff.lint.pyupgrade]
++extend-select = ["FAST"]  # FastAPI: redundant response_model, non-Annotated Depends, unused path params
+ ignore = [
+     "E501",  # line too long, handled by black
+     "B008",  # do not perform function calls in argument defaults
+@@ -64,6 +66,29 @@ ignore = [
  # Preserve types, even if a file imports `from __future__ import annotations`.
  keep-runtime-typing = true
  
++[tool.ruff.lint.flake8-bugbear]
++# Keeps B008 from flagging `= Depends(...)` defaults
++extend-immutable-calls = [
++    "fastapi.Depends", "fastapi.Security", "fastapi.Query", "fastapi.Path", "fastapi.Body",
++    "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
++]
++
 +[tool.importlinter]
 +root_package = "app"
-+include_external_packages = true
++include_external_packages = true  # required to forbid sqlmodel
 +
 +[[tool.importlinter.contracts]]
-+name = "Routes don't touch the database"
++name = "Routes don't touch the database directly"
 +type = "forbidden"
 +source_modules = ["app.api.routes"]
-+forbidden_modules = ["sqlmodel", "sqlalchemy", "app.core.db"]
++forbidden_modules = ["sqlmodel", "app.core.db"]
 +allow_indirect_imports = true  # routes -> crud -> sqlmodel is the intended path
 +ignored_imports = [
-+    # Existing violations (gap G1 in docs/architecture/gaps.md). Delete each line as its file is cleaned.
++    # Existing violations, tracked as G1 in docs/architecture/gaps.md. Delete a line when it's fixed.
 +    "app.api.routes.items -> sqlmodel",
 +    "app.api.routes.users -> sqlmodel",
 +]
@@ -366,100 +378,105 @@ index 7892d50..ec299a2 100644
  dynamic_context = "test_function"
 diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
 new file mode 100644
-index 0000000..d6a3e4f
+index 0000000..08d1212
 --- /dev/null
 +++ b/docs/architecture/backend.md
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,43 @@
 +# Backend
 +
-+The FastAPI service in `backend/app/`: HTTP routes, JWT auth, SQLModel storage on PostgreSQL, Alembic migrations and email. It does not contain UI code.
++The FastAPI service in `backend/app`: the JSON API, the SQLModel tables, Alembic migrations and email sending. It does not render pages or hold UI logic; the built frontend is served from `backend/app/frontend` (`app.frontend(...)` in `main.py`).
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| transport | `app/api/routes/` | Route functions: parse input, check permissions, return a `*Public` model | `deps`, `crud`, `models`, `core.config`, `core.security`, `utils` |
-+| wiring | `app/api/deps.py`, `app/api/main.py` | `SessionDep`, `CurrentUser`, the superuser check, router assembly | `core`, `models` |
-+| storage | `app/crud.py` | User and item queries and commits, with `authenticate` | `core.security`, `models` |
-+| core | `app/core/` | `config` (settings), `db` (engine, seeding), `security` (hashing, JWT) | `models` (db only) |
-+| models | `app/models.py` | SQLModel tables and the API schemas | nothing in `app` |
-+| helpers | `app/utils.py` | Email and reset-token helpers | `core` |
-+| migrations | `app/alembic/` | Alembic env and versions | `models` |
-+
-+This project has no service layer. Rules that matter live in the route or in `crud.py`.
++| transport | `backend/app/api/routes/` | One `APIRouter` per feature (`items`, `users`, `login`, `utils`, `private`). Parses input, calls `crud`, shapes the response | `api.deps`, `crud`, `models`, `utils`, `core.config`, `core.security` |
++| wiring | `backend/app/api/deps.py`, `api/main.py` | `SessionDep`, `CurrentUser`, superuser dependency, router registration | `core`, `models` |
++| data access and rules | `backend/app/crud.py` | Queries and writes for users and items, password handling in `create_user`/`update_user`/`authenticate` | `models`, `core.security` |
++| models | `backend/app/models.py` | SQLModel tables plus `Create`/`Update`/`Public` schemas | nothing in `app` |
++| core | `backend/app/core/` | `config` (settings), `db` (engine, `init_db`), `security` (JWT, hashing) | `models` (db only) |
++| integrations | `backend/app/utils.py`, `email-templates/` | SMTP sending, email rendering, reset tokens | `core.config` |
++| migrations | `backend/app/alembic/` | Alembic env and versions | `models` |
 +
 +Never:
-+- `core/` and `models.py` import from `api/`.
-+- A route calls `session.exec`, `session.get`, `select(...)`, `session.add`, `session.delete` or `session.commit` itself. It calls a `crud` function. (Existing code does this: see G1. New code must not.)
++- `core`, `crud` and `models` import from `app.api`.
++- A route imports `sqlmodel` or `app.core.db` for new queries. Put the query in `crud.py` and call it.
 +
-+Enforced by: import-linter contract "Routes don't touch the database" in `backend/pyproject.toml` (`[tool.importlinter]`). Existing violations are the contract's `ignored_imports`. Run it by hand, as listed in `AGENTS.md` Checks. It catches only imports of `sqlmodel` or `app.core.db` in routes, not a `session.add` through `SessionDep`: reviewers check that.
++Enforced by: import-linter contract "Routes don't touch the database directly" in `backend/pyproject.toml` (`uv run --directory backend lint-imports`). Existing violations are listed in its `ignored_imports` and tracked as G1.
 +
 +## Conventions
 +
-+- `crud` functions take keyword-only arguments (`crud.create_user(session=session, user_create=...)`).
-+- Routes use the `SessionDep` and `CurrentUser` aliases from `deps.py`, never `Depends(get_db)` inline.
-+- Routes declare `response_model=` with a `*Public` model and annotate the return as `-> Any`. Routes that return a `Message` annotate `-> Message` instead. Keep this style; changing it project-wide is a `clean-audit` job.
-+- Routes raise `HTTPException` directly. There is no domain-error mapping layer. Keep it that way for new routes until the project adds one.
-+- Models are in one file, `app/models.py`, with a `Base`, `Create`, `Update`, `Public` family per entity. Don't return a `table=True` model without a `response_model`.
-+- IDs are `uuid.UUID`. Timestamps use `get_datetime_utc()` from `models.py`.
-+- Every table change is an Alembic migration in `app/alembic/versions/`.
-+- Failed logins and unknown reset emails answer in the same way for existing and unknown accounts (see [login-session](../flows/login-session.md)).
-+- `crud.authenticate` verifies a dummy hash when the user doesn't exist, to keep timing equal. Keep that.
-+- Config comes only from `settings`. `"changethis"` secrets are rejected outside `FASTAPI_ENV=development`.
++- **New queries go in `crud.py`**, called by routes with keyword arguments (`session=`, `email=`). `items.py` and `users.py` still hold inline queries (G1); don't copy that. Don't add to `private.py` either.
++- **`crud` functions commit themselves** (`create_user`, `update_user`, `create_item`). The project keeps this style; a multi-step change that must be atomic needs a new function that commits once. Changing the style is a project-wide job for `clean-audit`.
++- **Routes declare `response_model=` or a return type.** Several return `-> Any` with `response_model=` and that is the existing style.
++- **Routes raise `HTTPException` directly.** There are no domain errors or exception-handler table. Keep the same status codes: 400 for bad input, 403 for missing permission, 404 for missing resources.
++- **Every list and detail route on items checks ownership:** `current_user.is_superuser or item.owner_id == current_user.id`. A new resource route copies that check.
++- **Models:** `XBase` / `X(table=True)` / `XCreate` / `XUpdate` / `XPublic` / `XsPublic` (list wrapper with `data` and `count`). IDs are UUIDs. Timestamps use `get_datetime_utc`.
++- **Settings are read only through `settings`** (`core/config.py`). Never `os.environ` in other code.
++- **Schema changes need an Alembic revision** under `backend/app/alembic/versions/`. Never `create_all` at startup.
++- **`/private/*` routes only exist when `FASTAPI_ENV == "development"`** (`api/main.py`). They are for tests and local use.
++- **After changing the API** (routes, models), regenerate the frontend client with `bash ./scripts/generate-client.sh`.
 +
 +## Idioms
 +
-+- Thin routes and `Annotated` dependency aliases: see [docs/conventions/fastapi.md](../conventions/fastapi.md)
-+- Separate input and output schemas, v2 API: see [docs/conventions/pydantic.md](../conventions/pydantic.md)
-+- Session use, `exec`, `sqlmodel_update` and `exclude_unset`: see [docs/conventions/sqlmodel.md](../conventions/sqlmodel.md)
-+- Python style and the habits to avoid: see [docs/conventions/python.md](../conventions/python.md)
-+- Constraints, money and time types in the schema: see [docs/conventions/postgresql.md](../conventions/postgresql.md)
-+- Image and Compose files: see [docs/conventions/docker.md](../conventions/docker.md)
++- Thin routers and `Depends` aliases: see [fastapi](../conventions/fastapi.md#idioms)
++- Table and schema split, queries, sessions: see [sqlmodel](../conventions/sqlmodel.md#idioms)
++- Settings and schemas: see [pydantic](../conventions/pydantic.md#idioms)
++- Python habits: see [python](../conventions/python.md#llm-anti-patterns)
++- Column types and constraints: see [postgresql](../conventions/postgresql.md#idioms)
++- Images: see [docker](../conventions/docker.md#idioms)
 diff --git a/docs/architecture/frontend.md b/docs/architecture/frontend.md
 new file mode 100644
-index 0000000..6a074b1
+index 0000000..bfc7103
 --- /dev/null
 +++ b/docs/architecture/frontend.md
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,40 @@
 +# Frontend
 +
-+The React 19 single-page app in `frontend/src/`, built with Vite. It shows users and items and talks to the backend only through the generated API client.
++The React single-page app in `frontend/` (Vite, TanStack Router and Query, Tailwind, shadcn-style components, Biome) and the email templates in `packages/react-email/`. It holds no business rules the API doesn't also enforce.
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| routes | `src/routes/` | TanStack Router file-based routes: one module per screen. `_layout/` holds the logged-in screens. | components, hooks, client |
-+| feature components | `src/components/{Admin,Items,UserSettings,Sidebar,Common,Pending}/` | Components that know the domain | `ui`, hooks, client |
-+| design system | `src/components/ui/` | Radix and shadcn-style primitives (button, dialog, form, table...) | `lib/utils` only |
-+| hooks | `src/hooks/` | `useAuth`, toast, clipboard, mobile | client |
-+| data access | `src/client/` | Generated SDK and types (`*.gen.ts`) | nothing |
++| routes | `frontend/src/routes/` | File-based TanStack routes (`_layout/*`, `login`, `signup`, ...). `routeTree.gen.ts` is generated | components, hooks, client |
++| feature components | `frontend/src/components/{Admin,Items,UserSettings,Sidebar,Pending,Common}/` | Domain UI: tables, dialogs, forms | `ui`, hooks, client |
++| design system | `frontend/src/components/ui/` | shadcn-style primitives | nothing in the app |
++| hooks | `frontend/src/hooks/` | `useAuth`, `useCustomToast`, `useMobile`, `useCopyToClipboard` | client |
++| API client | `frontend/src/client/` | Generated SDK and types | nothing |
++| utils | `frontend/src/utils.ts`, `lib/utils.ts` | `handleError`, `cn` | - |
 +
 +Never:
-+- `ui/` imports a feature component, a hook that fetches, or `client`.
-+- Hand-edit anything under `src/client/` or `src/routeTree.gen.ts`. Regenerate with `npm run generate-client` (the pre-commit hook `generate-frontend-sdk` also does it when the backend changes).
++- Edit `frontend/src/client/**` or `routeTree.gen.ts` by hand; both are generated.
++- `ui/` imports from feature components, hooks or the client.
 +
-+Enforced by: nothing automatic beyond Biome (`npm run lint`). Reviewers check the layering.
++Enforced by: Biome (`bun run lint`, config `frontend/biome.json`). No import-boundary rule exists.
 +
 +## Conventions
 +
-+- Server data goes through TanStack Query hooks around the generated SDK. Components don't call `fetch` or `axios` directly.
-+- Forms use `react-hook-form` with `zod` and the `ui/form` components.
-+- Styling is Tailwind 4 classes through `cn()`, with the tokens in the theme. Don't use arbitrary values when a theme class exists.
-+- Use `ui/` primitives for any new dialog, button, input or table. Add a variant to the primitive instead of copying it.
-+- Toasts go through `useCustomToast`.
-+- Lint and format with Biome only. The ESLint config in the typescript and react convention files is not used here.
++- **API calls go through the generated client** (`LoginService`, `UsersService`, `ItemsService`) inside TanStack Query `useQuery`/`useMutation`. No raw `fetch`.
++- **Server state lives in Query.** Invalidate query keys (`["users"]`, `["items"]`, `["currentUser"]`) after mutations.
++- **Errors:** mutations use `onError: handleError.bind(showErrorToast)`.
++- **Forms** use the `ui/form` components (react-hook-form + zod).
++- **The access token is stored in `localStorage`** under `access_token` (`hooks/useAuth.ts`). Route guards use `isLoggedIn`.
++- **UI is composed from `components/ui/`.** Add new variants to the primitive, not a copy per feature.
++- **Format and lint with Biome**, not ESLint or Prettier.
++- **End-to-end tests** are Playwright specs in `frontend/tests/`.
++
++## Emails
++
++`packages/react-email/` holds the React Email sources (`emails/*.tsx`, shared `ui/`). `bun run email:export` writes the HTML into `backend/app/email-templates/`, which the backend renders with Jinja. Edit the `.tsx` source, then export; never edit the exported HTML.
 +
 +## Idioms
 +
-+- Hooks, derived state and keys: see [docs/conventions/react.md](../conventions/react.md)
-+- Types and boundaries: see [docs/conventions/typescript.md](../conventions/typescript.md)
++- Components, hooks, keys, effects: see [react](../conventions/react.md#idioms)
++- Types and promises: see [typescript](../conventions/typescript.md#idioms)
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
 new file mode 100644
-index 0000000..729c712
+index 0000000..b0ecfcb
 --- /dev/null
 +++ b/docs/architecture/gaps.md
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,18 @@
 +# Gaps
 +
 +Known debt and planned changes. One entry per gap.
@@ -469,153 +486,151 @@ index 0000000..729c712
 +- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
 +- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
 +
-+Next id: G3
++Next id: G2
 +
-+### G1: Storage calls inside route handlers
++### G1: Queries and writes inline in route handlers
 +
-+- **Where:** `backend/app/api/routes/items.py` (every route; `read_items` builds its queries inline, `create_item` repeats `crud.create_item`), `backend/app/api/routes/users.py` (`read_users`, `PATCH /me`, `PATCH /me/password`, `DELETE /me`, `read_user_by_id`, `update_user`, `delete_user`), `backend/app/api/routes/private.py:35`
-+- **What's wrong:** routes call `session.exec`, `session.get`, `session.add`, `session.delete` and `session.commit` themselves. The backend-service structure keeps queries and commits out of transport. `crud.py` exists but covers only part of the users and one item function.
-+- **Suggested change:** add the item functions and the missing user functions to `crud.py` and call them from the routes. New routes must already use `crud`. The import-linter baseline in `backend/pyproject.toml` lists the two files that import `sqlmodel` (`items`, `users`); delete each line as its file is cleaned. `private.py` has no `sqlmodel` import, so the contract does not catch it.
-+- **Area or risk:** auth (`users.py`) and low risk (`items.py`)
-+- **Found:** 2026-12-22, setup
-+
-+### G2: Ownership check repeated in item routes
-+
-+- **Where:** `backend/app/api/routes/items.py:56`, `:89`, `:109`
-+- **What's wrong:** `not current_user.is_superuser and item.owner_id != current_user.id` is copied in `read_item`, `update_item` and `delete_item`. A permission rule lives in three places, so a fourth route can miss it.
-+- **Suggested change:** one dependency or helper in `deps.py` that loads the item and checks ownership, used by all three.
-+- **Area or risk:** auth
++- **Where:** `backend/app/api/routes/items.py` (every handler), `backend/app/api/routes/users.py` (`read_users`, `update_user_me`, `update_password_me`, `delete_user_me`, `read_user_by_id`, `update_user`, `delete_user`), `backend/app/api/routes/private.py:29`
++- **What's wrong:** handlers call `session.exec`, `select(...)`, `session.get`, `session.add` and `session.commit` themselves (about 36 calls). The fastapi and backend-service rules put queries in `crud.py`; the "thin CRUD" exception needs a single crud call, not an inline query. `items.py` and `users.py` import `sqlmodel` directly, and are listed in the import-linter `ignored_imports` in `backend/pyproject.toml`.
++- **Suggested change:** move each query into `backend/app/crud.py` and call it from the route. Delete the matching `ignored_imports` line as each file is cleaned.
++- **Area or risk:** auth (the ownership checks in `items.py` and the superuser checks in `users.py` sit next to these queries)
 +- **Found:** 2026-12-22, setup
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
 new file mode 100644
-index 0000000..aae5205
+index 0000000..934e384
 --- /dev/null
 +++ b/docs/architecture/overview.md
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,50 @@
 +# Full Stack FastAPI Template: architecture overview
 +
-+A full-stack web app template: a FastAPI + SQLModel + PostgreSQL backend with JWT login, user and item CRUD, and a React single-page frontend. It runs as Docker Compose services (backend, frontend, db, proxy).
++A full-stack web app template: a FastAPI + SQLModel + PostgreSQL backend that serves a JSON API (users, items, login), and a React single-page app that talks to it through a generated client. It runs as Docker Compose services (see `deployment.md`).
 +
 +## Components
 +
 +| Component | Path | What it does | Doc |
 +|---|---|---|---|
-+| `backend` | `backend/app/` | HTTP API, auth, storage, migrations | [backend.md](backend.md) |
-+| `frontend` | `frontend/src/` | React SPA that calls the API through a generated client | [frontend.md](frontend.md) |
++| backend | `backend/` | FastAPI API, SQLModel models, Alembic migrations, email sending | [backend.md](backend.md) |
++| frontend | `frontend/` | React + Vite SPA (TanStack Router/Query, Tailwind, shadcn-style UI) | [frontend.md](frontend.md) |
++| emails | `packages/react-email/` | React Email templates, exported to `backend/app/email-templates/` | [frontend.md](frontend.md#emails) |
 +
 +How they depend on each other:
-+- `frontend` calls `backend` over HTTP under `/api/v1`, through the client generated from the backend's OpenAPI schema (`frontend/src/client`).
-+- `backend` never depends on `frontend`. It only serves the built static files (`app.frontend("/", ...)` in `backend/app/main.py`).
++- `frontend` calls `backend` over HTTP through the generated client `frontend/src/client/`. The client is generated from the backend's OpenAPI schema by `scripts/generate-client.sh`; never edit it by hand.
++- `backend` loads the compiled email templates from `backend/app/email-templates/`.
++- `backend` never depends on `frontend` code.
 +
 +## Main data flow
 +
-+1. A browser request reaches a route (`backend/app/api/routes/*.py`), through `api_router` in `backend/app/api/main.py`.
-+2. FastAPI resolves dependencies (`backend/app/api/deps.py`): a DB session, then the JWT is decoded into `CurrentUser`.
-+3. The route checks permissions, then reads or writes through `crud.py` or, today, directly through the session (see gap G1).
-+4. The route returns a `*Public` model from `backend/app/models.py`, and the OpenAPI schema describes it.
-+5. `scripts/generate-client.sh` turns that schema into `frontend/src/client`, which the frontend components call.
++1. A browser request arrives at a route in `backend/app/api/routes/` (`/api/v1/...`).
++2. Dependencies resolve the DB session and the current user (`backend/app/api/deps.py`, tokens checked with `backend/app/core/security.py`).
++3. The route reads or writes through `crud.py` or, in `items.py` and `users.py`, directly through the session (gap G1).
++4. The result is returned as a `*Public` model from `backend/app/models.py`.
 +
-+Critical flows have their own docs in `docs/flows/`: [login-session](../flows/login-session.md), [password-reset](../flows/password-reset.md).
++Critical flows have their own docs: [login session](../flows/login-session.md) and [password reset](../flows/password-reset.md).
 +
 +## Where things live
 +
 +| What | Path | Use it for |
 +|---|---|---|
-+| `SessionDep`, `CurrentUser`, `TokenDep` | `backend/app/api/deps.py` | The per-request session and authenticated user in any route |
-+| `get_current_active_superuser` | `backend/app/api/deps.py` | Admin-only routes, as `dependencies=[Depends(...)]` |
-+| `crud.*` | `backend/app/crud.py` | User and item storage, and `authenticate`. Keyword-only arguments |
-+| `settings` | `backend/app/core/config.py` | The one typed config object. Never read `os.environ` |
-+| `get_password_hash`, `verify_password`, `create_access_token` | `backend/app/core/security.py` | Password hashing and JWT creation |
-+| `engine`, `init_db` | `backend/app/core/db.py` | Engine creation and first-superuser seeding |
-+| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas (one file) |
-+| `send_email`, `generate_*_email`, `*_password_reset_token` | `backend/app/utils.py` | Email and reset-token helpers |
-+| `tests/utils/{user,item,utils}.py`, `tests/conftest.py` | `backend/tests/` | Test users, items, token headers, `client` and `db` fixtures |
-+| UI primitives | `frontend/src/components/ui/` | Buttons, dialogs, forms, tables. Compose these, don't write new ones |
-+| `useAuth` | `frontend/src/hooks/useAuth.ts` | Login state and actions |
-+| `cn` | `frontend/src/lib/utils.ts` | Class-name merging |
-+| Generated API client | `frontend/src/client/` | Calling the backend. Generated: never edit by hand |
++| `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Session and auth wiring for every route |
++| `settings` | `backend/app/core/config.py` | The only place that reads env vars. It refuses the default `changethis` secrets outside development |
++| `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWTs and password hashing (argon2, bcrypt fallback) |
++| `engine`, `init_db` | `backend/app/core/db.py` | Engine and first-superuser creation |
++| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas |
++| `create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | Data access and user rules. Put new queries here |
++| `send_email`, `generate_*_email`, password reset token helpers | `backend/app/utils.py` | Email and reset tokens |
++| `client`, `db`, `superuser_token_headers`, `normal_user_token_headers` | `backend/tests/conftest.py` | pytest fixtures |
++| `create_random_user`, `create_random_item` | `backend/tests/utils/` | Test data helpers |
++| `useAuth`, `isLoggedIn` | `frontend/src/hooks/useAuth.ts` | Login state and the stored token |
++| `useCustomToast`, `handleError` | `frontend/src/hooks/useCustomToast.ts`, `frontend/src/utils.ts` | User-facing errors |
++| UI primitives | `frontend/src/components/ui/` | Buttons, dialogs, forms, tables. Compose these; don't write new ones |
++| `DataTable` | `frontend/src/components/Common/DataTable.tsx` | Paged tables |
++| generated API client | `frontend/src/client/` | All API calls. Regenerate with `scripts/generate-client.sh` |
++| Playwright helpers | `frontend/tests/utils/` | `mailpit`, `privateApi`, `random`, `user` helpers |
++
++## Terms
++
++- **Superuser:** `User.is_superuser`. Sees all items and manages users. Not the same as "active" (`is_active`).
++- **Private API:** `/private/*` routes (`routes/private.py`) are only mounted for local development and tests; they skip the usual checks.
 diff --git a/docs/architecture/security.md b/docs/architecture/security.md
 new file mode 100644
-index 0000000..c2fa7d8
+index 0000000..be2d2d2
 --- /dev/null
 +++ b/docs/architecture/security.md
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,35 @@
 +# Security
 +
-+The repo has no `SECURITY.md`. This file covers the code's trust boundaries and secrets. Deployment hardening is in [deployment.md](../../deployment.md).
++Deployment and secrets guidance is also in [deployment.md](../../deployment.md) and [development.md](../../development.md).
 +
 +## Trust boundaries
 +
 +| Boundary | Where it enters | Validated in |
 +|---|---|---|
-+| HTTP request bodies, query and path parameters | `backend/app/api/routes/*.py` | FastAPI and the `*Create`/`*Update` models in `backend/app/models.py` |
-+| Bearer JWT | `backend/app/api/deps.py` (`reusable_oauth2`) | `get_current_user`: signature, `exp`, payload model, user exists and is active |
-+| Login form (email, password) | `backend/app/api/routes/login.py` | `crud.authenticate` |
-+| Password-reset token | `POST /reset-password/` | `verify_password_reset_token` in `backend/app/utils.py` |
-+| Browser origin | CORS in `backend/app/main.py` | `settings.FRONTEND_HOST` only |
-+| Email delivery (SMTP) | `backend/app/utils.py` | Sent only when `settings.emails_enabled` |
++| HTTP request bodies, params | `backend/app/api/routes/*` | SQLModel/Pydantic `*Create`/`*Update` models in `backend/app/models.py` |
++| Bearer token | `Authorization` header | `get_current_user` in `backend/app/api/deps.py` |
++| Password reset token | request body of `/reset-password/` | `verify_password_reset_token` in `backend/app/utils.py` |
++| Environment and `.env` | process start | `Settings` in `backend/app/core/config.py` |
++| Login form | `frontend` | server side only; client checks are UX |
 +
 +## Secrets
 +
-+- Stored in: environment variables, loaded from the top-level `.env` (one level above `backend/`) and CI or deploy secrets. Real values never go in the repo.
-+- Loaded by: `backend/app/core/config.py`. Other code receives `settings`, not the loader.
-+- Never logged, printed or sent in error reports: `SECRET_KEY`, `FIRST_SUPERUSER_PASSWORD`, `SMTP_PASSWORD`, the database URL password, access tokens, reset tokens, and passwords.
-+- Agents never read or change: `.env` and any `.env.*` file. The committed `.env` holds only `changethis` template defaults, but real deployments copy it, so agents treat every `.env*` as secret. `.claude/settings.json` denies read and edit on `/.env`.
-+- `Settings` refuses `"changethis"` for `SECRET_KEY`, the database password and `FIRST_SUPERUSER_PASSWORD` unless `FASTAPI_ENV=development`.
-+- Note: `.gitignore` does not ignore `.env` today, because the template ships one. Real deployments should keep real values out of git.
++- Stored in: environment variables, loaded from the root `.env` (`env_file="../.env"`). `.env` and `frontend/.env` are tracked in git with placeholder values (`changethis`); real values come from the deployment environment.
++- Loaded by: `backend/app/core/config.py`. `Settings` refuses `changethis` for `SECRET_KEY`, the database password and `FIRST_SUPERUSER_PASSWORD` unless `FASTAPI_ENV=development`.
++- Never logged, printed or sent in error reports: passwords, JWTs, reset tokens, `SECRET_KEY`, SMTP credentials.
++- Agents never read or change: `.env` and `frontend/.env` (deny rules in `.claude/settings.json`), and any production credentials.
 +
 +## Who may do what
 +
-+- Identity comes from: an HS256 JWT in the `Authorization: Bearer` header, issued by `POST /login/access-token`, checked in `get_current_user` (`backend/app/api/deps.py`).
-+- Permissions are checked in: `deps.py` (`get_current_active_superuser`) and, for item ownership, inline in `backend/app/api/routes/items.py` and `users.py` (see gap G2). Never only in the frontend.
-+- Roles: a normal user may read and change their own account and their own items. A superuser may manage all users and all items.
++- Identity comes from an HS256 JWT signed with `SECRET_KEY`, checked in `get_current_user`. Expiry is `ACCESS_TOKEN_EXPIRE_MINUTES` (8 days by default).
++- Permissions are checked in `backend/app/api/deps.py` (`CurrentUser`, `get_current_active_superuser`) and, for items, in the route body (owner or superuser). Never only in the frontend.
++- Roles: normal user (own items, own profile), superuser (all items, all users, `/password-recovery-html-content`).
++- Passwords: argon2 with bcrypt fallback via `pwdlib`; rehashed on login when the hash is outdated. `crud.authenticate` verifies a dummy hash when the user doesn't exist, to keep timing equal.
 +
 +## Rules
 +
-+- Every route that takes an id from the caller checks that the caller owns the row or is a superuser, before returning or changing it.
-+- Login and password recovery give the same answer for existing and unknown accounts. `crud.authenticate` verifies a dummy hash for unknown emails.
-+- Passwords are hashed with `pwdlib` (argon2, then bcrypt), and re-hashed on login when the hash is outdated.
-+- JWT verification pins `algorithms=[security.ALGORITHM]`. Don't read the algorithm from the token.
-+- Secrets come from `settings`. No `os.environ` in routes or `crud`.
-+- Don't add `Read` access to `.env*`. Edits to `core/security.py`, `api/deps.py`, `routes/login.py` and the Alembic folder ask for approval first.
++- Every route that returns or changes user-owned data checks owner or superuser, or depends on `get_current_active_superuser`.
++- Login and password-recovery responses must not reveal whether an email exists. `recover_password` always returns the same message.
++- Secrets are read only through `settings`. No secret in code, tests or frontend bundles.
++- The `/private/*` routes stay behind `FASTAPI_ENV == "development"`.
++- New dependencies on security libraries (`pyjwt`, `pwdlib`) are reviewed by the auth reviewer.
 diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
 new file mode 100644
-index 0000000..2216c89
+index 0000000..64f02ca
 --- /dev/null
 +++ b/docs/architecture/testing.md
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,33 @@
 +# Testing
++
++Development setup is in [development.md](../../development.md) and [backend/README.md](../../backend/README.md).
 +
 +## Running tests
 +
-+- Backend and database, in Docker (what CI runs): `bash scripts/test.sh`. The script builds the stack, runs `scripts/prestart.sh`, then `backend/scripts/tests-start.sh`.
-+- Backend by hand, against a running local database: from `backend/`, `uv run pytest`. It needs the `.env` values and a reachable PostgreSQL. Extra arguments go to pytest, for example `uv run pytest tests/api/routes/test_items.py`.
-+- Coverage: CI runs `coverage report --fail-under=90` over `app`.
-+- Frontend end-to-end: from `frontend/`, `npm run test` (Playwright, via `bunx playwright test`). It needs the full stack and Mailpit running. `npm run test:ui` opens the Playwright UI.
-+- Nothing runs on commit. The checks are the commands in `AGENTS.md`.
++- Whole stack in Docker (what CI runs): `bash scripts/test.sh`
++- Backend, with a running database: `cd backend && bash scripts/test.sh` (runs `coverage run -m pytest tests/` with `FASTAPI_ENV=development`)
++- One backend file or test: `cd backend && FASTAPI_ENV=development uv run pytest tests/api/routes/test_items.py -k name`
++- Frontend end-to-end: `bun run test` (Playwright; needs the stack and Mailpit running). Debug with `bun run test:ui`.
 +
 +## What to test where
 +
 +| Kind | Path | Covers | Uses |
 +|---|---|---|---|
-+| API | `backend/tests/api/routes/` | Each route: success, 403/404 and validation errors | `TestClient` through the `client` fixture, token headers, the real database |
-+| storage | `backend/tests/crud/` | `crud` functions | the real database through the `db` fixture |
-+| end-to-end | `frontend/tests/*.spec.ts` | Login, signup, reset password, admin, items, settings | Playwright, a running stack, Mailpit |
++| API | `backend/tests/api/routes/` | Each route: success, 401/403/404 and validation errors | `TestClient` and token fixtures against the real database |
++| data access | `backend/tests/crud/` | `crud` functions | the real database session |
++| end-to-end | `frontend/tests/` | Login, sign-up, items, admin, settings, password reset | Playwright against the running stack, Mailpit for emails |
 +
-+- A new rule gets a test next to the layer it lives in. A new route gets an API test, including the forbidden case.
++- A new route gets tests in `backend/tests/api/routes/test_<feature>.py`, including another user's resource returning 403/404.
 +- A bug fix starts with a test that fails without the fix.
 +
 +## Fixtures and helpers
 +
-+- `client`, `db`, `superuser_token_headers`, `normal_user_token_headers` (`backend/tests/conftest.py`): the app client, the session-scoped database session, and ready-made auth headers.
-+- `create_random_user`, `authentication_token_from_email` (`backend/tests/utils/user.py`), `create_random_item` (`utils/item.py`), `random_email`, `random_lower_string`, `get_superuser_token_headers` (`utils/utils.py`): factories for test data.
-+- `frontend/tests/utils/{user,privateApi,random,mailpit}.ts`, `auth.setup.ts`, `config.ts`: Playwright helpers and the logged-in state.
++- `client`, `db`, `superuser_token_headers`, `normal_user_token_headers` (`backend/tests/conftest.py`): the app client, a session with the first superuser created, and auth headers.
++- `create_random_user`, `authentication_token_from_email` (`backend/tests/utils/user.py`), `create_random_item` (`backend/tests/utils/item.py`), `random_email`, `random_lower_string` (`backend/tests/utils/utils.py`).
++- `frontend/tests/utils/` (`mailpit.ts`, `privateApi.ts`, `random.ts`, `user.ts`) and `auth.setup.ts` for the Playwright login state.
 +
 +## What not to mock
 +
-+- The PostgreSQL database. Backend tests use the real one, and `conftest.py` cleans `User` and `Item` rows at the end of the session.
-+- The FastAPI app. Use `TestClient`; override a dependency with `app.dependency_overrides` only when a test needs it.
-+- Mock only at the edge the project owns: outgoing SMTP (use Mailpit locally) and the clock.
++- The PostgreSQL database: tests use the real one and clean up `Item` and `User` at the end of the session.
++- The FastAPI app: use `TestClient(app)` rather than calling route functions.
++- Mock only at the edge the project owns: SMTP sending (`app.utils.send_email`), the clock, and third-party services.
 diff --git a/docs/conventions/docker.md b/docs/conventions/docker.md
 new file mode 100644
 index 0000000..145f73e
@@ -823,10 +838,10 @@ index 0000000..7a8083a
 +- Bare `lint-imports` works only where the project venv is active, because the package must be importable.
 diff --git a/docs/conventions/github-actions.md b/docs/conventions/github-actions.md
 new file mode 100644
-index 0000000..fa2c4bf
+index 0000000..49a0d57
 --- /dev/null
 +++ b/docs/conventions/github-actions.md
-@@ -0,0 +1,56 @@
+@@ -0,0 +1,58 @@
 +<!-- housekeeper pack github-actions, versions ">=2.320 <3", checked 2026-12-21 -->
 +## Idioms
 +
@@ -883,6 +898,8 @@ index 0000000..fa2c4bf
 +**Existing violations:** none; actionlint has no baseline, and pre-commit runs it on changed workflow files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
 +
 +- Install ShellCheck alongside it, or the `run:` checks are skipped.
++
++<!-- This project: workflows are linted by zizmor (`uv run zizmor .`), which stays. actionlint is not wired. -->
 diff --git a/docs/conventions/postgresql.md b/docs/conventions/postgresql.md
 new file mode 100644
 index 0000000..d961151
@@ -1106,10 +1123,10 @@ index 0000000..6e7ca5e
 +```
 diff --git a/docs/conventions/react.md b/docs/conventions/react.md
 new file mode 100644
-index 0000000..a417b9a
+index 0000000..6f12fd2
 --- /dev/null
 +++ b/docs/conventions/react.md
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,98 @@
 +<!-- housekeeper pack react, versions ">=18.2 <20", checked 2026-12-20 -->
 +## Idioms
 +
@@ -1206,50 +1223,62 @@ index 0000000..a417b9a
 +- **Service files:** without the prisma pack, `*.service.ts` files under these globs (e.g. `src/features/billing/billing.service.ts`) are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
 +- **Layering:** a component that imports `../server/billing`, `@/lib/db` or `@prisma/client` fails. `import type` and imports of `@/api/client` pass. Backend transport files (`src/routes/**`) keep the backend-service pack's object, so `../server/app` stays legal there. In a Next.js App Router app, components can be server code: the nextjs pack replaces this object.
 +- Index keys aren't covered by `react-hooks`. `eslint-plugin-react` (`react/no-array-index-key`) and `eslint-plugin-jsx-a11y` declare peer support only up to ESLint 9 (7.37.5, 6.10.2). Add them only on ESLint 9, and only if the project doesn't already have them.
-+- **This project lints with Biome, not ESLint.** Biome's own `useExhaustiveDependencies` and hook rules cover the same ground; keep its config and add no ESLint.
++
++<!-- This project: the linter is Biome (`frontend/biome.json`), not ESLint. The ESLint snippets above are reference only. -->
 diff --git a/docs/conventions/sqlmodel.md b/docs/conventions/sqlmodel.md
 new file mode 100644
-index 0000000..ba9966e
+index 0000000..fa2ac5c
 --- /dev/null
 +++ b/docs/conventions/sqlmodel.md
-@@ -0,0 +1,31 @@
-+<!-- housekeeper pack sqlmodel, versions ">=0.0.46 <0.1", checked 2026-12-22 -->
+@@ -0,0 +1,42 @@
++<!-- housekeeper pack sqlmodel, versions ">=0.0.45 <1.0", checked 2026-12-22 -->
++<!-- Drafted by clean-research from the project's SQLModel skill (.claude/skills/sqlmodel) and https://sqlmodel.tiangolo.com, then adapted to this project. -->
 +## Idioms
 +
-+Builds on [python.md](python.md), [pydantic.md](pydantic.md) and [fastapi.md](fastapi.md). The project locks 0.0.50.
-+
-+- **Separate models per direction.** One shared base model, a `table=True` model, and non-table `Create`, `Public` and `Update` models. Request and response signatures use the non-table ones. ([SQLModel FastAPI tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/teams/))
-+- **Query with `session.exec(select(...))`.** `session.execute()` and `session.query()` are deprecated in SQLModel's `Session`, which points to `exec()` as the replacement, with better type annotations. ([sqlmodel/orm/session.py](https://github.com/fastapi/sqlmodel/blob/main/sqlmodel/orm/session.py))
-+- **PATCH: dump only what the client sent, then `sqlmodel_update`.** Use `model_dump(exclude_unset=True)`, so omitted fields are not overwritten with `None`. Then `db_obj.sqlmodel_update(data)`, `session.add`, `session.commit` and `session.refresh`. ([update data](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
-+- **Server-derived fields go in `update=`.** For values such as a hashed password, pass them as `sqlmodel_update(data, update=extra)`. Never put them on the input model. ([update with extra data](https://sqlmodel.tiangolo.com/tutorial/fastapi/update-extra-data/))
-+- **One session per request** through a dependency that yields a `Session` in a `with` block. ([session with dependency](https://sqlmodel.tiangolo.com/tutorial/fastapi/session-with-dependency/))
-+- **Python 3.10 is no longer supported from 0.0.50.** Don't add 3.10 compatibility shims. ([releases](https://github.com/fastapi/sqlmodel/releases))
++- **SQLModel API first.** Import `Field`, `Relationship`, `Session`, `SQLModel`, `select` from `sqlmodel`. No `declarative_base()`, `Mapped[...]`, `mapped_column()` or `sessionmaker()`.
++- **Split models per direction:** `XBase` (shared fields), `X(XBase, table=True)`, `XCreate`, `XUpdate` (all optional, for PATCH) and `XPublic`. Table models never appear as request bodies; they may be returned only through `response_model=XPublic`. This project follows it in `backend/app/models.py`.
++- **Queries:** `session.exec(select(...))`, never `session.execute` or `session.query`. Don't add `.scalars()`. `session.get(Model, pk)` for primary-key lookups. `.one()` when exactly one row must exist, `.one_or_none()` when zero or one is valid, `.first()` only when "any one" is right.
++- **Counts and filters in SQL:** `select(func.count()).select_from(X)` and `.where(...)`, not `len(session.exec(...).all())` or filtering in Python.
++- **Order stable pages:** `order_by(col(X.created_at).desc())` before `offset`/`limit`. Use `col()` so type checkers accept column operators.
++- **Creating and updating:** `Model.model_validate(data, update={...})` for server-owned values (`owner_id`, `hashed_password`). For PATCH: `data.model_dump(exclude_unset=True)`, then `db_obj.sqlmodel_update(data, update=extra)`.
++- **Commit once per unit of work, then `refresh`** only when the caller needs DB defaults or generated ids.
++- **One session per request**, opened by a dependency (`with Session(engine) as session: yield session`). Never a module-level session.
++- **Datetimes** (0.0.45+): plain `datetime` fields. SQLModel stores them as UTC. Supply aware values (`datetime.now(UTC)`). Don't add `sa_type=DateTime(timezone=True)`.
++- **Relationships:** `Relationship(back_populates=...)`. Cascades use both `cascade_delete=True` on the relationship and `ondelete="CASCADE"` on the foreign key. `ondelete="SET NULL"` needs a nullable foreign key.
++- **Many-to-many** goes through a `link_model` table. If the link has extra fields, make it a full table model.
++- **Related table models in one module** (`models.py`) so relationship annotations and metadata order stay simple. If split, use `TYPE_CHECKING` imports plus string annotations.
++- **SQLAlchemy escape hatches** (`sa_type`, `sa_column`, `sa_relationship_kwargs`) only for a column or mapping `Field()` can't express. Don't switch a whole model to SQLAlchemy style for one column.
++- **Schema changes go through Alembic** (`backend/app/alembic/`). Never `SQLModel.metadata.create_all()` at app startup in this project.
 +
 +## LLM anti-patterns
 +
-+- **`session.execute(select(X)).scalars().all()` or `session.query(X)`** written from SQLAlchemy habit. Use `session.exec(select(X)).all()`. ([sqlmodel/orm/session.py](https://github.com/fastapi/sqlmodel/blob/main/sqlmodel/orm/session.py))
-+- **One `table=True` class used as request body and response.** Clients can then set server-owned fields, and responses echo write-only ones. Use the `Create`, `Public` and `Update` split. ([SQLModel FastAPI tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/teams/))
-+- **PATCH that applies `model_dump()` without `exclude_unset=True`.** Fields the client left out get overwritten. ([update data](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
-+- **Hand-copying fields onto the row** (`obj.a = data.a`) when `sqlmodel_update` does it. ([update data](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- **SQLAlchemy 1.x or declarative habits in a SQLModel codebase:** `session.query(...)`, `session.execute(select(...)).scalars()`, `sessionmaker`, `Mapped[]`.
++- **A table model used as a request body**, so clients can set `id`, `owner_id`, `is_superuser` or `hashed_password` (mass assignment). Use a `Create`/`Update` model.
++- **Returning a table model with no `response_model`/`Public` type**, which leaks `hashed_password` and other internals.
++- **PATCH that overwrites with `None`:** `model_dump()` without `exclude_unset=True`.
++- **Direct table-model construction from client data** (`User(**payload)`). It skips validation. Use `Model.model_validate`.
++- **`datetime.utcnow()` or naive `datetime.now()`** for timestamps, and `sa_type=DateTime(timezone=True)` that bypasses SQLModel's UTC handling.
++- **Missing indexes on foreign keys** used for lookups (`owner_id`), and `Optional[int]` primary keys with `default=None` copied onto a UUID table.
++- **Lazy-loading a relationship in a loop** (one query per row). Load what you need in one `select` with a join, or query the related rows once.
++- **`session.add` + `commit` per row in a loop** where one commit at the end is right.
++- **Editing an applied Alembic migration** instead of adding a new one.
 +
 +## When not to
 +
-+- Don't split a model into `Create`, `Public` and `Update` for an internal table that has no API. ([SQLModel FastAPI tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/teams/))
-+- Don't convert existing `session.exec` calls or model layouts in an unrelated change. ([releases](https://github.com/fastapi/sqlmodel/releases))
++- Don't build a generic `BaseCRUD[T]` or repository class hierarchy over SQLModel. A few plain functions per feature, as in `crud.py`, are enough.
++- Don't add relationships you never read. A foreign key plus a query is enough.
++- Don't split the `Base`/`Create`/`Public` models into a file each in a small app.
++- `session.execute(delete(X))` / `update(X)` bulk statements are fine for bulk work (`tests/conftest.py` does so). Prefer `session.delete(obj)` for single rows so cascades run.
 +
 +## Checks
 +
-+No SQLModel-specific lint tool. The project's ruff and mypy (strict) cover the typing. The layering rule that keeps `sqlmodel` queries out of routes is the fastapi pack's import-linter contract, wired as in `docs/architecture/backend.md`.
-+
-+**Existing violations:** none native. Fix lines you changed, record the rest in `docs/architecture/gaps.md`.
-+
-+<!-- Research note: written from search summaries of the official docs and the repository's releases page. The full pages could not be fetched, so only the claims those sources support are kept. -->
++No dedicated check. Ruff, mypy (strict) and ty already run on `backend/app`. Reviewers check for the anti-patterns above, and the `migrations` reviewer checks Alembic output.
 diff --git a/docs/conventions/typescript.md b/docs/conventions/typescript.md
 new file mode 100644
-index 0000000..2edfd40
+index 0000000..6597ea1
 --- /dev/null
 +++ b/docs/conventions/typescript.md
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,108 @@
 +<!-- housekeeper pack typescript, versions ">=5.0 <8", checked 2026-12-20 -->
 +## Idioms
 +
@@ -1356,101 +1385,205 @@ index 0000000..2edfd40
 +- **Plain JS:** the TS object's `files` doesn't match `.js`, and `no-floating-promises`/`no-misused-promises` need type information. The JS object above keeps what works without types (`no-async-promise-executor` from `recommended`, `no-promise-executor-return`). To get the promise rules in JS, enable `allowJs` + `checkJs` in tsconfig and add the JS globs to the type-checked object.
 +- Rule options don't merge across config objects: if two objects match one file, the later one's options for a rule replace the earlier one's.
 +- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.
-+- **This project lints with Biome, not ESLint** (`npm run lint` in `frontend/`). Keep Biome's config; do not add ESLint. The ESLint config above is reference only.
++
++<!-- This project: the linter and formatter is Biome (`frontend/biome.json`), not ESLint. Keep Biome; the ESLint snippets above are reference only. -->
 diff --git a/docs/flows/login-session.md b/docs/flows/login-session.md
 new file mode 100644
-index 0000000..f656a38
+index 0000000..65fa3ad
 --- /dev/null
 +++ b/docs/flows/login-session.md
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,43 @@
 +# Flow: login session
 +
-+A user trades an email and password for a JWT access token, then sends it as a bearer token on every request. It starts at `POST /api/v1/login/access-token` and ends when the token expires. There is no refresh token and no server-side logout.
++A user logs in with email and password, receives a JWT, and the frontend sends it on every request until it expires or the user logs out. It starts at `POST /api/v1/login/access-token` and ends when the token is removed from the browser or expires.
 +
-+Code: `backend/app/api/routes/login.py`, `backend/app/api/deps.py`, `backend/app/core/security.py`, `backend/app/crud.py` (`authenticate`). Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `backend/app/api/routes/login.py`, `backend/app/api/deps.py`, `backend/app/core/security.py`, `backend/app/crud.py` (`authenticate`), `frontend/src/hooks/useAuth.ts`. Area: `auth`. Reviewer: `auth-reviewer`.
 +
 +## States and transitions
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| anonymous | token issued | valid email and password for an active user | `login.py:login_access_token`, `crud.authenticate` |
-+| anonymous | rejected (400) | unknown email, wrong password, or inactive user | `login.py:login_access_token` |
-+| token issued | authenticated request | request with a valid, unexpired bearer token | `deps.py:get_current_user` |
-+| token issued | rejected (403) | bad signature, expired, or malformed payload | `deps.py:get_current_user` |
-+| authenticated request | rejected (404 / 400) | user no longer exists, or is inactive | `deps.py:get_current_user` |
-+| authenticated request | superuser request | `is_superuser` is true | `deps.py:get_current_active_superuser` |
-+| authenticated request | rejected (403) | route needs superuser, user isn't one | `deps.py:get_current_active_superuser` |
++| anonymous | token issued | valid email + password, user active | `login_access_token`, `crud.authenticate` |
++| anonymous | anonymous | unknown email, wrong password (400 "Incorrect email or password") or inactive user (400) | `login_access_token` |
++| token issued | authenticated request | `Authorization: Bearer <jwt>` that decodes, has a valid `sub` and an active user | `get_current_user` |
++| token issued | rejected | bad or expired token (403), user missing (404), user inactive (400) | `get_current_user` |
++| authenticated | superuser request | `is_superuser` is true, else 403 | `get_current_active_superuser` |
++| token issued | anonymous | logout removes `access_token` from `localStorage` | `useAuth.logout` |
++| token issued | anonymous | token passes `exp` (`ACCESS_TOKEN_EXPIRE_MINUTES`, 8 days) | `jwt.decode` |
 +
-+Terminal states: token expired (`ACCESS_TOKEN_EXPIRE_MINUTES`, 8 days by default), user made inactive or deleted.
++Terminal states: anonymous (after logout or expiry).
 +
 +## Invariants
 +
-+- A wrong password and an unknown email give the same response (400 "Incorrect email or password"), and cost similar time: `crud.authenticate` verifies `DUMMY_HASH` when the user doesn't exist.
-+- The token is verified with a pinned algorithm (`algorithms=[security.ALGORITHM]`) and has an `exp` claim.
-+- The user is loaded from the database on every request, and must be active. A token is not trusted alone.
-+- Superuser checks happen in `get_current_active_superuser`, not by reading a claim from the token.
-+- A password hash is upgraded on a successful login when `verify_and_update` returns a new hash.
-+- Nothing logs tokens, passwords or the `Authorization` header.
++- Passwords are checked only with `verify_password`; a missing user still runs a dummy hash verification so response times match (`crud.authenticate`).
++- The JWT is decoded with the algorithm pinned to `security.ALGORITHM` (HS256), never from the token header.
++- The token's `sub` is the user's id; the user is reloaded from the database on every request, so deactivating a user takes effect immediately.
++- An inactive user can neither log in nor use an existing token.
++- `login_access_token` returns the same message for an unknown email and a wrong password.
++- A hash that needs upgrading is replaced during a successful login.
++- Superuser-only routes depend on `get_current_active_superuser`; the frontend hiding a menu is not a check.
 +
 +## Idempotency and retries
 +
-+- Steps that can run twice: login. Each success makes a new token. Repeat runs are safe because nothing server-side changes except a possible hash upgrade.
-+- Retried by: the user or the frontend. No limit is enforced: there is no rate limiting on login.
-+- On failure halfway: no state is left, except that a hash upgrade is committed before the token is returned.
++- Steps that can run twice: login. Each call issues a new token; old tokens stay valid until they expire (there is no server-side revocation).
++- Retried by: the user. No rate limiting exists in the code.
++- On failure halfway: a failed rehash write leaves the old hash; the next login retries.
 +
 +## Money and time rules
 +
-+- Time: tokens use UTC (`datetime.now(UTC)`), `exp` is set at issue time, and the lifetime comes from `settings.ACCESS_TOKEN_EXPIRE_MINUTES`.
++- Time: token `exp` uses `datetime.now(UTC)` plus `ACCESS_TOKEN_EXPIRE_MINUTES`.
 +
 +## External systems
 +
-+- None. The frontend stores the token and sends it as `Authorization: Bearer`.
++None.
 diff --git a/docs/flows/password-reset.md b/docs/flows/password-reset.md
 new file mode 100644
-index 0000000..dd9dbe9
+index 0000000..fc4af2a
 --- /dev/null
 +++ b/docs/flows/password-reset.md
 @@ -0,0 +1,40 @@
 +# Flow: password reset
 +
-+A user asks for a reset email, gets a signed token by email, and sets a new password with it. It starts at `POST /api/v1/password-recovery/{email}` and ends at `POST /api/v1/reset-password/`.
++A user who forgot their password asks for a reset email, follows the link with a token, and sets a new password. It starts at `POST /api/v1/password-recovery/{email}` and ends at `POST /api/v1/reset-password/`.
 +
-+Code: `backend/app/api/routes/login.py`, `backend/app/utils.py` (`generate_password_reset_token`, `verify_password_reset_token`, `send_email`), `backend/app/crud.py` (`update_user`). Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `backend/app/api/routes/login.py`, `backend/app/utils.py` (`generate_password_reset_token`, `verify_password_reset_token`, `generate_reset_password_email`, `send_email`), `backend/app/crud.py` (`update_user`), `frontend/src/routes/recover-password.tsx`, `frontend/src/routes/reset-password.tsx`. Area: `auth`. Reviewer: `auth-reviewer`.
 +
 +## States and transitions
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| no request | email sent | `POST /password-recovery/{email}` for an existing user | `login.py:recover_password` |
-+| no request | nothing sent | same call for an unknown email (same response) | `login.py:recover_password` |
-+| email sent | password changed | `POST /reset-password/` with a valid token and an active user | `login.py:reset_password`, `crud.update_user` |
-+| email sent | rejected (400) | invalid or expired token, unknown user, or inactive user | `login.py:reset_password` |
-+| (superuser) | HTML preview returned | `POST /password-recovery-html-content/{email}` | `login.py:recover_password_html_content` |
++| no request | reset email sent | `POST /password-recovery/{email}` for a registered email | `recover_password` |
++| no request | no email sent | same call for an unknown email; the response is identical | `recover_password` |
++| reset email sent | password changed | `POST /reset-password/` with a valid token, existing active user | `reset_password`, `crud.update_user` |
++| reset email sent | rejected | invalid or expired token (400), unknown user (400, same message), inactive user (400) | `reset_password` |
++| any | HTML preview | superuser calls `/password-recovery-html-content/{email}` | `recover_password_html_content` |
 +
-+Terminal states: password changed, token expired (`EMAIL_RESET_TOKEN_EXPIRE_HOURS`, 48 hours by default).
++Terminal states: password changed, rejected.
 +
 +## Invariants
 +
-+- The recovery endpoint always returns the same message, whether or not the email is registered.
-+- The reset endpoint answers an unknown user with the same "Invalid token" error as a bad token.
-+- The token is signed with `settings.SECRET_KEY` and carries an expiry. The new password is hashed through `crud.update_user`, never stored directly.
-+- A reset token is a JWT signed with the same `SECRET_KEY` and algorithm as access tokens, with the email as `sub` (and an `nbf`). Access tokens carry a user id as `sub`. Any change must keep one kind from being accepted as the other.
-+- The HTML-preview endpoint stays superuser-only (`get_current_active_superuser`), because it returns a live reset token in the page.
-+- Tokens and reset links are never logged.
++- The recovery endpoint answers the same message whether or not the email exists, so it can't be used to list accounts.
++- The reset token is a signed JWT that expires after `EMAIL_RESET_TOKEN_EXPIRE_HOURS` (48) and is verified before any user lookup.
++- An unknown user and an invalid token give the same 400 "Invalid token".
++- The new password is hashed through `crud.update_user` (`get_password_hash`); it is never stored or logged in clear text.
++- The HTML preview endpoint is superuser only, because it renders a working reset link.
++- Reset links point at `FRONTEND_HOST`.
 +
 +## Idempotency and retries
 +
-+- Steps that can run twice: requesting a reset (each call sends a new email and token), and using a token (a token is not single-use today: it stays valid until it expires or the secret changes).
-+- Retried by: the user. There is no rate limiting on recovery requests.
-+- On failure halfway: if sending the email fails after the request is accepted, nothing is stored and the user retries.
++- Steps that can run twice: requesting a reset (each call sends a new email) and using a token (a token isn't marked used, so it works again until it expires).
++- Retried by: the user. No rate limiting exists in the code.
++- On failure halfway: if sending the email fails, the request fails; no state is stored on the server.
 +
 +## Money and time rules
 +
-+- Time: the token lifetime is `EMAIL_RESET_TOKEN_EXPIRE_HOURS`, in UTC.
++- Time: token expiry is `EMAIL_RESET_TOKEN_EXPIRE_HOURS` hours from creation, in UTC.
 +
 +## External systems
 +
-+- SMTP server: we send the reset link built from `settings.FRONTEND_HOST`. Email is skipped unless `settings.emails_enabled`. Locally, Mailpit receives it.
++- SMTP server (`SMTP_HOST`): we send the reset email through `emails`; nothing comes back. If `SMTP_HOST` and `EMAILS_FROM_EMAIL` are unset, `emails_enabled` is false and `send_email` refuses.
+diff --git a/uv.lock b/uv.lock
+index fe2adf1..eb8d488 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -86,6 +86,7 @@ dependencies = [
+ [package.dev-dependencies]
+ dev = [
+     { name = "coverage" },
++    { name = "import-linter" },
+     { name = "mypy" },
+     { name = "pytest" },
+     { name = "ruff" },
+@@ -113,6 +114,7 @@ requires-dist = [
+ [package.metadata.requires-dev]
+ dev = [
+     { name = "coverage", specifier = ">=7.4.3,<8.0.0" },
++    { name = "import-linter", specifier = ">=2.18" },
+     { name = "mypy", specifier = ">=1.8.0,<3.0.0" },
+     { name = "pytest", specifier = ">=7.4.3,<10.0.0" },
+     { name = "ruff", specifier = ">=0.16.0,<1.0.0" },
+@@ -730,6 +732,60 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/37/45/f794a81c91e9942c61f9110bd1f9a38a0ea565eab57f8b08cd53d3131e48/greenlet-3.5.2-cp315-cp315t-win_arm64.whl", hash = "sha256:db548d5ab6c2a8ead82c013f875090d79b5d7d2b67fc513934ce6cf66492ad7f", size = 242062, upload-time = "2026-06-17T17:35:39.814Z" },
+ ]
+ 
++[[package]]
++name = "grimp"
++version = "3.21"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/c7/83/00c33951789de4a5ed1663e3131efb88f599e32e7d3e1af7b19308599871/grimp-3.21.tar.gz", hash = "sha256:90c00c3cd0e734395d96e28fe28998d57c47706b64983a3cdcadaab10cd2af55", size = 837739, upload-time = "2026-12-11T15:20:03.017Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/4f/bb/970e104ca2eec78fd07fd7031e3b03ef41c91647ebb2c5a928ee66728f1d/grimp-3.21-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:fbeda047f7fb29593eb3a8fdc55479deb24a626f5f77071758665103bfac2fb7", size = 2161474, upload-time = "2026-12-11T15:18:52.309Z" },
++    { url = "https://files.pythonhosted.org/packages/40/f7/f45dbb3d2453ab6d24c3dd3019b4316e525aaa48d777d0ea89d590f9f7a9/grimp-3.21-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:9e15e27320dae78b87b74e7f70cd26d0a573c45710498c625d790c98873d4046", size = 2109561, upload-time = "2026-12-11T15:18:54.779Z" },
++    { url = "https://files.pythonhosted.org/packages/3c/30/c7a81a289f8c3aca6b022b18bc8458cab74c9516ce8a3227480a17e45f8d/grimp-3.21-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:716e4b1126d5d875dfb078095b321f4c95912c70021ba50cffbbd9e60af3dad5", size = 2288443, upload-time = "2026-12-11T15:18:56.142Z" },
++    { url = "https://files.pythonhosted.org/packages/ef/33/9a48d49bb9d3962fbecb80ffdc5415f111dc02f4d3e1ecc437e60e240d9a/grimp-3.21-cp314-cp314-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:06a20a3d38c04903eb80a665e10562a6cd6866af83dc927f6145a410ee806d89", size = 2232491, upload-time = "2026-12-11T15:18:57.42Z" },
++    { url = "https://files.pythonhosted.org/packages/f3/19/784c21b80c73ad61490b4518e41fb32857778ab7ea29d4ff5ca13739b392/grimp-3.21-cp314-cp314-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:918318c23f3362b08fe3b7c8d3bb444f92e30bb3c5e07e8d5113ef4cd41aba43", size = 2375879, upload-time = "2026-12-11T15:18:58.755Z" },
++    { url = "https://files.pythonhosted.org/packages/15/64/06dbe1bec5864c1c69771c97f7c177d07edfe15cf414f61a51089c53d333/grimp-3.21-cp314-cp314-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:ce7f70e8b59d30f8cef7ab42d1e0432d788a4999645659e306421e9aeefcdbe7", size = 2643427, upload-time = "2026-12-11T15:19:00.1Z" },
++    { url = "https://files.pythonhosted.org/packages/58/c3/4ce7553b3583dba912f851abbafcfb7a6f14c0d8d5cc1f586784bb37f8df/grimp-3.21-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:c71aaa4242eb7086821a3a7a491b17737762947fb3bff11fe07f1658149c74fc", size = 2372502, upload-time = "2026-12-11T15:19:02.098Z" },
++    { url = "https://files.pythonhosted.org/packages/83/b7/9e0b0fed737f5a5f661321d1e6f6a2d91a573339249222f217b376307595/grimp-3.21-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:26cf16dc1f29b93a39d043251851dac021dfb6af99a3750b71d436ca45560391", size = 2298247, upload-time = "2026-12-11T15:19:03.625Z" },
++    { url = "https://files.pythonhosted.org/packages/cd/4a/524ebcb16241ab0f84317fb851a1ce993a42144af9e5a22e1878a192083e/grimp-3.21-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:32cd4e9dd8dea3a96b8fc3ff61003abb2c392a3873e81b35f6f71f854c84c254", size = 2465439, upload-time = "2026-12-11T15:19:06.191Z" },
++    { url = "https://files.pythonhosted.org/packages/6f/b4/36acc2f2e136869976333c07e4d435427e3c634d57ba247448457113f1ea/grimp-3.21-cp314-cp314-musllinux_1_2_armv7l.whl", hash = "sha256:194ca7e5533523f9312a05c2b967bbc4043af814c69397c0c11c2976a301a358", size = 2504723, upload-time = "2026-12-11T15:19:08.271Z" },
++    { url = "https://files.pythonhosted.org/packages/0a/dc/e309c2e390efb18dd07c72c2748ea3bd3889fcf53258b408f03b99960a0c/grimp-3.21-cp314-cp314-musllinux_1_2_i686.whl", hash = "sha256:0278341d28570e83ee825116de73d73b2504c5aef2eba4c67c411e3af638b991", size = 2538202, upload-time = "2026-12-11T15:19:09.7Z" },
++    { url = "https://files.pythonhosted.org/packages/dc/63/b0571b19f7d5b35ac4b907e100289a9338694c4587429a74c12ef03d6c74/grimp-3.21-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:1427eba4f954044a9f4cb1354a4e8dceeb3fbef5c863be5dedeae537071d6497", size = 2557172, upload-time = "2026-12-11T15:19:11.715Z" },
++    { url = "https://files.pythonhosted.org/packages/c4/e5/a5562fcf0473763a87a1db8882b2429c31e002084bda1d169b32049a9a25/grimp-3.21-cp314-cp314-win32.whl", hash = "sha256:65ba4f3168f2a6702b1455ee636ab9f91408674bc49c86ce5ad63ae24ce95fde", size = 1884458, upload-time = "2026-12-11T15:19:13.044Z" },
++    { url = "https://files.pythonhosted.org/packages/89/96/3414889affeb69af370e8d35477a374f3261bb029abf63ee7dbd13206b99/grimp-3.21-cp314-cp314-win_amd64.whl", hash = "sha256:175d213771f2223b35e074b895abea9fc4e270b1c83fcdf512ab3ef0e4b90835", size = 2011991, upload-time = "2026-12-11T15:19:14.317Z" },
++    { url = "https://files.pythonhosted.org/packages/6d/67/b5b2df8ce0b9a2abb6c76a204f4d0545617947caf262f9e8d98af920864e/grimp-3.21-cp314-cp314-win_arm64.whl", hash = "sha256:141a8678406a056c83112a9252806b0c6adb682d987196d68a83b585fb1efa8a", size = 1933360, upload-time = "2026-12-11T15:19:15.592Z" },
++    { url = "https://files.pythonhosted.org/packages/d2/62/6e7651d203d2d1a125c04cdc7540118d47e31aa63d2d134ae32165cade03/grimp-3.21-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:eca0275174ec5f12d610241c91cecabc7acb7f6939b0e71bbe9a94905eb79d61", size = 2161261, upload-time = "2026-12-11T15:19:16.915Z" },
++    { url = "https://files.pythonhosted.org/packages/a2/5a/ad31d4576836b8f7ba3f631f9e9ef15e6a8d999cc02d230cae1027640ee0/grimp-3.21-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:a1fd5972d4b9596d6d62cb783d373de63e365f9a4dc5a0b845e1baef868e2517", size = 2110063, upload-time = "2026-12-11T15:19:18.341Z" },
++    { url = "https://files.pythonhosted.org/packages/bc/5e/99e2ad2c4622c2e81b1b7562be853795c2a9fa8c776415e9d2fb5fed945a/grimp-3.21-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4af0448d46b56f880c8c8b839b3bf361558cd5456173dd7ebc29fed3d24459b2", size = 2287597, upload-time = "2026-12-11T15:19:19.775Z" },
++    { url = "https://files.pythonhosted.org/packages/b8/ba/9057548e3e3bfa35a095e00f0358bdfffdd90cfa4db7b246f20e7d0981a5/grimp-3.21-cp314-cp314t-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:4ee7cc549a4c4fb2c72d767c003dbaa27eba8a0494da1464965ca3d6acad23c7", size = 2230720, upload-time = "2026-12-11T15:19:20.98Z" },
++    { url = "https://files.pythonhosted.org/packages/bf/cc/5de7c3fa244493de40857913e577ea8b66436dec2c76b7902690f5151880/grimp-3.21-cp314-cp314t-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:1bbc1823bbe39308f46a0b89cc60092d86e4584fb461124dc6b325580c85979c", size = 2376817, upload-time = "2026-12-11T15:19:22.674Z" },
++    { url = "https://files.pythonhosted.org/packages/aa/a7/d9c3bcbc70ef9de30ae495a7c1a9b8bd3e6ee67c39072c8d5cf663a1a9ba/grimp-3.21-cp314-cp314t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:957359f662bcc55b2060a401ef02e00efee65144cf0ba58f5cb9e17d6c5b9d3d", size = 2642197, upload-time = "2026-12-11T15:19:24.074Z" },
++    { url = "https://files.pythonhosted.org/packages/f8/29/ce9f6aa50548d2090b2f010fa382a448587519326b458c771280a2e62873/grimp-3.21-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:bfb9f8d337f6eced39e076c8fc961a473cc4966d891b1aab8312907597731506", size = 2373225, upload-time = "2026-12-11T15:19:25.445Z" },
++    { url = "https://files.pythonhosted.org/packages/bd/a2/9f0264037e5af1efa16dd3bbff2da3af72ea7099626b91304d29bcc4f8f4/grimp-3.21-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1c9f8aa4a79f8108352172989a994e9d90012a75fcb2be5d9e68e81fee0dd528", size = 2300742, upload-time = "2026-12-11T15:19:26.918Z" },
++    { url = "https://files.pythonhosted.org/packages/d4/82/ac026ed4cf2840d0b9745230bd957884ac5e2fc34ab1e8b6b4b9dd663e83/grimp-3.21-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:2979826cfde06570b65f9c160d113f9a563c50c48ad1bdb20068e64204c28e55", size = 2465187, upload-time = "2026-12-11T15:19:29.285Z" },
++    { url = "https://files.pythonhosted.org/packages/8c/f0/0ef4bfd6e9de140dd4b44415f950e2ae71c908d1fc6b7e858dd211858084/grimp-3.21-cp314-cp314t-musllinux_1_2_armv7l.whl", hash = "sha256:c3e33b558b366ae91cfd398bb4fdbd828c0403b374eac9fb40ae1ff43447096c", size = 2504766, upload-time = "2026-12-11T15:19:31.913Z" },
++    { url = "https://files.pythonhosted.org/packages/57/45/7b188c08aedba8a13c0e98c5a364b0501895a6073b2e9feee7323dce89d7/grimp-3.21-cp314-cp314t-musllinux_1_2_i686.whl", hash = "sha256:34492f4665bfad5e16640b43e8c8f57fd6707662b6ec1b17544902a756579a2c", size = 2537916, upload-time = "2026-12-11T15:19:33.404Z" },
++    { url = "https://files.pythonhosted.org/packages/b3/ac/163fa303616aa4d13d517c80b86f43a9d7a2dfd9f63ff9797cfaacd9bf6f/grimp-3.21-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:7bfe43454dc044e02e154c22e648dbec0e88d6624919670445fdb2660aa2181e", size = 2558298, upload-time = "2026-12-11T15:19:34.725Z" },
++    { url = "https://files.pythonhosted.org/packages/78/4e/a47746220abbbd2215f08bbdb550c50dfd0da27d2632c741a7d854383db7/grimp-3.21-cp314-cp314t-win32.whl", hash = "sha256:68e466992face0528c2df371ae26eb56dbe92c9e227a9dbd9935fb84c4912010", size = 1881215, upload-time = "2026-12-11T15:19:36.096Z" },
++    { url = "https://files.pythonhosted.org/packages/25/b7/d364171aa77b8abb3939a302b9aa6ca245498e210414a8a186cf44870457/grimp-3.21-cp314-cp314t-win_amd64.whl", hash = "sha256:f8e0295d419bb84ca007ac3595bf183ee31e47cfbba565be678e91949be6fdc5", size = 2011156, upload-time = "2026-12-11T15:19:37.357Z" },
++    { url = "https://files.pythonhosted.org/packages/8f/38/b21e0dcd85a95c477a744c794d0013b51463aa76c8d6e6a341b890ae0660/grimp-3.21-cp314-cp314t-win_arm64.whl", hash = "sha256:d10f28dfdd561e9a06110c806be23161ba6d013a87e8ad7d2824a18859b083c5", size = 1932935, upload-time = "2026-12-11T15:19:38.819Z" },
++    { url = "https://files.pythonhosted.org/packages/b7/fb/bb7a1460b162fa8230dc897274c9b47ebc41b826f4ea7973f15a00737fae/grimp-3.21-cp315-cp315-macosx_10_12_x86_64.whl", hash = "sha256:ffd4535227058dd96ccf439f9d3f20636442d59f757fc1b1d3fbc96bd06038ad", size = 2162437, upload-time = "2026-12-11T15:19:40.201Z" },
++    { url = "https://files.pythonhosted.org/packages/7b/c7/3cd318eb0c27aeed019ba558acee434ea38e6197fdc0e41d9a46a661ffec/grimp-3.21-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:5ba80ec5267ecd1f5a3ac5f32ec8ef4639d89a9ad2220e05e42790dcf37dfd76", size = 2110215, upload-time = "2026-12-11T15:19:41.584Z" },
++    { url = "https://files.pythonhosted.org/packages/75/cc/b6bbda3677b56ed93bd8d7d08e49c57e71dbc6df3b3eb34d0b52f74d3a71/grimp-3.21-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:342a2319c91940123bf37c6e7730567b51039ca4b17ac3ecb87ef3d0fd2a6330", size = 2289991, upload-time = "2026-12-11T15:19:42.816Z" },
++    { url = "https://files.pythonhosted.org/packages/a9/5a/88ae85a9b918b990ba530b35f75bd7eeaca501f949d037781c7b68faccee/grimp-3.21-cp315-cp315-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:902f397f4ea2f8393a1147f1de1eb7f7007a640a94427822ee2af05fdd0aacea", size = 2376575, upload-time = "2026-12-11T15:19:44.228Z" },
++    { url = "https://files.pythonhosted.org/packages/a8/5d/7ccae487b75faa14daa5d386fdf5186b2adb2aedb32309b2c8d3585734c9/grimp-3.21-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:909650c06938f17108a05d95d6133748d23a83b84d26c830d873a1b5199a6ef5", size = 2298872, upload-time = "2026-12-11T15:19:45.41Z" },
++    { url = "https://files.pythonhosted.org/packages/16/ca/761e55bfbe8afcd505c050893f6f82cea078a04f3e6dbb8b396421decc33/grimp-3.21-cp315-cp315-win32.whl", hash = "sha256:e333631253d529ebe977a2b809bb1fbf27fe6527965978333e7e9fdd443dbec6", size = 1885755, upload-time = "2026-12-11T15:19:46.851Z" },
++    { url = "https://files.pythonhosted.org/packages/b7/60/cabd799e826d73313131450d53d8c15ed0b0279fee7a2a22e34f2654cf8f/grimp-3.21-cp315-cp315-win_amd64.whl", hash = "sha256:e30aafbbbc8e5d4d7f1f6de8d3a06acd9d99220cae4e9e4d085ecb508dba4a30", size = 2011952, upload-time = "2026-12-11T15:19:48.206Z" },
++    { url = "https://files.pythonhosted.org/packages/2e/b7/07ab722450e379256a3611a69f92f426667acd31e94c0c73a56111e632b3/grimp-3.21-cp315-cp315-win_arm64.whl", hash = "sha256:19b2f46ebd12a392e5fd3eeaa5a1199d0431be5535f3c549df99df3caf27f018", size = 1934006, upload-time = "2026-12-11T15:19:49.574Z" },
++    { url = "https://files.pythonhosted.org/packages/f1/87/402c1148dec0200638b863821154b24f2ec820c0726ee558a6d1f334ff96/grimp-3.21-cp315-cp315t-macosx_10_12_x86_64.whl", hash = "sha256:27d43008bbc7ad3d7d1d770ab18f9d4cd6bdf3a8b4b762ce4932157e6708ff95", size = 2161350, upload-time = "2026-12-11T15:19:50.829Z" },
++    { url = "https://files.pythonhosted.org/packages/58/c0/17a9cdc7e4be2fdc12137dc20273576cb1a072f9117e56db167d9d3ee545/grimp-3.21-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:aab8efd320096eb77aa7d821c76d6a62aaa240378c6ae510f15d6167104642fb", size = 2111236, upload-time = "2026-12-11T15:19:52.366Z" },
++    { url = "https://files.pythonhosted.org/packages/f3/91/fc163a1bb7d490ce418d3acd3cab6b88b6f46b0676c06e7dac1383af4b54/grimp-3.21-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9989ada4ad67d22e5bb4ee37eae043818b97505f4fd151147c15a719f1358288", size = 2287782, upload-time = "2026-12-11T15:19:53.867Z" },
++    { url = "https://files.pythonhosted.org/packages/9a/a9/8811f1918543925eb276e529ecb28111c84ff9db77f8473ba20dc3c32368/grimp-3.21-cp315-cp315t-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:e2c2e8c1d62e23428e362e4ed3fc308c9a1c6995c1b94807d8ecfddca67fdc36", size = 2379090, upload-time = "2026-12-11T15:19:55.286Z" },
++    { url = "https://files.pythonhosted.org/packages/f0/e1/22460738a3e25015878b91a77626c4a8f41e2ffaef4aa8da8ce0e29c9f78/grimp-3.21-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:bf8e26eb0609c50cb0c4d1c55a59b917f2403086cc9b5a0b0b37715ddcbf9d66", size = 2301104, upload-time = "2026-12-11T15:19:56.589Z" },
++    { url = "https://files.pythonhosted.org/packages/4f/48/e89c4a9de41226b54e17c74913162a71daecf8a2898b9b17b3ca509d4ebc/grimp-3.21-cp315-cp315t-win32.whl", hash = "sha256:8ec0c058b9f5cbbaac1bd5544deb3a9cb35474a5e4668b5cc50243e54044482f", size = 1882324, upload-time = "2026-12-11T15:19:57.919Z" },
++    { url = "https://files.pythonhosted.org/packages/c7/49/32bba1666a678cf4210d6f25e21a8fc50489a64f8b5fcd6a16d408e5e0ff/grimp-3.21-cp315-cp315t-win_amd64.whl", hash = "sha256:4504c0faf58d1fd8a73ea89e6c6fcd36ca1c151bde4366ae633ba54c91114833", size = 2010962, upload-time = "2026-12-11T15:19:59.242Z" },
++    { url = "https://files.pythonhosted.org/packages/5b/23/63a1199d8ff6eff75a861e9ae5d816e528ad359ca1a574e3e739b1119527/grimp-3.21-cp315-cp315t-win_arm64.whl", hash = "sha256:bb7170a5a773b660c6727127260773643a605d39706479d406fd6aac25f6ad10", size = 1932849, upload-time = "2026-12-11T15:20:00.67Z" },
++]
++
+ [[package]]
+ name = "h11"
+ version = "0.16.0"
+@@ -836,6 +892,20 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/1e/5e/d4e9f1a599fb8e573b7b87160658329fbf28d19eac2718f51fc3def3aa5a/idna-3.18-py3-none-any.whl", hash = "sha256:7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2", size = 65455, upload-time = "2026-06-02T14:34:06.319Z" },
+ ]
+ 
++[[package]]
++name = "import-linter"
++version = "2.18"
++source = { registry = "https://pypi.org/simple" }
++dependencies = [
++    { name = "click" },
++    { name = "grimp" },
++    { name = "rich" },
++]
++sdist = { url = "https://files.pythonhosted.org/packages/44/07/139ada057c093cb2edd4db303a1eae2bb987fbfa4d9350ae830f770746a3/import_linter-2.18.tar.gz", hash = "sha256:679dc9c428511edbca2bd6911534b3a855f55800a4ec5997bcd22e12e1e16399", size = 1436347, upload-time = "2026-12-17T10:52:49.409Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/00/72/1dc6b7069adedc86620bd55f00a13d2c45681f61a6a1f8a3426d7ce2f0c5/import_linter-2.18-py3-none-any.whl", hash = "sha256:34977e6775593cbf33d687a89bb14416c2b64d17616fb133f960e33ea1883bac", size = 655197, upload-time = "2026-12-17T10:52:48.171Z" },
++]
++
+ [[package]]
+ name = "iniconfig"
+ version = "2.3.0"
 -- 
 2.56.1
 
