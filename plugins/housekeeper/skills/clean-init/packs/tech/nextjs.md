@@ -72,7 +72,21 @@ detect:
 
 ## Checks
 
-checks.json: the typescript pack's `eslint` entry (ratchet, `eslint-json`) covers Next; add no second entry. Extend the config in place. The build enforces the client/server boundary, and the transport object enforces data access.
+The typescript pack's `eslint` hook is the lint check for Next, unchanged; add no second hook. `next lint` no longer exists in 16, and `next build` doesn't lint.
+
+```yaml
+  - repo: local
+    hooks:
+      - id: eslint   # the typescript pack's hook
+        name: eslint
+        entry: npx eslint --pass-on-unpruned-suppressions
+        language: system
+        types_or: [javascript, jsx, ts, tsx]
+```
+
+**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the config below, run `npx eslint --suppress-all` again so only new violations fail.
+
+Extend the config in place. The build enforces the client/server boundary, and the backend-service pack's transport object enforces data access.
 
 ```js
 import nextPlugin from "@next/eslint-plugin-next";
@@ -80,14 +94,14 @@ import nextPlugin from "@next/eslint-plugin-next";
 // TS and JS objects: add Next's rules next to react-hooks.
 extends: [/* ...typescript + react entries, */ nextPlugin.configs["core-web-vitals"]],
 
-// The typescript pack's transport object. In the App Router, pages, layouts, actions, route handlers and
+// The backend-service pack's transport object. In the App Router, pages, layouts, actions, route handlers and
 // components may all be server code, so they go here, and only the DAL touches the DB.
 // Drop the react pack's client-UI object and move its globs into this list. No "**/server/**" entry.
 files: [/* ...existing, */ "app/**", "src/app/**", "components/**", /* ...the react client-UI globs */],
 ```
 
-- **Client boundary, plain:** `import "server-only"` at the top of every DAL and secret-reading module. `next build` then fails when a `"use client"` module imports it, directly or through another file. Run `next build` in CI. It is plain (it must pass today) and usually already exists.
+- **Client boundary:** `import "server-only"` at the top of every DAL and secret-reading module. `next build` then fails when a `"use client"` module imports it, directly or through another file. Run `next build` in CI, not in pre-commit: it is too slow for every commit, and usually already exists.
 - **Service files:** without the prisma pack, `*.service.ts` files under these globs get this transport rule. When the prisma pack is loaded, it adds an `ignores` line here so a service file gets only its services rule (repositories allowed, Prisma not).
 - **Layering:** `import { db } from "@/lib/db"` or `@prisma/client` in a page, action or route handler fails. `import type` passes, and so does importing the DAL (`@/data/invoices`, or `~/server/…` in T3-style apps).
 - `@next/eslint-plugin-next` 16 exports flat configs (`recommended`, `core-web-vitals`; `*-legacy` for eslintrc) and runs on ESLint 10. `eslint-config-next`, which `create-next-app` installs, also bundles `eslint-plugin-react`, `jsx-a11y` and `import`, which peer on ESLint ≤ 9. A project using it stays on ESLint 9. Use one or the other, not both.
-- `next lint` no longer exists in 16 (`npx @next/codemod@canary next-lint-to-eslint-cli .` migrates the script), and `next build` doesn't lint. The ESLint ratchet entry is the lint check.
+- `npx @next/codemod@canary next-lint-to-eslint-cli .` migrates a `next lint` script to the ESLint CLI.

@@ -51,10 +51,17 @@ The pack's `versions` track the hosted runner, which GitHub upgrades for you; th
 
 ## Checks
 
-**actionlint, ratchet** (`format: "lines"`). It type-checks workflow syntax and `${{ }}` expressions, flags script injection and runs ShellCheck on `run:` steps. The template puts the rule name first, which is what the ratchet keys on:
+actionlint, from its official pre-commit repo. It type-checks workflow syntax and `${{ }}` expressions, flags script injection and runs ShellCheck on `run:` steps:
 
-```json
-{ "name": "actionlint", "cmd": ["actionlint", "-format", "{{range $err := .}}{{$err.Filepath}}:{{$err.Line}}:{{$err.Column}}: {{$err.Kind}} {{$err.Message}}\n{{end}}"], "baseline": ".housekeeper/baselines/actionlint.json", "format": "lines" }
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint   # builds actionlint; `actionlint-system` uses the binary on PATH
 ```
 
-- With no file arguments, actionlint finds `.github/workflows/` itself. Pin it in CI (1.7.12 or later); install ShellCheck alongside it, or the `run:` checks are skipped.
+**Existing violations:** none; actionlint has no baseline, and pre-commit runs it on changed workflow files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
+
+- Install ShellCheck alongside it, or the `run:` checks are skipped.

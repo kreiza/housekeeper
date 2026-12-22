@@ -54,7 +54,24 @@ detect:
 
 ## Checks
 
-**detekt, ratchet** (`format: "sarif"`, `report` file). The rules that matter here (`UnsafeCallOnNullableType` for `!!`, `NestedScopeFunctions`, `SleepInsteadOfDelay`, `RedundantSuspendModifier`, `SuspendFunSwallowedCancellation`) need type resolution. They only run in the `detektMain`/`detektTest` tasks, not plain `detekt`. Config overrides on top of the defaults:
+detekt has no official pre-commit hook; run its Gradle task as a `repo: local` hook. The rules that matter here (`UnsafeCallOnNullableType` for `!!`, `NestedScopeFunctions`, `SleepInsteadOfDelay`, `RedundantSuspendModifier`, `SuspendFunSwallowedCancellation`) need type resolution. They only run in the `detektMain`/`detektTest` tasks, not plain `detekt`.
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: detekt
+        name: detekt
+        entry: ./gradlew detektMain
+        language: system
+        pass_filenames: false
+        types: [kotlin]
+```
+
+**Existing violations:** detekt's native baseline. `./gradlew detektBaselineMain` writes `detekt-baseline-main.xml`, which `detektMain` then applies; commit it, and later runs fail only on new issues. If the project also runs ktlint, its native baseline is `ktlint --baseline=ktlint-baseline.xml` (created on the first run).
+
+Config overrides on top of the defaults:
 
 ```yaml
 # config/detekt/detekt.yml (detekt 2.x names; with buildUponDefaultConfig)
@@ -79,26 +96,13 @@ plugins { id("dev.detekt") version "2.0.0-alpha.8" }
 detekt {
     buildUponDefaultConfig = true
     config.setFrom("config/detekt/detekt.yml")
-    basePath.set(rootDir)  // URIs relative to the repo root
 }
-tasks.named<dev.detekt.gradle.Detekt>("detektMain") {
-    reports {
-        sarif.required.set(true)
-        sarif.outputLocation.set(rootProject.file(".housekeeper/.tmp/detekt.sarif"))
-    }
-}
-```
-
-```json
-{ "name": "detekt", "cmd": ["./gradlew", "detektMain"], "baseline": ".housekeeper/baselines/detekt.json", "format": "sarif", "report": ".housekeeper/.tmp/detekt.sarif" }
 ```
 
 - **Which detekt:**
   - 1.23.8 (plugin `io.gitlab.arturbosch.detekt`) is the last stable release. It is built on Kotlin 2.0.21 and tested up to JDK 21. Its Gradle task crashed on a Temurin 25.0.5.1 JDK (`IllegalArgumentException: 25.0.5.1`).
   - The 2.0 line (plugin `dev.detekt`, alpha.8 built on Kotlin 2.5.0) works with current toolchains. It is a **prerelease**: rule names, config keys and DSL can change between alphas, so pin the exact version and regenerate the default config (`detektGenerateConfig`) when bumping it.
   - Spring Boot 4 requires Kotlin ≥ 2.2. That rules out 1.23.8 (built on Kotlin 2.0.21) for Boot 4 projects, so they need the 2.0 line.
-  - Pick by detekt's compatibility table. On 1.23 the task class is `io.gitlab.arturbosch.detekt.Detekt`, `basePath = rootDir.absolutePath`, and `NestedScopeFunctions` sits under `complexity` with `threshold`.
-- detekt writes `uri` relative to `basePath` with `uriBaseId: "%SRCROOT%"`. The ratchet ignores `uriBaseId`, so keep `basePath` at the repo root. In multi-module builds, give each module its own report path and checks entry.
-- The task fails the build when it finds issues; the ratchet still reads the report.
-- **Native baseline alternative** (plain check): `./gradlew detektBaselineMain` writes `detekt-baseline-main.xml`, which `detektMain` then applies. Use it instead of the ratchet, not with it: `["./gradlew", "detektMain"]` with no `baseline` key.
-- **Layering:** ArchUnit reads bytecode, so the java pack's test works for Kotlin classes too. Write it in Kotlin as `@ArchTest val rule = FreezingArchRule.freeze(...)` (see the spring-boot pack). It runs through the java pack's single `archunit` checks entry (`["./gradlew", "test"]` or `["./mvnw", "-q", "test"]`).
+  - Pick by detekt's compatibility table. On 1.23 the task class is `io.gitlab.arturbosch.detekt.Detekt`, and `NestedScopeFunctions` sits under `complexity` with `threshold`. A 1.x baseline doesn't match 2.x issue ids: regenerate it when moving to 2.0.
+- In multi-module builds, `detektMain` runs in every module, and each module keeps its own baseline file.
+- **Layering:** ArchUnit reads bytecode, so the java pack's test works for Kotlin classes too. Write it in Kotlin as `@ArchTest val rule = FreezingArchRule.freeze(...)` (see the spring-boot pack). It runs through the java pack's single `archunit` hook (`./gradlew test` or `./mvnw -q test`).

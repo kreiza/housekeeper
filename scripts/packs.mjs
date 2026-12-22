@@ -14,6 +14,8 @@ const REQUIRED_HEADINGS = {
 };
 const MAX_LINES = 150;
 const STRUCTURE_LINES = [10, 20];
+// housekeeper 1.2 runtime pieces that 1.3 removed; packs must not point agents at them
+const MACHINERY = /\.housekeeper|checks\.json|safeguards\.json|cli\.mjs|run-checks|\bratchet\b|project profile/i;
 export const INDEX_FILE = "INDEX.md";
 
 const list = (v) => (Array.isArray(v) ? v : v ? [v] : []);
@@ -133,6 +135,8 @@ export function validatePacks(packs, { now = new Date() } = {}) {
       const [min, max] = STRUCTURE_LINES;
       if (n < min || n > max) err(`Structure must be ${min}–${max} lines (${n})`);
     }
+    const machinery = p.body.match(MACHINERY);
+    if (machinery) err(`references removed 1.2 machinery ("${machinery[0]}")`);
     if (p.lines > MAX_LINES) err(`exceeds ${MAX_LINES} lines (${p.lines})`);
   }
   return errors;

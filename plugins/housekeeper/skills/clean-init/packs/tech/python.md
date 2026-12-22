@@ -48,7 +48,18 @@ detect:
 
 ## Checks
 
-Ruff, via housekeeper's **ratchet**. Ruff has no native baseline, so existing violations are recorded in `.housekeeper/baselines/ruff.json` and only new ones fail.
+Ruff, from its official pre-commit repo:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+```
+
+**Existing violations:** none; ruff has no baseline, and pre-commit runs it on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
 
 ```toml
 # pyproject.toml, for a project with no ruff config yet. In an existing config keep its selection and
@@ -60,10 +71,16 @@ select = ["E", "F", "B", "UP"]
 ignore = ["E501"]
 ```
 
-```json
-{ "name": "ruff", "cmd": ["ruff", "check", "--output-format", "concise", "."], "baseline": ".housekeeper/baselines/ruff.json" }
-```
-
 - `UP` rewrites follow `requires-python` (or `target-version`). Check that it matches the real minimum.
-- Run through the project's runner if it has one (`["uv", "run", "ruff", ...]`, `["poetry", "run", "ruff", ...]`).
-- Type checking: add mypy or pyright **only if already present** in the project's dev dependencies or config. If it passes today, wire the one in use as a plain check. Don't introduce a second.
+- The hook installs its own ruff. To use the project's pinned one instead, write a `repo: local` hook with `entry: uv run ruff check` (or `poetry run ruff check`) and `language: system`.
+- Type checking: add mypy or pyright **only if already present** in the project's dev dependencies or config, and only if it passes today. Run the one in use through the project's runner, so it sees the installed dependencies:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy   # or: poetry run mypy, pyright
+        language: system
+        types: [python]
+```

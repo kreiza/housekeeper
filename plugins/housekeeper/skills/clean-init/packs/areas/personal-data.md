@@ -7,7 +7,7 @@ detect:
 ---
 ## Review brief
 
-Review every change under these paths against this list. Treat a "no" as a blocking finding unless the project profile records an exception. These are review triggers, not legal advice: where an item needs a legal or privacy decision, the finding asks for it to be recorded (in the PR or the project's privacy records) rather than deciding it.
+Review every change under these paths against this list. Treat a "no" as a blocking finding unless a decision record (`docs/decisions/`) records an exception. These are review triggers, not legal advice: where an item needs a legal or privacy decision, the finding asks for it to be recorded (in the PR or the project's privacy records) rather than deciding it.
 
 - **Data minimisation on every new field.**
   - A new column, schema field, form input, event property or API response field holding personal data has a stated purpose in the change. "Might be useful" is a finding.
@@ -44,11 +44,11 @@ Review every change under these paths against this list. Treat a "no" as a block
 - **Test fixtures use synthetic data.**
   - Fixtures, seeds, snapshots and examples use generated data (Faker or equivalent, reserved domains like `example.com`, documented test card or phone ranges). No production dumps or real records, even "anonymised" ones without a recorded method.
   - Staging and test environments that load production data are flagged.
-- **Jurisdiction.** GDPR/UK GDPR applies to data about people in the EU/UK, or processed by EU/UK-established organisations; HIPAA to US covered entities and business associates handling PHI; other laws (CCPA/CPRA, LGPD, PIPEDA) may apply. The project profile records which apply; review against those and ask when unsure.
+- **Jurisdiction.** GDPR/UK GDPR applies to data about people in the EU/UK, or processed by EU/UK-established organisations; HIPAA to US covered entities and business associates handling PHI; other laws (CCPA/CPRA, LGPD, PIPEDA) may apply. A decision record (`docs/decisions/`) records which apply; review against those and ask when unsure.
 
 ## Sensitive paths
 
-Init proposes these defaults. The project confirms or edits them in its safeguards. Init narrows them to where personal data actually lives (user, account, patient, consent and export modules, plus the models and migrations that define those tables). The defaults point at health *data* (patient records, PHI, EHR/FHIR integrations), not service health checks; where health data lives under another name (`health_records/`, `clinical/`), init adds it.
+Init proposes these defaults. The project confirms or edits them in the area's reviewer. Init narrows them to where personal data actually lives (user, account, patient, consent and export modules, plus the models and migrations that define those tables). The defaults point at health *data* (patient records, PHI, EHR/FHIR integrations), not service health checks; where health data lives under another name (`health_records/`, `clinical/`), init adds it.
 
 - `**/*pii*`
 - `**/*pii*/**`

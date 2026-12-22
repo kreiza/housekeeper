@@ -60,7 +60,21 @@ detect:
 
 ## Checks
 
-checks.json: the typescript pack's `eslint` entry (ratchet, `eslint-json`) covers React; add no second entry. Extend the typescript pack's config in place. The hooks plugin goes into the existing TS and JS objects. Client UI gets one layering object, whose globs must not overlap the transport object's:
+The typescript pack's `eslint` hook covers React, unchanged; add no second hook:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: eslint   # the typescript pack's hook
+        name: eslint
+        entry: npx eslint --pass-on-unpruned-suppressions
+        language: system
+        types_or: [javascript, jsx, ts, tsx]
+```
+
+**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the rules below, run `npx eslint --suppress-all` again so only new violations fail.
+
+Extend the typescript pack's config in place. The hooks plugin goes into the existing TS and JS objects. Client UI gets one layering object; if the backend-service pack's transport object is also loaded, keep the two objects' globs disjoint:
 
 ```js
 import reactHooks from "eslint-plugin-react-hooks";   // 7.x: configs.flat.recommended is the flat preset
@@ -69,14 +83,17 @@ import reactHooks from "eslint-plugin-react-hooks";   // 7.x: configs.flat.recom
 extends: [/* ...existing, */ reactHooks.configs.flat.recommended],
 rules: { /* ...existing, */ "react-hooks/exhaustive-deps": "error" },
 
-const TRANSPORT_FORBIDDEN = [/* ...the typescript pack's entries, */ "drizzle-orm", "drizzle-orm/*"];
+const CLIENT_FORBIDDEN = [
+  "**/server/**", "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
+  "@prisma/client", "@prisma/client/*", "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
+];
 
 {
-  // Client UI (SPA): no persistence and no server code. Globs disjoint from the transport object's.
+  // Client UI (SPA): no persistence and no server code.
   files: ["src/components/**", "src/features/**", "src/hooks/**", "src/pages/**"],
   rules: {
     "no-restricted-imports": ["error", { patterns: [{
-      group: [...TRANSPORT_FORBIDDEN, "**/server/**"],
+      group: CLIENT_FORBIDDEN,
       allowTypeImports: true,
       message: "Client UI runs in the browser: call the API, not the server or the database.",
     }] }],
@@ -86,5 +103,5 @@ const TRANSPORT_FORBIDDEN = [/* ...the typescript pack's entries, */ "drizzle-or
 
 - `flat.recommended` (eslint-plugin-react-hooks 7.x) contains `rules-of-hooks`, `exhaustive-deps` (warn by default; set to error above) and the compiler rules (`set-state-in-effect`, `static-components`, `purity`, `refs`, `immutability`…). Use `configs.recommended` only with legacy eslintrc. It works on ESLint 9 and 10.
 - **Service files:** without the prisma pack, `*.service.ts` files under these globs (e.g. `src/features/billing/billing.service.ts`) are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
-- **Layering:** a component that imports `../server/billing`, `@/lib/db` or `@prisma/client` fails. `import type` and imports of `@/api/client` pass. Backend transport files (`src/routes/**`) keep the typescript pack's object, so `../server/app` stays legal there. In a Next.js App Router app, components can be server code: the nextjs pack replaces this object.
+- **Layering:** a component that imports `../server/billing`, `@/lib/db` or `@prisma/client` fails. `import type` and imports of `@/api/client` pass. Backend transport files (`src/routes/**`) keep the backend-service pack's object, so `../server/app` stays legal there. In a Next.js App Router app, components can be server code: the nextjs pack replaces this object.
 - Index keys aren't covered by `react-hooks`. `eslint-plugin-react` (`react/no-array-index-key`) and `eslint-plugin-jsx-a11y` declare peer support only up to ESLint 9 (7.37.5, 6.10.2). Add them only on ESLint 9, and only if the project doesn't already have them.

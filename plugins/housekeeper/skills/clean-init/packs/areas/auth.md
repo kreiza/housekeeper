@@ -41,7 +41,7 @@ Review every change under these paths, and every new endpoint anywhere, against 
 
 ## Sensitive paths
 
-Init proposes these defaults. The project confirms or edits them in its safeguards.
+Init proposes these defaults. The project confirms or edits them in the area's reviewer.
 
 - `**/auth/**`
 - `**/*auth*`

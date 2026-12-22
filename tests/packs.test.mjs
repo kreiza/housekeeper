@@ -192,3 +192,27 @@ test("loadPacks skips the generated INDEX.md", () => {
     rmSync(d, { recursive: true, force: true });
   }
 });
+
+test("pack bodies don't reference 1.2 machinery", () => {
+  const d = mkdtempSync(join(tmpdir(), "packs-machinery-"));
+  try {
+    const tech = "layer: technology\nkind: language\nversions: 3.x\nupstream: pypi:x\nchecked: 2026-12-20\n";
+    const body = TECH.replace("## Checks\nx\n", "## Checks\nExisting violations go in `.housekeeper/baselines/ruff.json`.\n");
+    writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${body}`);
+    assert.match(validatePacks(loadPacks(d)).join("\n"), /a-x\.md: references removed 1\.2 machinery/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("every technology pack's Checks has a pre-commit yaml block and an Existing violations line", () => {
+  const real = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
+  const bad = [];
+  for (const p of loadPacks(real).filter((p) => p.layer === "technology")) {
+    const checks = p.body.split(/^## Checks\s*$/m)[1]?.split(/^## /m)[0] ?? "";
+    const yaml = [...checks.matchAll(/^```yaml\n([\s\S]*?)^```/gm)].some((m) => /repos:|- repo:/.test(m[1]));
+    const existing = /^\*\*Existing violations:\*\*/m.test(checks);
+    if (!yaml || !existing) bad.push(`${p.path}${yaml ? "" : " (no pre-commit yaml)"}${existing ? "" : " (no Existing violations line)"}`);
+  }
+  assert.deepEqual(bad, []);
+});

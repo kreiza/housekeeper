@@ -65,23 +65,35 @@ detect:
 
 ## Checks
 
-checks.json: the typescript pack's `eslint` entry (ratchet, `eslint-json`) covers Nest; add no second entry for it. Extend the typescript pack's config in place, with **no second layering object**: one matching the same controller files would replace (or be replaced by) the transport object's `no-restricted-imports`, depending on order.
+The typescript pack's `eslint` hook covers Nest; add no second ESLint hook. Module cycles (the `forwardRef` smell) get a madge hook, only if it passes today:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: madge-circular
+        name: madge circular imports
+        entry: npx madge --circular --extensions ts --ts-config tsconfig.json src
+        language: system
+        pass_filenames: false
+        types: [ts]
+```
+
+**Existing violations:** ESLint bulk suppressions, as in the typescript pack; after extending the layering rule, run `npx eslint --suppress-all` again. madge has none: it checks the whole graph, so add it only once there are no cycles.
+
+`--ts-config` makes madge resolve `paths` aliases; without it, cycles through `@app/*` imports are missed.
+
+Extend the backend-service pack's ESLint layering config in place, with **no second layering object**: one matching the same controller files would replace (or be replaced by) the transport object's `no-restricted-imports`, depending on order.
 
 ```js
 const TRANSPORT_FORBIDDEN = [
-  // ...the typescript pack's entries, then the Nest ORM integrations and the Prisma provider:
+  // ...the backend-service pack's entries, then the Nest ORM integrations and the Prisma provider:
   "**/prisma.service", "**/prisma.service.js", "**/prisma.service.ts",
   "@nestjs/typeorm", "@nestjs/mongoose", "@nestjs/sequelize", "@mikro-orm/nestjs", "@mikro-orm/*",
 ];
 
-// The typescript pack's transport object, with its `files` extended to Nest's transports:
+// The backend-service pack's transport object, with its `files` extended to Nest's transports:
 files: [/* ...existing, */ "src/**/*.resolver.{ts,js}", "src/**/*.gateway.{ts,js}"],
 ```
 
 - **What it catches:** injecting a *class* token (`constructor(private readonly invoices: InvoicesRepository)`, `PrismaService`) needs a value import, because `import type` erases the class Nest reads from decorator metadata. Token injection (`@InjectRepository(Invoice) repo: Repository<Invoice>`, `@InjectModel(...)`) can take its types via `import type`, so the rule catches it through the value import of the decorator from `@nestjs/typeorm`, `@nestjs/mongoose`, `@nestjs/sequelize` or `@mikro-orm/nestjs`. Custom string or symbol tokens declared in the project are not caught.
 - `@typescript-eslint/no-floating-promises` matters for `onModuleInit` hooks and event handlers: an unawaited `connect()` fails after boot "succeeded".
-- Module cycles (the `forwardRef` smell), **plain**, only if it passes today. `--ts-config` makes madge resolve `paths` aliases; without it, cycles through `@app/*` imports are missed:
-
-```json
-{ "name": "madge-circular", "cmd": ["npx", "madge", "--circular", "--extensions", "ts", "--ts-config", "tsconfig.json", "src"] }
-```

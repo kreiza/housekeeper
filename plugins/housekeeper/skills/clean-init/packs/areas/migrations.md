@@ -40,7 +40,7 @@ Review every migration file and every model change that should have produced one
 
 ## Sensitive paths
 
-Init proposes these defaults. The project confirms or edits them in its safeguards.
+Init proposes these defaults. The project confirms or edits them in the area's reviewer.
 
 - `**/alembic/**`
 - `**/migrations/**`

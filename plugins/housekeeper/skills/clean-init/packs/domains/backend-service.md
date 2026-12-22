@@ -40,9 +40,75 @@ Finding them:
 
 The code wins: if the project is organised differently, describe what it does.
 
+Lint and test rules that hold transport to this are in Enforcing the structure, below.
+
+## Enforcing the structure
+
+One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and JVM (java, spring-boot) packs carry their own rule.
+
+**C#: ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in an xUnit test class run by the csharp pack's `dotnet-test` hook. `FreezingArchRule` writes existing violations to `FrozenRules.json` on the first run; commit it, because a missing store accepts everything.
+
+```csharp
+static readonly Architecture Arch = new ArchLoader().LoadAssemblies(typeof(Program).Assembly).Build();
+static readonly IObjectProvider<IType> Transport = Types().That().HaveNameEndingWith("Controller")
+    .Or().HaveNameEndingWith("Endpoints").Or().ResideInNamespaceMatching(@"\.(Controllers|Endpoints)(\.|$)").As("transport");
+static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: true).That()
+    .ResideInNamespaceOrBelow("Microsoft.EntityFrameworkCore").Or().ResideInNamespaceOrBelow("Dapper")
+    .Or().ResideInNamespaceOrBelow("System.Data") // add your driver's root namespace
+    .Or().ResideInNamespaceMatching(@"\.(Data|Persistence|Repositories)(\.|$)")
+    .Or().HaveNameMatching(@"(DbContext|Repository)(`\d+)?$")
+    .Or().AreAssignableTo(Types(true).That().HaveFullName("Microsoft.EntityFrameworkCore.DbContext")).As("persistence");
+
+[Fact] public void Transport_does_not_touch_persistence() => FreezingArchRule.Freeze(
+    Types().That().Are(Transport).Should().NotDependOnAny(Persistence),
+    "../../../ArchUnitNET/Storage/FrozenRules.json").Check(Arch);
+```
+
+- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form.
+- To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
+- Keep `Program.cs` to wiring: a minimal-API lambda there belongs to `Program`, which no rule covers.
+
+**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues.
+
+```yaml
+linters:
+  settings:
+    depguard:
+      rules:
+        transport: # the only rule whose files cover handler packages
+          list-mode: lax
+          files: ["**/internal/handler/**", "**/internal/handlers/**", "**/internal/grpc/**", "!$test"]
+          deny:
+            - { pkg: "database/sql", desc: &p "transport calls services; only stores reach persistence" }
+            - { pkg: "github.com/jackc/pgx", desc: *p }
+            - { pkg: "github.com/lib/pq", desc: *p }
+            - { pkg: "github.com/go-sql-driver/mysql", desc: *p }
+            - { pkg: "github.com/jmoiron/sqlx", desc: *p }
+            - { pkg: "gorm.io/", desc: *p }
+            - { pkg: "entgo.io/", desc: *p }
+            - { pkg: "go.mongodb.org/mongo-driver", desc: *p }   # add the project's other drivers
+            - { pkg: "example.com/app/internal/store$", desc: *p }
+            - { pkg: "example.com/app/internal/store/", desc: *p }
+```
+
+- Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
+
+**TypeScript: `no-restricted-imports`**, one more object in the typescript pack's ESLint config. Framework packs add to `TRANSPORT_FORBIDDEN` and `files` rather than adding an object: options don't merge, so a second object for the same files replaces this one. Existing violations go in `eslint-suppressions.json`.
+
+```js
+const TRANSPORT_FORBIDDEN = [
+  "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
+  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
+  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**", "pg", "mysql2", "mongoose", "typeorm", "knex",
+];
+{ files: ["src/routes/**", "src/controllers/**", "src/**/*.controller.{ts,js}"],
+  rules: { "no-restricted-imports": ["error", { patterns: [{ group: TRANSPORT_FORBIDDEN, allowTypeImports: true,
+    message: "Transport calls services; only repositories touch persistence." }] }] } },
+```
+
 ## Relax
 
-- **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call the repository directly. Record this in the project profile (`.housekeeper/`) so reviewers don't flag it, and add the service when the first rule shows up.
+- **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call the repository directly. Record this in the component doc so reviewers don't flag it, and add the service when the first rule shows up.
 - **Services may own data access** when the project has no repository layer and its services consistently query the ORM. Keep the queries in the service (never in transport), and don't add a repository module for one feature: a single repository next to services that don't use one is less consistent, not cleaner. Introduce the layer project-wide, through `clean-audit`, if it's wanted.
 - **No ports and adapters for a single database.** The repository *is* the abstraction. Don't add a `Repository` interface plus `SqlRepository` implementation, or a hexagonal `ports/` tree, unless there are really two backends.
 - **No generic `BaseRepository[T]`** with ten methods when each repository needs two. Write the queries the service calls.
@@ -75,3 +141,5 @@ The code wins: if the project is organised differently, describe what it does.
 - **Returning ORM rows or dicts straight from handlers.** This leaks internal columns and couples the API contract to the table layout. Return explicit response schemas.
 - **Retry loops with no idempotency.** The model wraps a charge or an email send in `for attempt in range(3)`.
 - **Validation duplicated in every layer** instead of once at the boundary, plus invariants enforced in the DB.
+
+- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.

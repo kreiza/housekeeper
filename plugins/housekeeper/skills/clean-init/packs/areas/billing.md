@@ -7,7 +7,7 @@ detect:
 ---
 ## Review brief
 
-Review every change under these paths against this list. Treat a "no" as a blocking finding unless the project profile records an exception.
+Review every change under these paths against this list. Treat a "no" as a blocking finding unless a decision record (`docs/decisions/`) records an exception.
 
 - **Money type.**
   - Amounts are `Decimal` or integer minor units (cents), never `float`.
@@ -61,7 +61,7 @@ Review every change under these paths against this list. Treat a "no" as a block
 
 ## Sensitive paths
 
-Init proposes these defaults. The project confirms or edits them in its safeguards.
+Init proposes these defaults. The project confirms or edits them in the area's reviewer.
 
 - `**/billing/**`
 - `**/*billing*`

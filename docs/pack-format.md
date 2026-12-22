@@ -79,9 +79,25 @@ Each is a `## ` heading in the body, spelled exactly.
 | Layer | Required sections |
 |---|---|
 | `universal` | `Principles`, `When not to` |
-| `domain` | `Priorities`, `Relax`, `LLM anti-patterns` |
+| `domain` | `Priorities`, `Structure`, `Relax`, `LLM anti-patterns`, in that order |
 | `technology` | `Idioms`, `LLM anti-patterns`, `When not to`, `Checks` |
 | `area` | `Review brief`, `Sensitive paths` |
+
+Every pack is ≤ 150 lines. Pack bodies must not mention the 1.2 runtime that 1.3 removed (`.housekeeper/`, `checks.json`, `safeguards.json`, `cli.mjs`, `run-checks`, the ratchet, the project profile); `check-packs` reports `references removed 1.2 machinery`. Point at the generated docs instead: the component doc, a decision record (`docs/decisions/`), a gap in `docs/architecture/gaps.md`, or the area's reviewer.
+
+### Structure (domain packs)
+
+10–20 non-blank lines describing the layers or parts a project of this kind usually has, what each one owns, which way dependencies point and how to find them in an unfamiliar repo. Setup folds it into `docs/architecture/overview.md` and the component docs, so write it as a description the code can overrule, not a mandate. A domain pack may add more sections after it, such as `Enforcing the structure` in `backend-service`, which holds the lint or test rule per language.
+
+### Checks (technology packs)
+
+The checks an agent wires into the project's `.pre-commit-config.yaml`, in this order:
+
+1. One or more fenced `yaml` blocks, each a `repos:` entry. Use the tool's official pre-commit repo where it has one, with `rev:` set to a release tag you verified. Otherwise use a `repo: local` hook with `language: system`, which runs the tool the project already installs (through its runner: `uv run`, `npx`, `./gradlew`).
+2. A line starting `**Existing violations:**`. Name the tool's native baseline with its exact flag or file (ESLint `--suppress-all` and `eslint-suppressions.json`, golangci-lint `--new-from-rev`/`--new-from-merge-base`, detekt's baseline file, ArchUnit's freeze store, import-linter `ignored_imports`, `.editorconfig` severities). If it has none, say so: pre-commit runs it on changed files only, and when a touched file fails, the agent fixes the lines it changed, adds a gap for the rest and asks the human. A hook that checks the whole project and has no baseline must pass today before it is added.
+3. The tool's config (`pyproject.toml`, `eslint.config.mjs`, `.golangci.yml`, …) and short notes on it.
+
+A framework pack that adds no tool reuses its language pack's hook: it shows that hook and says to add no second one. Rules that enforce one domain's structure (transport kept out of persistence) live in the domain pack, not the language pack.
 
 ## Detection
 
@@ -125,6 +141,9 @@ detect:
 ---
 ## Priorities
 - Validate input at the boundary.
+## Structure
+- Entry points: parse input and call the core logic.
+- (10–20 lines in a real pack.)
 ## Relax
 - Internal helpers need no defensive checks.
 ## LLM anti-patterns
@@ -133,7 +152,7 @@ detect:
 
 Technology:
 
-```
+~~~
 ---
 id: python
 layer: technology
@@ -152,8 +171,15 @@ detect:
 ## When not to
 - Notebooks.
 ## Checks
-- `ruff check .`
+```yaml
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
 ```
+**Existing violations:** none; pre-commit runs ruff on changed files only.
+~~~
 
 Area:
 

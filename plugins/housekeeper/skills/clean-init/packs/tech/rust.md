@@ -68,7 +68,28 @@ detect:
 
 ## Checks
 
-**clippy, plain** (`cargo clippy --workspace --all-targets -- -D warnings`), with lint levels in `Cargo.toml`. The `[lints]` table is clippy's native baseline: a crate with a backlog relaxes the lints it still violates, and you tighten the table as the backlog is fixed.
+clippy and rustfmt, as `repo: local` hooks through the project's own toolchain:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: clippy
+        name: cargo clippy
+        entry: cargo clippy --workspace --all-targets -- -D warnings
+        language: system
+        pass_filenames: false
+        types: [rust]
+      - id: rustfmt
+        name: cargo fmt
+        entry: cargo fmt --check
+        language: system
+        pass_filenames: false
+        types: [rust]
+```
+
+**Existing violations:** clippy has no baseline file, and it checks whole crates, not changed files. The lint levels in `Cargo.toml` take its place: a crate with a backlog relaxes the lints it still violates, and you tighten the table as the backlog is fixed (see the bullets below). Record each relaxed lint as a gap in `docs/architecture/gaps.md`. `cargo fmt --check` has none: run `cargo fmt` once before adding the hook.
 
 ```toml
 # Cargo.toml (workspace root); each member adds `[lints] workspace = true`
@@ -87,10 +108,6 @@ todo = "warn"
 allow-unwrap-in-tests = true
 ```
 
-```json
-{ "name": "clippy", "cmd": ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"] }
-```
-
 - `-D warnings` turns the `warn` levels into errors too.
 - These lints are all off by default: `unwrap_used`, `undocumented_unsafe_blocks` and `clone_on_ref_ptr` are in `restriction`, `redundant_clone` in `nursery`.
 - Without `clippy.toml`, `unwrap_used` also fires inside `#[cfg(test)]` under `--all-targets`.
@@ -98,7 +115,6 @@ allow-unwrap-in-tests = true
 - **A crate with existing violations** can't keep `workspace = true` and override one lint: Cargo rejects the manifest with "cannot override `workspace.lints` in `lints`". Give that crate its own `[lints.clippy]` table, a copy of the workspace one with the backlog lints at `"allow"` and a comment with the count. Go back to `workspace = true` when the backlog is fixed. Other crates keep failing on new violations.
 - **For a backlog in a few modules**, put `#![expect(clippy::unwrap_used, reason = "backlog")]` at the top of each module instead. Once its last violation is fixed, `unfulfilled_lint_expectations` fails the build, so the expectation can't outlive the backlog.
 - When adding a group, give it a lower priority (`pedantic = { level = "warn", priority = -1 }`). Otherwise clippy's deny-by-default `lint_groups_priority` fails the build as soon as one lint in the table overrides the group.
+- rustfmt at a virtual workspace root checks every member, and it reads `rustfmt.toml` if the project has one.
 
 **Layering:** clippy has no layering lint. Enforce it with workspace crates: the domain or service crate doesn't list `axum`, `actix-web` or `sqlx` in its `[dependencies]`, so Cargo's dependency graph is the check: a stray `use axum::...` fails to compile with E0432 (unresolved import), and a path like `axum::Router::new()` with E0433. In a single crate, layering is review only.
-
-**rustfmt, plain:** `{ "name": "rustfmt", "cmd": ["cargo", "fmt", "--check"] }`. At a virtual workspace root it checks every member, and it reads `rustfmt.toml` if the project has one.

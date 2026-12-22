@@ -83,7 +83,20 @@ detect:
 
 ## Checks
 
-import-linter `layers` contract: a native baseline via `ignored_imports`, run as a plain check (it shares the framework pack's `import-linter` entry: fastapi or flask).
+An import-linter `layers` contract. It runs in the framework pack's `import-linter` hook (fastapi or flask); if no framework pack added one, add it:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: import-linter
+        name: import-linter
+        entry: uv run lint-imports   # or: poetry run lint-imports
+        language: system
+        pass_filenames: false
+        types: [python]
+```
+
+**Existing violations:** native baseline: `ignored_imports`, one line per existing violation, deleted as it's fixed.
 
 ```toml
 [[tool.importlinter.contracts]]
@@ -99,7 +112,7 @@ ignored_imports = [
 ]
 ```
 
-- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`) go in that contract's `ignored_imports` and are recorded in the profile.
+- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`) go in that contract's `ignored_imports` and are recorded in a decision record (`docs/decisions/`).
 - A layer that isn't in parentheses must exist, or lint-imports fails with `Missing layer`. Wrap any layer the project doesn't have yet.
 - Feature-package layouts (`<project_pkg>/billing/{router,service,repository}.py`) use `containers = ["<project_pkg>.billing", ...]` with `layers = ["router", "service", "repository"]`.
 - `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
