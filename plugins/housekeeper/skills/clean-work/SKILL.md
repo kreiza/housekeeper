@@ -55,7 +55,7 @@ Check your own plan too: if the same new definition (a validated type, a constan
 
 ## 5. Sensitive areas: `clean-safeguard`
 
-If the plan touches a sensitive area (step 2.4), load `clean-safeguard` before editing anything, and finish its review and the human's approval first. It runs the area's reviewer on the plan.
+If the plan touches a sensitive area (step 2.4), load `clean-safeguard` before editing anything, and finish its review first, and the human's approval too when a path matches or the change alters a named function. A change that only adds another check of the kind an area holds needs the reviewer alone. It runs the area's reviewer on the plan.
 
 In Claude Code, an edit to a sensitive path asks the human first. If they decline, stop and ask what to change. Never write the file another way, such as a shell command, a script or a copy.
 

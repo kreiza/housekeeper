@@ -292,12 +292,13 @@ test("a change to a function an area names, or a new check of that kind, runs th
   const work = bodyOf(workText), safeguard = bodyOf(readSkill("clean-safeguard"));
   const plan = work.match(/^## 2\.[\s\S]*?(?=^## 3\.)/m)[0];
   const find = safeguard.match(/^## 1\.[\s\S]*?(?=^## 2\.)/m)[0];
-  for (const t of [plan, find]) {
-    assert.match(t, /adds or alters a function[^\n]*Sensitive areas/);
-    assert.match(t, /new instance of the same kind of check/);
-    assert.match(t, /reviewer on the plan or diff/);
-    assert.match(t, /ask[^\n]*(prompts|rules)[^\n]*paths/i);
-  }
+  assert.match(plan, /adds or alters a function[^\n]*Sensitive areas/);
+  assert.match(plan, /new instance of the same kind of check/);
+  assert.match(plan, /reviewer on the plan or diff/);
+  assert.match(plan, /ask[^\n]*(prompts|rules)[^\n]*paths/i);
+  assert.match(find, /\*\*alters\*\* a function[^\n]*Sensitive areas[^\n]*approval in step 4/);
+  assert.match(find, /only \*\*adds\*\* another check[^\n]*no approval[^\n]*step 5/);
+  assert.match(find, /ask rules/i);
   assert.doesNotMatch(work, /Only the paths count/);
   assert.doesNotMatch(safeguard, /Only path matches count/);
 });

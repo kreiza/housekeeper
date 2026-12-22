@@ -7,7 +7,7 @@ Write one of the two below, whichever the human picks. Include only the checks t
 If the file exists, add the missing hooks to it and keep everything else. Otherwise write:
 
 ```yaml
-# Checks approved during housekeeper setup. Run by hand: pre-commit run --all-files
+# Checks approved during housekeeper setup. Run by hand on changed files: pre-commit run --files <files>; all files for audits: pre-commit run --all-files
 repos:
   # Linters and type checkers: use each tool's own pre-commit repo where it has one.
   - repo: <tool's pre-commit repo URL>
@@ -69,5 +69,6 @@ files=$(git diff --cached --name-only --diff-filter=ACMR -- '<pattern, e.g. *.py
 [ -z "$files" ] || run <linter command> $files
 ```
 
+- It lints the working-tree copies of the staged files, so unstaged edits to them are linted too.
 - `$files` is unquoted on purpose: the shell splits it into one argument per file. That breaks on file names with spaces; if the repo has them, run the check through the pre-commit framework instead.
 - Checks that are clean today, type checkers that need the whole project, and tests keep the plain `run` line.

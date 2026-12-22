@@ -31,7 +31,7 @@ fi
 # the repo's env (DATABASE_URL and the like), with a database name for setup
 eval "$(node -e 'for (const [k, v] of Object.entries(require(process.argv[1])[process.argv[2]].env ?? {})) console.log(`export ${k}=${JSON.stringify(v.replace("{db}", "bench_setup"))}`)' "$bench/repos.json" "$repo")"
 while IFS= read -r cmd; do [ -n "$cmd" ] && bash -c "$cmd"; done < <(field prep)
-before=$scratch/$repo-before.json
+before=$scratch/$setup-before.json
 node "$bench/setup-files.mjs" snapshot "$before"
 
 read_tools=(Read Grep Glob Skill WebFetch WebSearch "Bash(node:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(git ls-files:*)" "Bash(git log:*)" "Bash(find:*)" "Bash(grep:*)" "Bash(wc:*)" "Bash(uv run:*)" "Bash(.venv/bin/ruff:*)" "Bash(.venv/bin/python:*)" "Bash(.venv/bin/lint-imports:*)" "Bash(go:*)" "Bash(cargo:*)" "Bash(./mvnw:*)" "Bash(npx:*)" "Bash(npm run:*)")

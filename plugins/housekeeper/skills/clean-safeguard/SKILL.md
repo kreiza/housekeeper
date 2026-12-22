@@ -10,7 +10,8 @@ Sensitive areas, such as billing, auth, a firmware update path, save-game migrat
 ## 1. Find the areas
 
 - For each file the plan creates or edits, match its path against the "Sensitive areas" section of `AGENTS.md`. Each line gives an area's paths, the sensitive functions in mixed files, its reviewer (`<area>-reviewer`, in `.claude/agents/<area>-reviewer.md`) and its flow doc.
-- A change that adds or alters a function an area's line in "Sensitive areas" names, or adds a new instance of the same kind of check (such as another ownership check), also gets the area's reviewer on the plan or diff: run steps 2 and 3, then go to step 5. Only path matches need the human's approval in step 4, and the ask rules in Claude Code cover only the paths.
+- A change that **alters** a function an area's line in "Sensitive areas" names counts like a path match: run steps 2 to 5, including the human's approval in step 4. Only paths get Claude Code's ask rules.
+- A change that only **adds** another check of the kind an area holds (such as another ownership check), without altering a named function, gets the area's reviewer on the plan or diff, but no approval: run steps 2 and 3, then go to step 5.
 - A change that merely sounds related to an area is not in it.
 - No match of either kind: stop here and continue with `clean-work`.
 - The human already approved, in this session, a plan that lists these areas and these files: don't review or ask again. Continue with step 5.
@@ -28,8 +29,8 @@ The reviewer's last line is its verdict: `Verdict: OK`, `Verdict: OK with notes`
 
 ## 3. Act on the verdict
 
-- **`Verdict: OK`:** go to step 4.
-- **`Verdict: OK with notes`:** fix the notes that are cheap to fix in the plan. List the rest as open findings in step 4.
+- **`Verdict: OK`:** go to step 4, or to step 5 for a change that only adds a check.
+- **`Verdict: OK with notes`:** fix the notes that are cheap to fix in the plan. List the rest as open findings in step 4, or in your report for a change that only adds a check.
 - **`Verdict: BLOCK`:** stop. No edits in the area. Fix the plan for each blocking finding, then run the reviewer again. Repeat until the verdict is no longer `BLOCK`.
   - If you think a blocking finding is wrong, or you can't fix it, show it to the human. Only the human can override a `BLOCK`, and only by saying so in chat.
   - If the finding is about a choice the team made on purpose, suggest a decision record in `docs/decisions/`, so the next review doesn't raise it again.
@@ -54,7 +55,7 @@ Open findings: <none | list>
 ## 5. Work, then review the diff
 
 - Do the work with `clean-work` steps 4, 6 and 7.
-- Edit only the sensitive files the approved plan lists. Another file in an area, or a different approach, goes back to step 1 for it.
+- Edit only the sensitive files the approved plan lists (the reviewed plan, for a change that only adds a check). Another file in an area, or a different approach, goes back to step 1 for it.
 - If the final diff departs from the reviewed plan (other files, another approach, or new sensitive paths), run the reviewer again on it (`git diff` of the area's files) before saying the change is done. A `BLOCK` means fix and review again. Otherwise the plan's review stands. Put the final verdict line in your report.
 
 ## Never work around a safeguard

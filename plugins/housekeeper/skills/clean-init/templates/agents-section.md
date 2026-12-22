@@ -13,7 +13,7 @@ At most 10: replace, don't append.
 - Put code in the layer or module the component doc says, and depend only in the directions it allows.
 - Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
 - Keep one rule in one place, but don't merge code that only looks alike.
-- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check the code you model on is missing is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
+- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
 - Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
 - Before editing a sensitive area, run its reviewer on the plan.
 - Run the checks before saying a change is done.

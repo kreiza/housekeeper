@@ -135,13 +135,13 @@ const section = (name, next) => agents.split(`### ${name}`)[1].split(`### ${next
 test("AGENTS rules: patterns scoped to naming, layout, error shape and libraries; a missing check is a bug", () => {
   const rules = section("Rules", "Map");
   assert.match(rules, /patterns for naming, layout, error shape and libraries/);
-  assert.match(rules, /A check the code you model on is missing is a bug, not a pattern/);
+  assert.match(rules, /A check missing from the code you model on is a bug, not a pattern/);
   assert.match(rules, /At most 10: replace, don't append\./);
   assert.match(rules, /Before editing a sensitive area/);
   assert.doesNotMatch(agents, /Before planning/);
   const principles = readFileSync(join(templates, "../packs/universal/principles.md"), "utf8");
   assert.match(principles, /naming, layout, error shape and libraries/);
-  assert.match(principles, /a check the code you model on is missing is a bug, not a (pattern|convention)/i);
+  assert.match(principles, /a check missing from the code you model on is a bug, not a (pattern|convention)/i);
 });
 
 test("AGENTS sensitive areas name the functions in mixed files; ask prompts stay path-gated", () => {
