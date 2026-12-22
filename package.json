@@ -9,8 +9,8 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check-packs": "node plugins/housekeeper/skills/clean-init/scripts/cli.mjs check-packs plugins/housekeeper/skills/clean-init/packs",
-    "check-skills": "node plugins/housekeeper/skills/clean-init/scripts/cli.mjs check-skills plugins/housekeeper/skills",
-    "check-freshness": "node plugins/housekeeper/skills/clean-init/scripts/cli.mjs freshness plugins/housekeeper/skills/clean-init/packs"
+    "check-packs": "node scripts/cli.mjs check-packs plugins/housekeeper/skills/clean-init/packs",
+    "check-skills": "node scripts/cli.mjs check-skills plugins/housekeeper/skills",
+    "check-freshness": "node scripts/cli.mjs freshness plugins/housekeeper/skills/clean-init/packs"
   }
 }

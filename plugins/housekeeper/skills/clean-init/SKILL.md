@@ -87,12 +87,12 @@ Apply the human's edits. Re-send only the parts that changed.
 
 ### 5. Write the config
 
-- `.housekeeper/profile.md` from [templates/profile.md](templates/profile.md). Fill every section from the approved proposal and delete the `<!-- -->` hints.
+- `.housekeeper/profile.md` from `templates/profile.md`. Fill every section from the approved proposal and delete the `<!-- -->` hints.
   - The Packs table lists a replacement pack (`fastapi-0-75`) in place of the plugin pack it replaces. `clean-work` loads packs from this table, so the original is never loaded.
   - "Applies to" defaults to the pack's `applies` (from `detect`), narrowed to the paths where that technology lives in this repo. In a monorepo scope it, e.g. the react pack to `web/**/*.tsx`, not every `.tsx`.
   - Add a `## Research notes` line per researched pack: `<id> (<range>): <source links>`.
-- `.housekeeper/safeguards.json`, shaped like [templates/safeguards.json](templates/safeguards.json). One entry per approved area: `id` is the area pack id or the custom area's id, and `paths` holds root-relative globs. `brief` is `.housekeeper/packs/<id>.md` for a pack area, the doc's path for a custom area, or a list with the project doc first (`["docs/billing.md", ".housekeeper/packs/billing.md"]`). Project docs stay where they are; don't copy them into `.housekeeper/`. Once listed, the hook asks the human before any edit to them. With no areas, write `{"areas": []}`.
-- `.housekeeper/checks.json`, shaped like [templates/checks.json](templates/checks.json). Each check has `name` and `cmd` (an argv array, no shell), plus `baseline` (`.housekeeper/baselines/<name>.json`) for ratchet checks. With no checks, write `{"checks": []}`. `run-checks` exits 2 if the file is missing.
+- `.housekeeper/safeguards.json`, shaped like `templates/safeguards.json`. One entry per approved area: `id` is the area pack id or the custom area's id, and `paths` holds root-relative globs. `brief` is `.housekeeper/packs/<id>.md` for a pack area, the doc's path for a custom area, or a list with the project doc first (`["docs/billing.md", ".housekeeper/packs/billing.md"]`). Project docs stay where they are; don't copy them into `.housekeeper/`. Once listed, the hook asks the human before any edit to them. With no areas, write `{"areas": []}`.
+- `.housekeeper/checks.json`, shaped like `templates/checks.json`. Each check has `name` and `cmd` (an argv array, no shell), plus `baseline` (`.housekeeper/baselines/<name>.json`) for ratchet checks. With no checks, write `{"checks": []}`. `run-checks` exits 2 if the file is missing.
 - Compose the checks from the approved packs' `## Checks`: one entry per tool per project root.
   - Entries with the same name from several packs are one entry. A pack that says "replace X" removes X.
   - Where a pack shows two `cmd` forms (e.g. `./mvnw` and `./gradlew`), pick the one that matches the project's build tool. Packs show the bare tool; prefix the project's runner (`uv run`, `poetry run`, `npx`) as in step 3.
@@ -132,9 +132,9 @@ Apply the human's edits. Re-send only the parts that changed.
 1. **Ask the human** where `node .housekeeper/bin/cli.mjs run-checks` should run: pre-commit hook, CI step, both, or neither.
    - If `.pre-commit-config.yaml` exists, the default is the pre-commit hook. Otherwise there is no default: ask.
 2. **Pre-commit hook, with the pre-commit framework** (`.pre-commit-config.yaml` exists):
-   - Append the local hook entry from [templates/pre-commit-hook.yaml](templates/pre-commit-hook.yaml) under `repos:`. Indent the entry to match the existing `repos:` entries.
+   - Append the local hook entry from `templates/pre-commit-hook.yaml` under `repos:`. Indent the entry to match the existing `repos:` entries.
    - Show the diff and get a yes before writing.
-3. **Pre-commit hook, no pre-commit framework:** offer a plain git hook from [templates/git-pre-commit.sh](templates/git-pre-commit.sh).
+3. **Pre-commit hook, no pre-commit framework:** offer a plain git hook from `templates/git-pre-commit.sh`.
    - If `.git/hooks/pre-commit` already exists, show it and ask. Never overwrite it silently.
    - Install it as `.git/hooks/pre-commit` and make it executable (`chmod +x`).
    - Tell the human that `.git/hooks` isn't committed, so each clone needs this step again. Offer to add a one-line note to the README.

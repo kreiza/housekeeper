@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+import { realpathSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
+import { loadPacks, validatePacks } from "./packs.mjs";
+import { validateSkills } from "./skills-check.mjs";
+import { runFreshness } from "./freshness.mjs";
+
+// Each handler takes args and returns an exit code (or a promise of one). Later tasks add commands here.
+export const commands = {
+  "check-packs"(args) {
+    const dir = args.find((a) => !a.startsWith("--"));
+    if (!dir) {
+      console.error("usage: check-packs <dir>");
+      return 2;
+    }
+    if (!existsSync(resolve(dir))) {
+      console.error(`no such directory: ${dir}`);
+      return 2;
+    }
+    const packs = loadPacks(resolve(dir));
+    const errors = validatePacks(packs);
+    if (errors.length) {
+      console.log(errors.join("\n"));
+      return 1;
+    }
+    console.log(`ok: ${packs.length} packs`);
+    return 0;
+  },
+  "check-skills"(args) {
+    const dir = args.find((a) => !a.startsWith("--"));
+    if (!dir) {
+      console.error("usage: check-skills <dir>");
+      return 2;
+    }
+    if (!existsSync(resolve(dir))) {
+      console.error(`no such directory: ${dir}`);
+      return 2;
+    }
+    const errors = validateSkills(resolve(dir));
+    if (errors.length) {
+      console.log(errors.join("\n"));
+      return 1;
+    }
+    console.log("ok: skills valid");
+    return 0;
+  },
+  async freshness(args) {
+    const mi = args.indexOf("--max-age");
+    const dir = args.find((a, i) => !a.startsWith("--") && !(mi >= 0 && i === mi + 1));
+    const maxAge = mi >= 0 ? args[mi + 1] : "180";
+    if (!dir || !/^\d+$/.test(maxAge ?? "")) {
+      console.error("usage: freshness <packsDir> [--max-age <days>] [--json]");
+      return 2;
+    }
+    try {
+      const { code, report } = await runFreshness({ packsDir: resolve(dir), maxAgeDays: Number(maxAge), json: args.includes("--json") });
+      console.log(report);
+      return code;
+    } catch (e) {
+      // an uncaught throw would exit 1, which the workflow reads as "packs flagged"
+      console.error(`freshness: ${e.message}`);
+      return 2;
+    }
+  },
+};
+
+export async function main(argv) {
+  const handler = commands[argv[0]];
+  if (!handler) {
+    console.error(`usage: cli.mjs <${Object.keys(commands).join("|")}> [args]`);
+    return 2;
+  }
+  return await handler(argv.slice(1));
+}
+
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await main(process.argv.slice(2));
+}

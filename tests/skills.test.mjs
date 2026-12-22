@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { validateSkills } from "../plugins/housekeeper/skills/clean-init/scripts/skills-check.mjs";
-import { loadPacks, validatePacks } from "../plugins/housekeeper/skills/clean-init/scripts/packs.mjs";
+import { validateSkills } from "../scripts/skills-check.mjs";
+import { loadPacks, validatePacks } from "../scripts/packs.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const cli = join(root, "plugins/housekeeper/skills/clean-init/scripts/cli.mjs");
+const cli = join(root, "scripts/cli.mjs");
 let dir;
 
 function skill(name, fm, body = "body\n", dirName = name) {

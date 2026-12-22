@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { loadPacks, validatePacks, detectPacks, composeOrder } from "../plugins/housekeeper/skills/clean-init/scripts/packs.mjs";
+import { loadPacks, validatePacks, detectPacks, composeOrder } from "../scripts/packs.mjs";
 
 const fx = (n) => fileURLToPath(new URL(`./fixtures/${n}/`, import.meta.url));
-const cli = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/scripts/cli.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../scripts/cli.mjs", import.meta.url));
 let dir;
 
 const TECH = "## Idioms\nx\n## LLM anti-patterns\nx\n## When not to\nx\n## Checks\nx\n";
@@ -63,14 +63,12 @@ test("composeOrder adds ancestors first", () => {
   assert.deepEqual(out, ["python-x", "fastapi-x"]);
 });
 
-test("cli check-packs and detect", () => {
+test("cli check-packs", () => {
   const bad = spawnSync("node", [cli, "check-packs", fx("packs-bad")], { encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /extends unknown pack/);
   const good = spawnSync("node", [cli, "check-packs", dir], { encoding: "utf8" });
   assert.equal(good.status, 0);
-  const det = spawnSync("node", [cli, "detect", "--root", fx("fastapi-billing"), "--packs", dir], { encoding: "utf8" });
-  assert.equal(JSON.parse(det.stdout).packs[1].id, "python-x");
   assert.equal(spawnSync("node", [cli, "bogus"], { encoding: "utf8" }).status, 2);
 });
 

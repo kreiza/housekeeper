@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadPacks, detectPacks } from "../../plugins/housekeeper/skills/clean-init/scripts/packs.mjs";
+import { loadPacks, detectPacks } from "../../scripts/packs.mjs";
 
 const packsDir = fileURLToPath(new URL("../../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
 
