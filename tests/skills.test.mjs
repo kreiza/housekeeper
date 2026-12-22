@@ -275,3 +275,13 @@ test("clean-init review round 1: scoped layer skipping, per-kind defaults, keep-
   assert.match(debtItem, /consistency debt: "keep the project's style \*\*\(default\)\*\*/i);
   assert.match(debtItem, /Accepting the defaults writes no decision records/);
 });
+
+test("clean-work checks reused code against the task's edge cases", () => {
+  const body = bodyOf(workText);
+  const step3 = body.match(/^## 3\.[\s\S]*?(?=^## 4\.)/m)[0];
+  assert.match(step3, /copying code copies its bugs/i);
+  for (const c of ["zero or empty", "not found", "not allowed"]) assert.ok(step3.includes(c), c);
+  assert.match(step3, /fix it in the shared place[\s\S]{0,120}gap[\s\S]{0,60}guard/);
+  const step6 = body.match(/^## 6\.[\s\S]*?(?=^## 7\.)/m)[0];
+  assert.match(step6, /\*\*Duplication:\*\*[^\n]*reused code[^\n]*edge cases/);
+});

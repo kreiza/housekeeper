@@ -39,6 +39,8 @@ Then state the result in one or two lines, in exactly this form:
 
 Extend an existing helper over adding a near-duplicate. If two existing ones overlap, say so rather than adding a third.
 
+**Copying code copies its bugs.** Before you reuse, copy or extract existing code (a lookup, a parser, a save routine), check it against this task's edge cases: invalid, zero or empty ids and inputs, not found, not allowed. If it gets one wrong, fix it in the shared place when that is in scope; otherwise add a gap and guard your new path.
+
 Check your own plan too: if the same new definition (a validated type, a constant, a query, a check) would go into two or more places, define it once, where the project keeps that kind of shared piece, and use it from each place.
 
 ## 4. Follow the component doc and the conventions
@@ -67,7 +69,7 @@ In Claude Code, an edit to a sensitive path asks the human first. If they declin
 4. A check that can't run (a tool missing, a broken config): tell the human. Don't work around it.
 5. Self-review your diff (`git diff`):
    - **Placement:** each piece is in the layer its component doc says, and no dependency points the wrong way.
-   - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff.
+   - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff; reused code handles this task's edge cases.
    - **Tests:** the new behaviour and its failure cases have tests, in the place and style `testing.md` gives.
    - **Comment noise:** delete comments that restate the code.
    - **Idioms:** the conventions files' idioms are used, and none of their LLM anti-patterns appear.
