@@ -9,7 +9,7 @@ Write each change the way a senior engineer on this project would: reuse what ex
 
 ## 1. Migrate a 1.x setup first
 
-If `.housekeeper/` exists in the repository root, the repo was set up with housekeeper 1.x. Tell the human, offer to run `clean-init` to migrate it, and stop: don't plan or edit until they answer. If they decline, carry on from step 2 and ignore `.housekeeper/`.
+If `.housekeeper/` exists in the repository root, the repo was set up with housekeeper 1.x. Tell the human, offer to run `clean-init` to migrate it, and stop: don't plan or edit until they answer. If they decline, tell them plainly that the old sensitive areas are not enforced until they migrate: there is no reviewer and no ask rule for them. Then carry on from step 2 and ignore `.housekeeper/`.
 
 ## 2. Plan
 
@@ -69,8 +69,7 @@ In Claude Code, an edit to a sensitive path asks the human first. If they declin
    - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff.
    - **Comment noise:** delete comments that restate the code.
    - **Idioms:** the conventions files' idioms are used, and none of their LLM anti-patterns appear.
-6. If the change adds a module, moves code between layers or adds shared code, run the `architecture-reviewer` agent on the diff, the same way `clean-safeguard` runs an area reviewer.
-7. Fix what you found, then run the checks again.
+6. Fix what you found, then run the checks again.
 
 ## 7. Update the docs in the same change
 
@@ -80,7 +79,7 @@ The docs must describe the code as it is after your change, in the same commit. 
 - **Component docs:** add a new layer or module, or a new allowed dependency. Never rewrite a layer's description to fit code that breaks it: that is a gap.
 - **Flow docs:** update the states, transitions and invariants your change adds or alters.
 - **The `AGENTS.md` Stack:** if you changed a manifest or lockfile, update the version on the technology's line. If the new version is outside the range in its conventions file's header, tell the human and suggest `clean-research`. For a new technology with no conventions file, suggest `clean-research` too. Don't edit a conventions file yourself.
-- **Gaps:** for debt you noticed outside the task, add an entry to `docs/architecture/gaps.md` in its format, with the next id (the highest ever used plus one) and `- **Found:** <YYYY-MM-DD>, work`. Delete the gap entries the change fixes, but only when every place the entry lists is fixed.
+- **Gaps:** for debt you noticed outside the task, add an entry to `docs/architecture/gaps.md` in its format, with the id from its `Next id: G<n>` line (raise that line by one) and `- **Found:** <YYYY-MM-DD>, work`. Delete the gap entries the change fixes, but only when every place the entry lists is fixed.
 - **New sensitive code:** if you added code for a sensitive concern (money, credentials, personal data, a firmware update path) that no area's paths match, tell the human and suggest the path. Don't edit `.claude/settings.json` or the reviewers yourself.
 
 ## 8. Done

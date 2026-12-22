@@ -21,7 +21,6 @@ Give the reviewer the plan or the diff itself, never a summary of it. A reviewer
 
 - **What it reviews:** the plan. For a small change, under about 30 changed lines, the proposed diff instead: write it out as text in the prompt, before editing any file.
 - **With subagents** (Claude Code's Agent tool): start `<area>-reviewer` as a subagent, one per area, in parallel when there are several. In its prompt put the plan or the diff, the files it touches, and the area's flow doc. It reads the rest from its own "Read first" list: the flow doc, `docs/architecture/security.md`, the project's review docs and `docs/decisions/`.
-- **If the plan also adds a module, moves code between layers or adds shared code**, run `architecture-reviewer` on it the same way.
 - **Without subagents:** read `.claude/agents/<area>-reviewer.md` and apply it yourself, as a separate pass. Read everything its "Read first" lists, then answer every checklist item one by one, from the files, not from memory. Write the result in the reviewer's output format, ending with its verdict line.
 
 The reviewer's last line is its verdict: `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Show the human the findings and that line as they are.
@@ -55,7 +54,7 @@ Open findings: <none | list>
 
 - Do the work with `clean-work` steps 4, 6 and 7.
 - Edit only the sensitive files the approved plan lists. Another file in an area, or a different approach, goes back to step 1 for it.
-- Before saying the change is done, run the reviewer again on the real diff (`git diff` of the area's files), unless step 2 already reviewed this exact diff. A `BLOCK` means fix and review again. Put the final verdict line in your report.
+- If the final diff departs from the reviewed plan (other files, another approach, or new sensitive paths), run the reviewer again on it (`git diff` of the area's files) before saying the change is done. A `BLOCK` means fix and review again. Otherwise the plan's review stands. Put the final verdict line in your report.
 
 ## Never work around a safeguard
 

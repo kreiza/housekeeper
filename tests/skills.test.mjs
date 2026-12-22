@@ -229,3 +229,13 @@ test("work, safeguard, audit and research skills use neutral wording", () => {
     }
   }
 });
+
+test("review fixes: no automatic architecture-reviewer, conditional diff re-review, Next id, clean tree, unenforced warning", () => {
+  const work = bodyOf(workText), safeguard = bodyOf(readSkill("clean-safeguard")), audit = bodyOf(readSkill("clean-audit"));
+  assert.ok(!work.includes("architecture-reviewer") && !safeguard.includes("architecture-reviewer"), "no automatic architecture-reviewer runs");
+  assert.match(safeguard, /If the final diff departs from the reviewed plan/);
+  assert.match(workFirstStep, /not enforced until they migrate/);
+  for (const t of [work, audit]) assert.ok(t.includes("`Next id: G<n>`"));
+  assert.match(readFileSync(join(skillsDir, "clean-init/templates/gaps.md"), "utf8"), /^Next id: G\d+$/m);
+  assert.match(audit, /working tree has any changes, stop and ask the human to commit or stash/);
+});

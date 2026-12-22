@@ -16,7 +16,7 @@ If `AGENTS.md` has no housekeeper section, tell the human the audit needs setup,
 1. The housekeeper section of `AGENTS.md`, `docs/architecture/overview.md`, every component doc, and the conventions files in `docs/conventions/`.
 2. `docs/architecture/gaps.md`: known debt. Don't report a known gap again. Note whether it got worse, and use its id.
 3. Every record in `docs/decisions/`: choices made on purpose.
-4. **The checks.** Start from a clean working tree (`git status`). Run `pre-commit run --all-files`, or the commands in the `AGENTS.md` Checks section. Each failure is a finding. Some hooks fix files in place: afterwards, `git restore` exactly the files they rewrote.
+4. **The checks.** Run `git status` first. If the working tree has any changes, stop and ask the human to commit or stash them, so the restore below can never discard their work. Then run `pre-commit run --all-files`, or the commands in the `AGENTS.md` Checks section. Each failure is a finding. Some hooks fix files in place: afterwards, `git restore` exactly the files they rewrote.
 5. **Native baselines:** lint suppression files, frozen-rule stores and ignore lists, the ones the conventions files' Checks sections name. Each entry is a known violation: group them by path and rule, and don't list them one by one.
 6. Don't change any check config or baseline.
 
@@ -62,7 +62,7 @@ Add one entry to `docs/architecture/gaps.md` per remaining finding, in the file'
 - **Found:** <YYYY-MM-DD>, audit
 ```
 
-- Ids are never reused: the next gap takes the highest id ever used plus one.
+- Ids are never reused. Each new entry takes the id on the file's `Next id: G<n>` line, and the line goes up by one. If the line is missing, add it, set to one more than the highest id in the file or its history (`git log -p -- docs/architecture/gaps.md`).
 - Group findings that one change fixes into one entry, such as four copies of the same helper.
 - `gaps.md` is the only existing file the audit changes.
 
