@@ -1,86 +1,3 @@
-diff --git a/articles/comment_update_test.go b/articles/comment_update_test.go
-new file mode 100644
-index 0000000..879d629
---- /dev/null
-+++ b/articles/comment_update_test.go
-@@ -0,0 +1,77 @@
-+package articles
-+
-+import (
-+	"bytes"
-+	"encoding/json"
-+	"fmt"
-+	"net/http"
-+	"net/http/httptest"
-+	"testing"
-+	"time"
-+
-+	"github.com/gothinkster/golang-gin-realworld-example-app/common"
-+	"github.com/stretchr/testify/assert"
-+)
-+
-+func TestCommentUpdate(t *testing.T) {
-+	asserts := assert.New(t)
-+	r := setupRouter()
-+	author := createTestUser()
-+	other := createTestUser()
-+
-+	au := GetArticleUserModel(author)
-+	newArticle := func() ArticleModel {
-+		a := ArticleModel{
-+			Slug:     fmt.Sprintf("comment-update-%d", common.RandInt()),
-+			Title:    "Comment Update",
-+			Author:   au,
-+			AuthorID: au.ID,
-+		}
-+		asserts.NoError(SaveOne(&a))
-+		return a
-+	}
-+	article := newArticle()
-+	otherArticle := newArticle()
-+	comment := CommentModel{ArticleID: article.ID, AuthorID: au.ID, Body: "old"}
-+	asserts.NoError(SaveOne(&comment))
-+	// Backdate so the edit's updatedAt is observably different.
-+	old := time.Now().Add(-time.Hour)
-+	asserts.NoError(test_db.Model(&comment).UpdateColumn("updated_at", old).Error)
-+
-+	put := func(slug, id, body string, userID uint) *httptest.ResponseRecorder {
-+		req, _ := http.NewRequest("PUT", fmt.Sprintf("/api/articles/%s/comments/%s", slug, id), bytes.NewBufferString(body))
-+		req.Header.Set("Content-Type", "application/json")
-+		if userID != 0 {
-+			common.HeaderTokenMock(req, userID)
-+		}
-+		w := httptest.NewRecorder()
-+		r.ServeHTTP(w, req)
-+		return w
-+	}
-+	id := fmt.Sprint(comment.ID)
-+	good := `{"comment":{"body":"new"}}`
-+
-+	asserts.Equal(http.StatusUnauthorized, put(article.Slug, id, good, 0).Code)
-+	asserts.Equal(http.StatusForbidden, put(article.Slug, id, good, other.ID).Code)
-+	asserts.Equal(http.StatusNotFound, put("no-such-article", id, good, author.ID).Code)
-+	asserts.Equal(http.StatusNotFound, put(article.Slug, "999999", good, author.ID).Code)
-+	asserts.Equal(http.StatusNotFound, put(article.Slug, "abc", good, author.ID).Code)
-+	asserts.Equal(http.StatusNotFound, put(otherArticle.Slug, id, good, author.ID).Code)
-+	asserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, id, `{"comment":{"body":""}}`, author.ID).Code)
-+	asserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, id, `{"comment":{}}`, author.ID).Code)
-+
-+	stored, err := FindOneComment(&CommentModel{ArticleID: article.ID})
-+	asserts.NoError(err)
-+	asserts.Equal("old", stored.Body, "rejected edits must not change the body")
-+
-+	w := put(article.Slug, id, good, author.ID)
-+	asserts.Equal(http.StatusOK, w.Code)
-+	var resp struct {
-+		Comment CommentResponse `json:"comment"`
-+	}
-+	asserts.NoError(json.Unmarshal(w.Body.Bytes(), &resp))
-+	asserts.Equal(comment.ID, resp.Comment.ID)
-+	asserts.Equal("new", resp.Comment.Body)
-+	asserts.Equal(author.Username, resp.Comment.Author.Username)
-+	asserts.NotEqual(old.UTC().Format("2006-01-02T15:04:05.999Z"), resp.Comment.UpdatedAt)
-+}
 diff --git a/articles/models.go b/articles/models.go
 index 590d6c3..b09d13c 100644
 --- a/articles/models.go
@@ -98,7 +15,7 @@ index 590d6c3..b09d13c 100644
  	db := common.GetDB()
  	err := db.Where(condition).Delete(&ArticleModel{}).Error
 diff --git a/articles/routers.go b/articles/routers.go
-index 5a4c860..fff3346 100644
+index 5a4c860..6c629a6 100644
 --- a/articles/routers.go
 +++ b/articles/routers.go
 @@ -21,6 +21,7 @@ func ArticlesRegister(router *gin.RouterGroup) {
@@ -109,12 +26,23 @@ index 5a4c860..fff3346 100644
  	router.DELETE("/:slug/comments/:id", ArticleCommentDelete)
  }
  
-@@ -265,6 +266,46 @@ func ArticleCommentCreate(c *gin.Context) {
- 	c.JSON(http.StatusCreated, gin.H{"comment": serializer.Response()})
+@@ -296,6 +297,55 @@ func ArticleCommentDelete(c *gin.Context) {
+ 	c.Status(http.StatusNoContent)
  }
  
++// ArticleCommentUpdate handles PUT /api/articles/:slug/comments/:id. Only the
++// comment's author may edit it; the lookup is scoped to the article so an id
++// from another article is a 404, not a 403.
 +func ArticleCommentUpdate(c *gin.Context) {
-+	articleModel, err := FindOneArticle(&ArticleModel{Slug: c.Param("slug")})
++	myUserModel := c.MustGet("my_user_model").(users.UserModel)
++	// A valid token whose user row is gone yields ID 0, which must never match
++	// a comment's AuthorID.
++	if myUserModel.ID == 0 {
++		c.JSON(http.StatusUnauthorized, common.NewErrorMessage("user", "unauthorized"))
++		return
++	}
++	slug := c.Param("slug")
++	articleModel, err := FindOneArticle(&ArticleModel{Slug: slug})
 +	if err != nil {
 +		c.JSON(http.StatusNotFound, common.NewErrorMessage("article", "not found"))
 +		return
@@ -129,9 +57,7 @@ index 5a4c860..fff3346 100644
 +		c.JSON(http.StatusNotFound, common.NewErrorMessage("comment", "not found"))
 +		return
 +	}
-+	myUserModel := c.MustGet("my_user_model").(users.UserModel)
-+	articleUserModel := GetArticleUserModel(myUserModel)
-+	if articleUserModel.ID == 0 || commentModel.AuthorID != articleUserModel.ID {
++	if commentModel.AuthorID != GetArticleUserModel(myUserModel).ID {
 +		c.JSON(http.StatusForbidden, common.NewErrorMessage("comment", "forbidden"))
 +		return
 +	}
@@ -153,6 +79,73 @@ index 5a4c860..fff3346 100644
 +	c.JSON(http.StatusOK, gin.H{"comment": serializer.Response()})
 +}
 +
- func ArticleCommentDelete(c *gin.Context) {
+ func ArticleCommentList(c *gin.Context) {
  	slug := c.Param("slug")
  	articleModel, err := FindOneArticle(&ArticleModel{Slug: slug})
+diff --git a/articles/unit_test.go b/articles/unit_test.go
+index f386ef0..d8755bb 100644
+--- a/articles/unit_test.go
++++ b/articles/unit_test.go
+@@ -981,6 +981,62 @@ func TestArticleCommentsEndpoint(t *testing.T) {
+ 	asserts.Equal(http.StatusNoContent, w.Code, "Comment delete should return 204")
+ }
+ 
++func TestArticleCommentUpdateEndpoint(t *testing.T) {
++	asserts := assert.New(t)
++	r := setupRouter()
++
++	article, author := createArticleWithUser("Comment Edit Article", fmt.Sprintf("comment-edit-%d", common.RandInt()))
++	otherArticle, _ := createArticleWithUser("Other Edit Article", fmt.Sprintf("comment-edit-other-%d", common.RandInt()))
++	other := createTestUser()
++	comment := CommentModel{ArticleID: article.ID, AuthorID: GetArticleUserModel(author).ID, Body: "original"}
++	test_db.Create(&comment)
++
++	put := func(slug string, id interface{}, userID uint, body string) *httptest.ResponseRecorder {
++		req, _ := http.NewRequest("PUT", fmt.Sprintf("/api/articles/%s/comments/%v", slug, id), bytes.NewBufferString(body))
++		req.Header.Set("Content-Type", "application/json")
++		if userID != 0 {
++			common.HeaderTokenMock(req, userID)
++		}
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, req)
++		return w
++	}
++	storedBody := func() string {
++		var m CommentModel
++		test_db.First(&m, comment.ID)
++		return m.Body
++	}
++	valid := `{"comment":{"body":"edited"}}`
++
++	w := put(article.Slug, comment.ID, 0, valid)
++	asserts.Equal(http.StatusUnauthorized, w.Code)
++
++	w = put(article.Slug, comment.ID, other.ID, valid)
++	asserts.Equal(http.StatusForbidden, w.Code)
++	asserts.Equal("original", storedBody())
++
++	asserts.Equal(http.StatusNotFound, put("no-such-slug", comment.ID, author.ID, valid).Code)
++	asserts.Equal(http.StatusNotFound, put(article.Slug, 999999, author.ID, valid).Code)
++	asserts.Equal(http.StatusNotFound, put(article.Slug, "abc", author.ID, valid).Code)
++	asserts.Equal(http.StatusNotFound, put(otherArticle.Slug, comment.ID, author.ID, valid).Code)
++
++	for _, body := range []string{`{"comment":{"body":""}}`, `{"comment":{}}`, `{}`} {
++		asserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, comment.ID, author.ID, body).Code, body)
++	}
++	asserts.Equal("original", storedBody())
++
++	w = put(article.Slug, comment.ID, author.ID, valid)
++	asserts.Equal(http.StatusOK, w.Code)
++	var resp struct {
++		Comment CommentResponse `json:"comment"`
++	}
++	asserts.NoError(json.Unmarshal(w.Body.Bytes(), &resp))
++	asserts.Equal(comment.ID, resp.Comment.ID)
++	asserts.Equal("edited", resp.Comment.Body)
++	asserts.Equal(author.Username, resp.Comment.Author.Username)
++	asserts.Equal("edited", storedBody())
++}
++
+ func TestArticleFeedEndpoint(t *testing.T) {
+ 	asserts := assert.New(t)
+ 

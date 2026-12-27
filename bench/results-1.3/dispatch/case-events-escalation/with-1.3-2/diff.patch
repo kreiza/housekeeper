@@ -1,14 +1,13 @@
 diff --git a/src/dispatch/case/flows.py b/src/dispatch/case/flows.py
-index 38381bd26..35db8967d 100644
+index 38381bd26..f82465d44 100644
 --- a/src/dispatch/case/flows.py
 +++ b/src/dispatch/case/flows.py
-@@ -768,6 +768,25 @@ def map_case_roles_to_incident_roles(
+@@ -768,6 +768,24 @@ def map_case_roles_to_incident_roles(
      return list(incident_roles) or None
  
  
 +def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:
-+    """Copies the case's timeline events to the incident it was escalated to."""
-+    # snapshot the list: logging events on the incident must not alter what we iterate over
++    """Copies the case's timeline events to the incident timeline."""
 +    for event in list(case.events):
 +        event_service.log_incident_event(
 +            db_session=db_session,
@@ -28,39 +27,32 @@ index 38381bd26..35db8967d 100644
  def common_escalate_flow(
      case: Case,
      incident: Incident,
-@@ -793,6 +812,9 @@ def common_escalate_flow(
-     db_session.add(case)
-     db_session.commit()
+@@ -800,6 +818,8 @@ def common_escalate_flow(
+         case_id=case.id,
+     )
  
-+    # copy before logging the link event so that event isn't copied too
 +    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)
 +
-     event_service.log_case_event(
-         db_session=db_session,
-         source="Dispatch Core App",
+     # we add the case participants to the incident
+     for participant in case.participants:
+         # check to see if already a participant in the incident
 diff --git a/tests/case/test_case_flows.py b/tests/case/test_case_flows.py
 new file mode 100644
-index 000000000..be4ccacaf
+index 000000000..e16a70edc
 --- /dev/null
 +++ b/tests/case/test_case_flows.py
-@@ -0,0 +1,50 @@
-+from datetime import datetime
-+
+@@ -0,0 +1,43 @@
 +from dispatch.case.flows import copy_case_events_to_incident
 +from dispatch.enums import EventType
 +from dispatch.event import service as event_service
 +
 +
 +def test_copy_case_events_to_incident(session, case, incident, individual_contact):
-+    started_at = datetime(2024, 1, 1, 12, 0)
-+    ended_at = datetime(2024, 1, 1, 13, 0)
 +    original = event_service.log_case_event(
 +        db_session=session,
 +        source="Slack",
 +        description="Something happened",
 +        case_id=case.id,
-+        started_at=started_at,
-+        ended_at=ended_at,
 +        details={"k": "v"},
 +        type=EventType.field_updated,
 +        owner="owner@example.com",
@@ -74,18 +66,17 @@ index 000000000..be4ccacaf
 +    copies = event_service.get_by_incident_id(db_session=session, incident_id=incident.id).all()
 +    assert len(copies) == 1
 +    copy = copies[0]
-+    assert copy.uuid != original.uuid
++    assert copy.id != original.id
 +    assert copy.source == f"Slack (copied from {case.name})"
-+    assert copy.description == "Something happened"
++    assert copy.description == original.description
 +    assert copy.individual_id == individual_contact.id
-+    assert copy.started_at == started_at
-+    assert copy.ended_at == ended_at
++    assert copy.started_at == original.started_at
++    assert copy.ended_at == original.ended_at
 +    assert copy.details == {"k": "v"}
 +    assert copy.type == EventType.field_updated
 +    assert copy.owner == "owner@example.com"
 +    assert copy.pinned is True
-+    # the case keeps its own event
-+    assert original.incident_id is None
++    assert original.case_id == case.id
 +
 +
 +def test_copy_case_events_to_incident_without_events(session, case, incident):

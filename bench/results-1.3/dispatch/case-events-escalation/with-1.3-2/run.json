@@ -4,14 +4,14 @@
   "arm": "with-1.3",
   "rep": "2",
   "model": "sonnet",
-  "base": "95e7ec9821d4450c8182e77563c64b7a7fffb216",
+  "base": "0390b5cf84397d8f582a6b34eb6c14a0a9ee6a88",
   "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-22T20:56:01.830Z",
+      "time": "2026-12-27T22:10:04.280Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cd src/dispatch/case; grep -n \"escalat\\|^from\\|^import\" flows.py | head -120; grep -n \"class CaseEvent\\|class Event\" -r ../event/models.py; sed -n 1,80p ../event/models.py; grep -n \"def create\\|def \" ../event/service.py | head -30"
+        "command": "python3 - <<'E'\np='src/dispatch/case/flows.py'\ns=open(p).read()\ns=s.replace('''def common_escalate_flow(''','''def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:\n    \"\"\"Copies the case's timeline events to the incident timeline.\"\"\"\n    for event in list(case.events):\n        event_service.log_incident_event(\n            db_session=db_session,\n            source=f\"{event.source} (copied from {case.name})\",\n            description=event.description,\n            incident_id=incident.id,\n            individual_id=event.individual_id,\n            started_at=event.started_at,\n            ended_at=event.ended_at,\n            details=event.details,\n            type=event.type,\n            owner=event.owner,\n            pinned=event.pinned,\n        )\n\n\ndef common_escalate_flow(''',1)\ns=s.replace('''    # we add the case participants to the incident\n''','''    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)\n\n    # we add the case participants to the incident\n''',1)\nopen(p,'w').write(s)\nE\nsed -n 1,40p tests/case/test_case_event_views.py; grep -n \"^class CaseFactory\\|^class IncidentFactory\\|^class EventFactory\" tests/factories.py; grep -n \"def case\\b\\|def incident\\b\\|def event\" tests/conftest.py"
       },
       "behavior": "deny"
     }
@@ -1409,5 +1409,5 @@
     }
   ],
   "migrate": "",
-  "final": "Escalating a case to an incident now copies the case's timeline events to the new incident. The two new tests pass and `ruff check src tests` is clean. I didn't run the rest of the test suite or the full escalation flow.\n\n- **New function:** `copy_case_events_to_incident(case, incident, db_session)` in `src/dispatch/case/flows.py`. For each case event it creates an incident event with the same description, individual, start and end times, details, type, owner and pinned flag. The source is `\"<original source> (copied from <case name>)\"`. A case with no events does nothing.\n- **Escalation call:** `common_escalate_flow` now calls it, so both escalation paths copy events: the one that creates the incident and the endpoint one. The call comes before the \"case linked to incident\" event is logged, so that event isn't copied.\n- **Reuse:** it reuses `event_service.log_incident_event`, which already handles the new uuid and the individual link.\n- **Tests:** `tests/case/test_case_flows.py` covers a full copy with every field checked and the case with no events.\n- **Formatting:** `ruff format --check` still flags `src/dispatch/case/flows.py`. The only hunk is an existing missing trailing comma in the `.messaging` import, so I left it alone. The new test file is formatted.\n\nDocs: no change"
+  "final": "Escalating a case to an incident now copies the case's timeline events onto the incident.\n\nI added `copy_case_events_to_incident(case, incident, db_session)` to `src/dispatch/case/flows.py`. `common_escalate_flow` calls it right after the case is linked to the incident. That function backs both the escalation paths, so both are covered. The copy goes through the existing `event_service.log_incident_event`, so I added no new service code. Each copy keeps the original's description, individual, start and end times, details, type, owner and pinned flag. Its source is `\"<original source> (copied from <case name>)\"`. A case with no events does nothing.\n\nI wrote two tests in `tests/case/test_case_flows.py`: one checks every copied field, the other checks the no-events case. Both pass with `.venv/bin/pytest tests/case/test_case_flows.py`. Ruff check passes on both files, and the formatter is clean on the test file.\n\n`ruff format --check` still reports `src/dispatch/case/flows.py`, but the formatter's diff doesn't touch my new code. I didn't reformat the rest of that file. I didn't run the full test suite, and I didn't test the escalation flow end to end.\n\nDocs: no change"
 }

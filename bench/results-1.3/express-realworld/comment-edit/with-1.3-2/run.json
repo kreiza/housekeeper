@@ -4,54 +4,32 @@
   "arm": "with-1.3",
   "rep": "2",
   "model": "sonnet",
-  "base": "0267873256a398b0164d7980f7f7ad79253e53b1",
-  "approvals": [
-    {
-      "round": 1,
-      "request": "`PUT /api/articles/:slug/comments/:id` now edits a comment and returns `200` with `{\"comment\": {...}}`, in the same shape as comment creation. `tsc` passes and the 5 new service tests plus the existing article tests pass. The HTTP routes weren't run end to end: no route-level test exists (the repo has only service unit tests and an e2e suite I didn't run), so the `401` case is unexercised.\n\n`nx test api` fails because 5 tests in `auth.service.test.ts` fail. I didn't touch auth code and I didn't check whether they fail without my change.\n\n- **Status codes:**\n  - A missing or invalid token gives"
-    },
-    {
-      "round": 2,
-      "request": "Comment editing is in: `PUT /api/articles/:slug/comments/:id` returns `200` with `{\"comment\": {...}}` in the same shape as creation. The 5 new service tests and the existing article tests pass, `tsc` and `prisma validate` pass, and `nx test api` still fails on 5 `auth.service.test.ts` tests. I didn't run the routes over HTTP.\n\n- **Failing auth tests:** I didn't touch auth code and I didn't check whether they fail without my change.\n- **Status codes:**\n  - A missing or invalid token gives `401` through the existing middleware.\n  - An unknown article or comment, a non-numeric id, or a comment on"
-    }
-  ],
+  "base": "1de107b03037b873c924189fca17cc5aa158cd47",
+  "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-22T20:55:56.256Z",
+      "time": "2026-12-27T22:13:30.538Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cd src/app/routes/article && ls && cat article.service.ts | sed -n 1,400p && cat article.controller.ts"
+        "command": "python3 - <<'EOF'\np='src/app/routes/article/article.service.ts'\ns=open(p).read()\nmarker=\"export const deleteComment =\"\nnew='''export const updateComment = async (\n  body: unknown,\n  slug: string,\n  commentId: number,\n  userId: number,\n) => {\n  // Looked up by article slug too, so a comment of another article is a 404. The lookup is not\n  // scoped to the caller, so that a non-owner gets 403 instead of 404.\n  const comment = Number.isInteger(commentId)\n    ? await prisma.comment.findFirst({\n        where: { id: commentId, article: { slug } },\n        select: { authorId: true },\n      })\n    : null;\n\n  if (!comment) {\n    throw new HttpException(404, { errors: { comment: ['not found'] } });\n  }\n\n  if (comment.authorId !== userId) {\n    throw new HttpException(403, {\n      message: 'You are not authorized to update this comment',\n    });\n  }\n\n  if (typeof body !== 'string' || !body.trim()) {\n    throw new HttpException(422, { errors: { body: [\"can't be blank\"] } });\n  }\n\n  const updated = await prisma.comment.update({\n    where: { id: commentId },\n    data: { body, updatedAt: new Date() },\n    include: {\n      author: {\n        select: {\n          username: true,\n          bio: true,\n          image: true,\n          followedBy: true,\n        },\n      },\n    },\n  });\n\n  return {\n    id: updated.id,\n    createdAt: updated.createdAt,\n    updatedAt: updated.updatedAt,\n    body: updated.body,\n    author: {\n      username: updated.author.username,\n      bio: updated.author.bio,\n      image: updated.author.image,\n      following: updated.author.followedBy.some((follow: any) => follow.id === userId),\n    },\n  };\n};\n\n'''\ns=s.replace(marker,new+marker,1)\nopen(p,'w').write(s)\n\np='src/app/routes/article/article.controller.ts'\ns=open(p).read()\ns=s.replace(\"  unfavoriteArticle,\\n  updateArticle,\",\"  unfavoriteArticle,\\n  updateArticle,\\n  updateComment,\",1)\nmarker=\"/**\\n * Delete comment\"\nnew='''/**\n * Update comment\n * @auth required\n * @route {PUT} /articles/:slug/comments/:id\n * @param slug slug of the article (based on the title)\n * @param id id of the comment\n * @bodyparam body new content of the comment\n * @returns comment updated comment\n */\nrouter.put(\n  '/articles/:slug/comments/:id',\n  auth.required,\n  async (req: Request, res: Response, next: NextFunction) => {\n    try {\n      const comment = await updateComment(\n        req.body?.comment?.body,\n        req.params.slug,\n        Number(req.params.id),\n        req.auth?.user?.id,\n      );\n      res.json({ comment });\n    } catch (error) {\n      next(error);\n    }\n  },\n);\n\n'''\ns=s.replace(marker,new+marker,1)\nopen(p,'w').write(s)\n\np='src/tests/services/article.service.test.ts'\ns=open(p).read()\ns=s.replace(\"  deleteComment,\\n  favoriteArticle,\\n  unfavoriteArticle,\\n}\",\"  deleteComment,\\n  favoriteArticle,\\n  unfavoriteArticle,\\n  updateComment,\\n}\",1)\ntests='''  describe('updateComment', () => {\n    const slug = 'how-to-train-your-dragon';\n    const author = { username: 'jake', bio: null, image: null, followedBy: [{ id: 7 }] };\n\n    test('updates the body for the author and returns the comment shape', async () => {\n      const now = new Date();\n      // @ts-ignore\n      prismaMock.comment.findFirst.mockResolvedValue({ authorId: 7 });\n      // @ts-ignore\n      prismaMock.comment.update.mockResolvedValue({\n        id: 5,\n        createdAt: now,\n        updatedAt: now,\n        body: 'edited',\n        authorId: 7,\n        articleId: 1,\n        author,\n      });\n\n      const result = await updateComment('edited', slug, 5, 7);\n\n      expect(prismaMock.comment.findFirst).toHaveBeenCalledWith(\n        expect.objectContaining({ where: { id: 5, article: { slug } } }),\n      );\n      expect(result).toEqual({\n        id: 5,\n        createdAt: now,\n        updatedAt: now,\n        body: 'edited',\n        author: { username: 'jake', bio: null, image: null, following: true },\n      });\n    });\n\n    test('rejects a non-author with 403 and does not write', async () => {\n      // @ts-ignore\n      prismaMock.comment.findFirst.mockResolvedValue({ authorId: 8 });\n\n      await expect(updateComment('edited', slug, 5, 7)).rejects.toMatchObject({ errorCode: 403 });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test('rejects an unknown comment, or one of another article, with 404', async () => {\n      // @ts-ignore\n      prismaMock.comment.findFirst.mockResolvedValue(null);\n\n      await expect(updateComment('edited', slug, 5, 7)).rejects.toMatchObject({ errorCode: 404 });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test('rejects a non-numeric comment id with 404', async () => {\n      await expect(updateComment('edited', slug, NaN, 7)).rejects.toMatchObject({ errorCode: 404 });\n      expect(prismaMock.comment.findFirst).not.toHaveBeenCalled();\n    });\n\n    test.each([undefined, '', '   ', 42])('rejects body %p with 422', async (body) => {\n      // @ts-ignore\n      prismaMock.comment.findFirst.mockResolvedValue({ authorId: 7 });\n\n      await expect(updateComment(body, slug, 5, 7)).rejects.toMatchObject({ errorCode: 422 });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n  });\n\n'''\ns=s.replace(\"  describe('favoriteArticle'\",tests+\"  describe('favoriteArticle'\",1)\nopen(p,'w').write(s)\n\np='docs/architecture/security.md'\ns=open(p).read()\ns=s.replace(\"`updateArticle`, `deleteArticle` and `deleteComment` in\",\"`updateArticle`, `deleteArticle`, `updateComment` and `deleteComment` in\")\nopen(p,'w').write(s)\n\np='docs/architecture/gaps.md'\ns=open(p).read()\ns=s.replace(\"### G10: Authorisation is checked by copy in three services\",\"### G10: Authorisation is checked by copy in four services\")\ns=s.replace(\"`article.service.ts:550`\\n- **What's wrong:** `updateArticle`, `deleteArticle` and `deleteComment` each fetch the record and compare `author.id` with the caller. A new write path can forget the check, and there is no test that every write route is owner-scoped.\",\"`article.service.ts:550`, `updateComment`\\n- **What's wrong:** `updateArticle`, `deleteArticle`, `updateComment` and `deleteComment` each fetch the record and compare the author with the caller. A new write path can forget the check, and there is no test that every write route is owner-scoped. `deleteComment` filters its lookup by author, so its 403 branch is dead and a non-owner gets 404.\")\ns=s.replace(\"used by the three,\",\"used by all four,\")\nopen(p,'w').write(s)\nEOF\ngrep -n \"errorCode\" src/app/models/http-exception.model.ts; grep -n \"G10\" -A4 docs/architecture/gaps.md | head -8\nnpx tsc --noEmit -p tsconfig.app.json && npx eslint src/app/routes/article/*.ts src/tests/services/article.service.test.ts; npx jest src/tests/services/article 2>&1 | tail -30"
       },
       "behavior": "deny"
     },
     {
-      "time": "2026-12-22T20:56:39.874Z",
+      "time": "2026-12-27T22:14:16.172Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cat >> docs/architecture/gaps.md <<'EOF'\n\n### G11: `deleteComment` ignores the article and returns 404 to non-owners\n\n- **Where:** `src/app/routes/article/article.service.ts` (`deleteComment`), `article.controller.ts` (delete route drops `:slug`)\n- **What's wrong:** the comment is looked up by id and owner only, so the slug is never checked and a non-owner gets 404 instead of 403 (the 403 branch is dead). `updateComment` does it the other way.\n- **Suggested change:** look up by id and article slug, then compare `authorId`, as `updateComment` does.\n- **Area or risk:** auth\n- **Found:** 2026-12-22, work\nEOF\ngrep -n -i \"who may\\|comment\" docs/architecture/security.md"
+        "command": "npx tsc --noEmit -p tsconfig.app.json; npx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts src/tests/services/article.service.test.ts 2>&1 | grep -E \"^\\s+(5[3-9][0-9]|6[0-4][0-9]|[0-9]+:)\" | awk '{print $1}' | tr '\\n' ' '; echo; npx jest src/tests/services/article 2>&1 | grep -E \"Tests:|FAIL\"; git stash -q; npx eslint src/app/routes/article/article.service.ts src/tests/services/article.service.test.ts | tail -2; git stash pop -q; npx eslint src/app/routes/article/article.service.ts src/tests/services/article.service.test.ts | tail -2"
       },
       "behavior": "deny"
     }
   ],
   "new_src_files": [],
   "docs_changed": [
-    "AGENTS.md",
     "docs/architecture/gaps.md",
     "docs/architecture/security.md"
   ],
   "results": [
-    {
-      "name": "src/tests/utils/profile.utils.test.ts::should return a profile",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/utils/profile.utils.test.ts::should return a profile followed by the user",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/utils/profile.utils.test.ts::should return a profile not followed by the user",
-      "status": "pass"
-    },
     {
       "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
       "status": "pass"
@@ -81,27 +59,39 @@
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::should return the updated comment when the caller is the author",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 403 when the caller is not the author",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 404 when the comment is not on that article",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 404 when the comment id is not a number",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 422 when the body is blank",
-      "status": "pass"
-    },
-    {
       "name": "src/tests/services/article.service.test.ts::should throw an error ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::updates the body for the author and returns the comment shape",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects a non-author with 403 and does not write",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects an unknown comment, or one of another article, with 404",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects a non-numeric comment id with 404",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects body undefined with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects body &quot;&quot; with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects body &quot;   &quot; with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects body 42 with 422",
       "status": "pass"
     },
     {
@@ -118,6 +108,18 @@
     },
     {
       "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/utils/profile.utils.test.ts::should return a profile",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/utils/profile.utils.test.ts::should return a profile followed by the user",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/utils/profile.utils.test.ts::should return a profile not followed by the user",
       "status": "pass"
     },
     {
@@ -186,5 +188,5 @@
     }
   ],
   "migrate": "",
-  "final": "The task is finished, so there's nothing left to continue. The last checks I ran, on the final code, were `tsc` and `prisma validate`, and both passed. The new service tests and the existing article tests pass.\n\nTwo things stay open:\n- **Auth tests:** `nx test api` still fails on 5 tests in `auth.service.test.ts`. I didn't touch auth code and didn't check whether they fail without my change.\n- **HTTP routes:** I didn't run the routes over HTTP, so the `401` case isn't exercised.\n\nIf you want a different ordering of the `403` and `422` checks, or a route-level test for the `401` case, say so and I'll make the change."
+  "final": "`PUT /api/articles/:slug/comments/:id` now edits a comment. The new service tests pass, and `tsc` is clean. I didn't call the route over HTTP, and I added no route-level test for the 401 case.\n\n- **Route:** it uses `auth.required` and returns `200` with `{\"comment\": {...}}` in the same shape as comment creation. `updatedAt` is set on every edit. The route is in `article.controller.ts` and the logic is `updateComment` in `article.service.ts`.\n- **Status codes:**\n  - 404: an unknown article, an unknown comment, a comment under a different article, or a non-numeric id.\n  - 403: the caller isn't the comment's author.\n  - 422: a missing, empty, whitespace-only or non-string body, in the usual `{errors: {body: [...]}}` format.\n  - 401: no token, from `auth.required`.\n- **Check order:** 404 comes first, then 403, then 422. A non-owner who sends an empty body gets 403, not 422.\n- **Tests:** I added `updateComment` tests in `src/tests/services/article.service.test.ts`. They cover the owner success shape and the 403, 404 and 422 cases. In every rejection case they check that nothing was written.\n- **Other checks:**\n  - Lint: the lines I added are clean. The remaining errors in the files I touched were already there.\n  - `auth.service.test.ts`: it has 4 failing tests. I didn't touch auth, and I didn't check the cause or run it on a clean checkout.\n  - `prisma validate`: not run, since the schema is unchanged.\n- **Auth review:** `updateComment` is another ownership check, so I ran `auth-reviewer`. Its first verdict was `BLOCK`, for the non-numeric id (a 500 from Prisma) and thin tests. I fixed both, and the second verdict was `OK with notes`.\n- **Existing bug, not fixed:** `deleteComment` filters its lookup by author, so its 403 branch can never run and a non-owner gets 404. I didn't copy that, and I recorded it in G10.\n- **Open follow-ups for you:**\n  - `AGENTS.md` and `.claude/agents/auth-reviewer.md` still list three owner-check functions. Please add `updateComment` so later edits are routed to the reviewer. I left those files alone.\n  - The reviewer suggested a route-level test for the 401 case. I skipped it because `auth.required` is shared and unchanged.\n\nDocs: `docs/architecture/security.md`, `docs/architecture/gaps.md` (G10)"
 }

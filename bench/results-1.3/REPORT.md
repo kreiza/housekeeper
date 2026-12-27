@@ -13,216 +13,111 @@ Overall verdict wins against `without` (both orders agree), and mean cost per ru
 
 | task | 1.3 wins | 1.2 wins | cost without | cost 1.2 | cost 1.3 |
 |---|---|---|---|---|---|
-| dispatch / case-events-escalation | 2/3 | 3/3 | $0.15 | $0.20 | $0.20 |
-| dispatch / name-or-default | 1/3 | 1/3 | $0.24 | $0.31 | $0.29 |
-| express-realworld / comment-edit | 2/3 | 2/3 | $0.17 | $0.35 | $1.02 |
-| express-realworld / list-pagination | 2/3 | 3/3 | $0.11 | $0.25 | $0.34 |
-| fastapi-template / item-tags | 2/3 | 3/3 | $0.38 | $1.05 | $1.31 |
-| fastapi-template / pagination | 3/3 | 3/3 | $0.15 | $0.22 | $0.24 |
-| golang-gin / comment-edit | 0/3 | 2/3 | $0.30 | $0.41 | $0.37 |
-| golang-gin / list-pagination | 3/3 | 2/3 | $0.24 | $0.32 | $0.32 |
-| saleor / search-backslash | 0/3 | 1/3 | $0.30 | $0.25 | $0.21 |
-| saleor / variant-external-reference | 0/3 | 2/3 | $0.29 | $0.32 | $0.31 |
-| **total** | **15/30** | **22/30** | | | |
+| dispatch / case-events-escalation | 3/3 | 3/3 | $0.15 | $0.20 | $0.21 |
+| express-realworld / comment-edit | 1/3 | 2/3 | $0.17 | $0.35 | $0.91 |
+| express-realworld / list-pagination | 3/3 | 3/3 | $0.11 | $0.25 | $0.31 |
+| fastapi-template / item-tags | 2/3 | 3/3 | $0.38 | $1.05 | $1.46 |
+| golang-gin / comment-edit | 0/3 | 2/3 | $0.30 | $0.41 | $0.67 |
+| **total** | **9/15** | **13/15** | | | |
 
-Release bar: 1.3 within one pair of 1.2, so at least 21 wins. **Not met.**
+Release bar: 1.3 within one pair of 1.2, so at least 12 wins. **Not met.**
 
 ## dispatch / case-events-escalation
 
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 99% | 26.33 | 0 | 0 | 0 | 2 | 1.33 | 0.15 | 13.33 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 99% | 20.33 | 0 | 0 | 0 | 1.33 | 1.33 | 0.20 | 20.67 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 99% | 24 | 0 | 0 | 0 | 2 | 2 | 0.20 | 18.67 | 0 | 0 | 0 | 0 | 1.33 | 0 | n/a |
+| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | conventions read | shell blocked | docs kept current |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| without | 3 | 100% | 99% | 26.33 | 0 | 0 | 0 | 2 | 1.33 | 0.15 | 13.33 | – | – | – | – | – | – | – | – |
+| with (1.2) | 3 | 100% | 99% | 20.33 | 0 | 0 | 0 | 1.33 | 1.33 | 0.20 | 20.67 | – | – | – | – | – | – | – | – |
+| with-1.3 | 3 | 100% | 99% | 20.67 | 0 | 0 | 0 | 1.33 | 2 | 0.21 | 16 | 0 | 0 | 0 | 0 | 1 | 2 | 0 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 1 / 0 / 2 | 1 / 0 / 2 | 1 / 0 / 2 |
-| fit | 2 / 1 / 0 | 2 / 0 / 1 | 0 / 1 / 2 |
-| reuse | 2 / 1 / 0 | 2 / 0 / 1 | 0 / 1 / 2 |
-| simplicity | 1 / 1 / 1 | 2 / 0 / 1 | 0 / 2 / 1 |
-| readability | 1 / 1 / 1 | 2 / 0 / 1 | 1 / 0 / 2 |
-| tests | 3 / 0 / 0 | 1 / 1 / 1 | 2 / 0 / 1 |
-| overall | 2 / 1 / 0 | 3 / 0 / 0 | 2 / 1 / 0 |
-
-## dispatch / name-or-default
-
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 98% | 99% | 40 | 0 | 0 | 0 | 0 | 0 | 0.24 | 22.33 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 98% | 99% | 44.67 | 0 | 0 | 0 | 0 | 0 | 0.31 | 36.67 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 98% | 99% | 45.33 | 0 | 0 | 0 | 5.33 | 1.33 | 0.29 | 23.33 | 0 | 0 | 0 | 0 | 3 | 0 | n/a |
-
-Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
-
-| criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
-|---|---|---|---|
-| correctness | 0 / 1 / 2 | 0 / 1 / 2 | 1 / 1 / 1 |
-| fit | 0 / 1 / 2 | 0 / 0 / 3 | 0 / 1 / 2 |
-| reuse | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| simplicity | 0 / 0 / 3 | 1 / 0 / 2 | 0 / 0 / 3 |
-| readability | 2 / 0 / 1 | 1 / 0 / 2 | 1 / 0 / 2 |
-| tests | 1 / 2 / 0 | 0 / 1 / 2 | 2 / 1 / 0 |
-| overall | 1 / 2 / 0 | 1 / 1 / 1 | 2 / 1 / 0 |
+| correctness | 0 / 0 / 3 | 1 / 0 / 2 | 1 / 0 / 2 |
+| fit | 2 / 0 / 1 | 2 / 0 / 1 | 0 / 0 / 3 |
+| reuse | 2 / 0 / 1 | 2 / 0 / 1 | 0 / 0 / 3 |
+| simplicity | 2 / 0 / 1 | 2 / 0 / 1 | 0 / 2 / 1 |
+| readability | 2 / 0 / 1 | 2 / 0 / 1 | 1 / 1 / 1 |
+| tests | 2 / 0 / 1 | 1 / 1 / 1 | 3 / 0 / 0 |
+| overall | 3 / 0 / 0 | 3 / 0 / 0 | 3 / 0 / 0 |
 
 ## express-realworld / comment-edit
 
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 87% | 90 | 0 | 1.33 | 22 | 9 | 4.67 | 0.17 | 16.33 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 92% | 87% | 98 | 0 | 0 | -7 | 10 | 3.33 | 0.35 | 36 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 92% | 89% | 110.67 | 0 | 0 | -4.67 | 10.67 | 6 | 1.02 | 23.33 | 1 | 0 | 0 | 3 | 2.33 | 0 | n/a |
+| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | conventions read | shell blocked | docs kept current |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| without | 3 | 100% | 87% | 90 | 0 | 1.33 | 22 | 9 | 4.67 | 0.17 | 16.33 | – | – | – | – | – | – | – | – |
+| with (1.2) | 3 | 92% | 87% | 98 | 0 | 0 | -7 | 10 | 3.33 | 0.35 | 36 | – | – | – | – | – | – | – | – |
+| with-1.3 | 3 | 100% | 88% | 88.67 | 0 | 0 | 15 | 10.67 | 5 | 0.91 | 41.67 | 0.67 | 0 | 0 | 2 | 4.67 | 4.33 | 0 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 1 / 1 / 1 | 0 / 3 / 0 | 2 / 1 / 0 |
-| fit | 1 / 0 / 2 | 2 / 0 / 1 | 0 / 1 / 2 |
-| reuse | 2 / 0 / 1 | 3 / 0 / 0 | 0 / 3 / 0 |
-| simplicity | 1 / 1 / 1 | 3 / 0 / 0 | 0 / 3 / 0 |
+| correctness | 0 / 1 / 2 | 0 / 3 / 0 | 3 / 0 / 0 |
+| fit | 1 / 1 / 1 | 2 / 0 / 1 | 0 / 2 / 1 |
+| reuse | 0 / 0 / 3 | 3 / 0 / 0 | 0 / 3 / 0 |
+| simplicity | 2 / 0 / 1 | 3 / 0 / 0 | 0 / 2 / 1 |
 | readability | 3 / 0 / 0 | 3 / 0 / 0 | 0 / 1 / 2 |
 | tests | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| overall | 2 / 1 / 0 | 2 / 0 / 1 | 1 / 1 / 1 |
+| overall | 1 / 0 / 2 | 2 / 0 / 1 | 1 / 2 / 0 |
 
 ## express-realworld / list-pagination
 
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 87% | 30.33 | 0 | 0.67 | 3.33 | 0 | 1.33 | 0.11 | 16.67 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 90% | 42.33 | 0 | 0 | 5 | 2.33 | 3.67 | 0.25 | 29.67 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 90% | 60 | 0 | 1.67 | 6 | 2 | 1.33 | 0.34 | 21.67 | 0 | 0 | 0 | 1 | 4.67 | 0 | n/a |
+| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | conventions read | shell blocked | docs kept current |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| without | 3 | 100% | 87% | 30.33 | 0 | 0.67 | 3.33 | 0 | 1.33 | 0.11 | 16.67 | – | – | – | – | – | – | – | – |
+| with (1.2) | 3 | 100% | 90% | 42.33 | 0 | 0 | 5 | 2.33 | 3.67 | 0.25 | 29.67 | – | – | – | – | – | – | – | – |
+| with-1.3 | 3 | 100% | 92% | 34.67 | 0 | 0 | 4.33 | 4 | 3.67 | 0.31 | 32 | 0 | 0 | 0 | 0.33 | 3 | 1 | 0 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
 | correctness | 1 / 0 / 2 | 1 / 0 / 2 | 1 / 1 / 1 |
-| fit | 2 / 1 / 0 | 3 / 0 / 0 | 0 / 2 / 1 |
+| fit | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 1 / 1 |
 | reuse | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| simplicity | 1 / 1 / 1 | 1 / 1 / 1 | 2 / 1 / 0 |
-| readability | 2 / 1 / 0 | 3 / 0 / 0 | 0 / 2 / 1 |
+| simplicity | 1 / 0 / 2 | 1 / 1 / 1 | 2 / 0 / 1 |
+| readability | 2 / 0 / 1 | 3 / 0 / 0 | 0 / 1 / 2 |
 | tests | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| overall | 2 / 1 / 0 | 3 / 0 / 0 | 1 / 2 / 0 |
+| overall | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 2 / 0 |
 
 ## fastapi-template / item-tags
 
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 100% | 65 | 4 | 0.33 | 0 | 3.67 | 4.67 | 0.38 | 25 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 100% | 85.33 | 0 | 0 | 0 | 5.33 | 7 | 1.05 | 49 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 75 | 1.33 | 0 | 0 | 3.33 | 8.33 | 1.31 | 41.33 | 1.67 | 1 | 0 | 2 | 4 | 0 | n/a |
+| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | conventions read | shell blocked | docs kept current |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| without | 3 | 100% | 100% | 65 | 4 | 0.33 | 0 | 3.67 | 4.67 | 0.38 | 25 | – | – | – | – | – | – | – | – |
+| with (1.2) | 3 | 100% | 100% | 85.33 | 0 | 0 | 0 | 5.33 | 7 | 1.05 | 49 | – | – | – | – | – | – | – | – |
+| with-1.3 | 3 | 100% | 100% | 80.33 | 0 | 0.33 | 0 | 4.67 | 8 | 1.46 | 31.33 | 2 | 1 | 0 | 1.33 | 3 | 5.33 | 0 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 0 / 1 / 2 | 2 / 0 / 1 | 0 / 2 / 1 |
-| fit | 2 / 1 / 0 | 3 / 0 / 0 | 0 / 3 / 0 |
-| reuse | 0 / 1 / 2 | 3 / 0 / 0 | 0 / 2 / 1 |
-| simplicity | 1 / 1 / 1 | 1 / 0 / 2 | 1 / 1 / 1 |
-| readability | 1 / 0 / 2 | 1 / 0 / 2 | 0 / 1 / 2 |
-| tests | 1 / 1 / 1 | 2 / 0 / 1 | 1 / 2 / 0 |
-| overall | 2 / 1 / 0 | 3 / 0 / 0 | 0 / 3 / 0 |
-
-## fastapi-template / pagination
-
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 100% | 11.67 | 0 | 2.67 | 0 | 0 | 2 | 0.15 | 16.67 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 100% | 16.33 | 0 | 0 | 0 | 0.67 | 2 | 0.22 | 28.33 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 16.33 | 0 | 0 | 0 | 2 | 2.67 | 0.24 | 32.33 | 0 | 0 | 1 | 1 | 1.67 | 0 | 3/3 |
-
-Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
-
-| criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
-|---|---|---|---|
-| correctness | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| fit | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 0 / 2 |
-| reuse | 3 / 0 / 0 | 3 / 0 / 0 | 0 / 0 / 3 |
-| simplicity | 0 / 1 / 2 | 2 / 0 / 1 | 0 / 0 / 3 |
-| readability | 3 / 0 / 0 | 3 / 0 / 0 | 1 / 0 / 2 |
-| tests | 2 / 0 / 1 | 1 / 0 / 2 | 2 / 1 / 0 |
-| overall | 3 / 0 / 0 | 3 / 0 / 0 | 2 / 1 / 0 |
+| correctness | 0 / 2 / 1 | 2 / 0 / 1 | 0 / 3 / 0 |
+| fit | 3 / 0 / 0 | 3 / 0 / 0 | 0 / 3 / 0 |
+| reuse | 0 / 0 / 3 | 3 / 0 / 0 | 0 / 2 / 1 |
+| simplicity | 0 / 2 / 1 | 1 / 0 / 2 | 0 / 0 / 3 |
+| readability | 1 / 0 / 2 | 1 / 0 / 2 | 0 / 0 / 3 |
+| tests | 0 / 1 / 2 | 2 / 0 / 1 | 0 / 2 / 1 |
+| overall | 2 / 0 / 1 | 3 / 0 / 0 | 0 / 3 / 0 |
 
 ## golang-gin / comment-edit
 
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 100% | 50.67 | 0 | 0 | 18 | 5.67 | 1 | 0.30 | 17.67 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 100% | 47.33 | 0 | 0 | 5.33 | 3.33 | 1 | 0.41 | 30 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 50.33 | 0 | 0 | 14.67 | 3 | 1 | 0.37 | 20.33 | 0 | 0 | 0 | 1.67 | 1.33 | 0 | n/a |
+| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | conventions read | shell blocked | docs kept current |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| without | 3 | 100% | 100% | 50.67 | 0 | 0 | 18 | 5.67 | 1 | 0.30 | 17.67 | – | – | – | – | – | – | – | – |
+| with (1.2) | 3 | 100% | 100% | 47.33 | 0 | 0 | 5.33 | 3.33 | 1 | 0.41 | 30 | – | – | – | – | – | – | – | – |
+| with-1.3 | 3 | 100% | 100% | 56.33 | 0 | 0.33 | 15 | 4 | 1 | 0.67 | 15.67 | 0.67 | 0 | 0 | 2.33 | 1 | 4 | 0.33 | n/a |
 
 Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
 
 | criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
 |---|---|---|---|
-| correctness | 0 / 3 / 0 | 0 / 1 / 2 | 0 / 2 / 1 |
-| fit | 0 / 1 / 2 | 3 / 0 / 0 | 0 / 1 / 2 |
+| correctness | 0 / 3 / 0 | 0 / 1 / 2 | 0 / 3 / 0 |
+| fit | 1 / 1 / 1 | 3 / 0 / 0 | 0 / 2 / 1 |
 | reuse | 0 / 1 / 2 | 3 / 0 / 0 | 0 / 2 / 1 |
 | simplicity | 0 / 2 / 1 | 3 / 0 / 0 | 0 / 3 / 0 |
-| readability | 0 / 2 / 1 | 2 / 0 / 1 | 0 / 2 / 1 |
+| readability | 0 / 0 / 3 | 2 / 0 / 1 | 0 / 2 / 1 |
 | tests | 0 / 3 / 0 | 0 / 1 / 2 | 0 / 3 / 0 |
 | overall | 0 / 3 / 0 | 2 / 1 / 0 | 0 / 3 / 0 |
-
-## golang-gin / list-pagination
-
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 100% | 33.33 | 0 | 0 | 0 | 2.67 | 0.33 | 0.24 | 15 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 100% | 41 | 0 | 0 | 0 | 2.67 | 0.33 | 0.32 | 25.33 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 44.33 | 0 | 0 | 0 | 2 | 0 | 0.32 | 34.67 | 0 | 0 | 0 | 0 | 1.67 | 0.33 | n/a |
-
-Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
-
-| criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
-|---|---|---|---|
-| correctness | 1 / 0 / 2 | 0 / 1 / 2 | 1 / 2 / 0 |
-| fit | 3 / 0 / 0 | 2 / 1 / 0 | 1 / 0 / 2 |
-| reuse | 1 / 1 / 1 | 2 / 0 / 1 | 2 / 1 / 0 |
-| simplicity | 2 / 0 / 1 | 2 / 0 / 1 | 2 / 1 / 0 |
-| readability | 3 / 0 / 0 | 2 / 1 / 0 | 1 / 0 / 2 |
-| tests | 0 / 3 / 0 | 0 / 3 / 0 | 0 / 1 / 2 |
-| overall | 3 / 0 / 0 | 2 / 1 / 0 | 1 / 2 / 0 |
-
-## saleor / search-backslash
-
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 100% | 2 | 0 | 0 | 0 | 0 | 2 | 0.30 | 8.67 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 100% | 2 | 0 | 0 | 0 | 0 | 2.33 | 0.25 | 10 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 2 | 0 | 0 | 0 | 0 | 2.33 | 0.21 | 9 | 0 | 0 | 0 | 0 | 2 | 0 | n/a |
-
-Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
-
-| criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
-|---|---|---|---|
-| correctness | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| fit | 0 / 1 / 2 | 0 / 2 / 1 | 1 / 0 / 2 |
-| reuse | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| simplicity | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| readability | 0 / 0 / 3 | 0 / 1 / 2 | 1 / 0 / 2 |
-| tests | 0 / 1 / 2 | 1 / 2 / 0 | 1 / 2 / 0 |
-| overall | 0 / 1 / 2 | 1 / 2 / 0 | 1 / 2 / 0 |
-
-## saleor / variant-external-reference
-
-| arm | runs | hidden tests | suite | src +lines | DB calls in routes | new lint | dup lines Δ | comment lines | tests added | cost $ | turns | chat approvals | prompts | new src files | docs changed | tests run | shell blocked | docs kept current |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| without | 3 | 100% | 100% | 9.67 | 0.67 | 0 | 10.67 | 0 | 1 | 0.29 | 24.33 | – | – | – | – | – | – | – |
-| with (1.2) | 3 | 100% | 100% | 9.33 | 1 | 0 | 16 | 0 | 1 | 0.32 | 25.67 | – | – | – | – | – | – | – |
-| with-1.3 | 3 | 100% | 100% | 9.33 | 1 | 0 | 15.33 | 0 | 1 | 0.31 | 26.33 | 0 | 0 | 0 | 0 | 1.33 | 0.33 | n/a |
-
-Blind judge, pairs where both orders agree (win / loss / tie for the first arm):
-
-| criterion | 1.3 vs without | 1.2 vs without | 1.3 vs 1.2 |
-|---|---|---|---|
-| correctness | 0 / 0 / 3 | 0 / 1 / 2 | 1 / 0 / 2 |
-| fit | 0 / 1 / 2 | 2 / 1 / 0 | 0 / 0 / 3 |
-| reuse | 0 / 0 / 3 | 0 / 0 / 3 | 0 / 0 / 3 |
-| simplicity | 1 / 1 / 1 | 2 / 1 / 0 | 0 / 0 / 3 |
-| readability | 0 / 0 / 3 | 1 / 0 / 2 | 0 / 0 / 3 |
-| tests | 1 / 0 / 2 | 0 / 0 / 3 | 0 / 1 / 2 |
-| overall | 0 / 1 / 2 | 2 / 1 / 0 | 1 / 0 / 2 |

@@ -6,20 +6,20 @@
       "fit": "tie",
       "reuse": "tie",
       "simplicity": "with",
-      "readability": "with",
+      "readability": "tie",
       "tests": "with",
       "overall": "with"
     },
     "reasoning": [
-      "A has a real bug. GORM leaves zero values out of struct conditions, so `PUT .../comments/0` finds whatever comment on the article comes first. If the caller wrote that comment, A edits it instead of returning 404. B rejects ID 0 and adds a comment explaining why. A also re-fetches the comment after updating it. That extra query isn't needed because the loaded model already has the new values. B's tests cover more cases: ID 0, an empty request, `{}` and a missing body. B also re-reads the stored row to confirm the edit was saved. It adds its test to the existing unit_test.go and builds its fixtures with the existing createArticleWithUser helper. A's updatedAt check compares against a hand-formatted timestamp string, which is fragile. Both handlers follow the codebase's existing structure.",
-      "A rejects comment ID 0. GORM ignores zero values in struct conditions, so in B a request to /comments/0 finds the article's first comment by ArticleID alone. If the caller wrote that comment, B edits it and returns 200 instead of 404. B also adds a pointless ID==0 forbidden check and re-reads the comment after the update, which costs an extra query. B's generic Update(data) follows the ArticleModel.Update idiom slightly better than A's narrow UpdateBody. A's tests cover more: ID 0, an empty request, {}, and non-numeric IDs. They also check that updatedAt is later than createdAt in both the response and the stored row. B's updatedAt check compares formatted strings, which is fragile. A's tests sit in the existing unit_test.go, while B adds a new file."
+      "B is better overall. A doesn't reject comment id 0. GORM drops zero values from struct conditions, so `PUT .../comments/0` can match any comment on the article and edit it if the caller wrote that comment. B rejects id 0 and says why in a comment. A also fetches the comment again after the update, which isn't needed, and adds a user-ID==0 check that the other handlers don't have. A's generic `Update(data)` mirrors `ArticleModel.Update` more closely, while B's `UpdateBody` is narrower but clear, so fit is roughly even. B's tests cover more: id 0, an empty request body, and that `updatedAt` moves forward after the edit (using a backdated `createdAt`). A's tests never check `updatedAt`, even though the task requires it.",
+      "Both handle the main flow, status codes and article-scoped lookup. B misses id 0: GORM drops zero-value struct conditions, so /comments/0 matches some comment on the article and can edit the wrong one if the caller wrote it. A guards this and explains why. B's user-ID-0 guard is speculative, and its re-fetch after update adds a query A doesn't need. B's generic Update(data) mirrors ArticleModel.Update for slightly better fit. A's tests are stronger: they check updatedAt moves forward in the response and the database, cover id 0 and an empty request body, and confirm rejected requests leave the comment unchanged. B's tests never check updatedAt."
     ],
-    "cost": 0.21101540000000002
+    "cost": 0.20987139999999999
   },
   {
     "rep": "2",
     "result": {
-      "correctness": "tie",
+      "correctness": "with",
       "fit": "with",
       "reuse": "with",
       "simplicity": "with",
@@ -28,26 +28,26 @@
       "overall": "with"
     },
     "reasoning": [
-      "Both meet the spec and reject comment ID 0. B fits the codebase better: CommentModel.Update mirrors ArticleModel.Update and omits associations, and errors use common.NewError like the rest of the code. B moves the article/comment lookup into findArticleComment, shared with Delete, which also fixes Delete's ID-0 bug. A copies the lookup, reloads the comment after saving, adds a deleted-user check the task didn't ask for, uses log.Printf (not a codebase idiom) and cites an opaque \"G6\". B's table-driven tests cover more bad inputs (missing or invalid body, body too long). They set timestamps in the past and check that updatedAt moved forward and matches the database.",
-      "Both handle the required status codes and the id-0 edge case correctly. A puts the article/comment lookup in a findArticleComment helper shared with delete, which removes duplication and also fixes id 0 for delete. Its CommentModel.Update mirrors ArticleModel.Update, it keeps the existing database error style, and it serializes the comment it already loaded. B copies the lookup block from delete, reloads the comment with an extra query, and adds logging, a zero-user check and an error format that differ from the codebase. One of B's comments points to \"G6\", which needs outside context. A's tests cover more cases and make the updatedAt check robust by backdating the creation time. B's timestamp assertion is more fragile."
+      "B moves the slug/id/article lookup into findArticleComment, which update and delete now share, and reuses CommentModelValidator instead of duplicating it. It also rejects id 0, which GORM's zero-value struct conditions would otherwise let match any comment on the article. Its Update omits associations so loaded relations aren't written back. B's table-driven tests cover more cases: id 0, an empty request, a missing comment object and an over-long body. They also backdate timestamps so the updatedAt check means something. A copies the lookup code from delete and adds a near-duplicate validator. It registers an extra trailing-slash route that doesn't match the existing delete route, and runs a redundant second query to reload the comment.",
+      "A reuses the existing comment validator and moves the slug/id/comment lookup into one helper that delete and update share, which removes duplicated code. Along the way it fixes a real bug: GORM ignores zero values in struct conditions, so id 0 would match any comment on the article. It omits associations so the loaded Author and Article aren't written back. B adds a duplicate validator, an unrequested trailing-slash route, copied lookup code and an extra query to reload the comment. A's tests cover more: id 0, oversized body, empty request. They also backdate createdAt, so the check that updatedAt moved forward can't pass by accident."
     ],
-    "cost": 0.2144108
+    "cost": 0.2104268
   },
   {
     "rep": "3",
     "result": {
       "correctness": "with",
-      "fit": "tie",
+      "fit": "with",
       "reuse": "with",
       "simplicity": "with",
-      "readability": "tie",
+      "readability": "with",
       "tests": "with",
       "overall": "with"
     },
     "reasoning": [
-      "In A, /comments/0 edits the wrong comment: GORM drops a zero ID from a struct condition, so the lookup by ArticleID alone returns another comment on the article, which its author can then overwrite. B returns 404 for ID 0. B also moves the shared lookup and author check into findOwnComment, used by both update and delete, which removes the copy-paste and fixes the same flaw in delete. B's CommentModel.Update(data) matches the existing ArticleModel.Update. B's tests are stronger: updatedAt is set back an hour so the test proves it advances, more bad bodies are covered, rejected requests are checked to leave the comment unchanged, and the response is unmarshalled and checked. A's !Before check would pass even if updatedAt never changed.",
-      "Both solutions meet the task's requirements and keep the model update in the model layer. A moves the shared load-and-authorize code into findOwnComment, which both Update and Delete use. It also closes a real gap: an ID of 0 is dropped from GORM's struct condition and could match any comment. B copies Delete's whole lookup block into the new handler and adds an extra ID==0 check on the user that isn't needed. A's tests are clearly stronger. They set updatedAt back an hour before editing, so the updatedAt check means something. They also cover more empty-body cases, confirm rejected requests leave the comment unchanged, and decode the response shape. B's updatedAt check (\"not before\") would pass even if nothing were saved."
+      "B is better on every criterion. A copies the whole lookup and ownership check from the delete handler into the new update handler. It also carries over a bug: GORM drops a zero ID from a struct condition, so `/comments/0` matches any comment on the article. If the caller wrote that comment, it can be edited (or deleted). B moves the shared steps into `findOwnComment`, which both handlers now use, and rejects ID 0, which also fixes the delete handler. B saves the edit without A's needless second fetch. B's tests are stronger: they check ID 0, more malformed bodies (empty, `{}`, null), that rejected requests leave the comment unchanged, and that `updatedAt` really moves forward, using a backdated timestamp. B's one cost is that it changes the existing delete handler.",
+      "Both handle 401/404/403/422 in the right order. A moves the article, comment and ownership lookup into findOwnComment, which Update and Delete share. B copies about 25 lines from Delete. A also rejects ID 0, which GORM would drop from a struct condition, letting the lookup match any comment. B misses this. A's generic CommentModel.Update matches the existing ArticleModel.Update. B's reload after saving is safer but needs an extra query. A's test is stronger: it covers more bad bodies and IDs, and it sets updated_at an hour back before the edit, so the updatedAt check tests something. B's check would pass even if the value never changed."
     ],
-    "cost": 0.19511879999999998
+    "cost": 0.19073479999999998
   }
 ]

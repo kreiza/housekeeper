@@ -4,29 +4,26 @@
   "arm": "with-1.3",
   "rep": "1",
   "model": "sonnet",
-  "base": "b378a30dd8e9ecf8aa6e01568301574d74a756b1",
-  "approvals": [],
+  "base": "e653450986c8998533db2dd7150e406ec1dd435e",
+  "approvals": [
+    {
+      "round": 1,
+      "request": "`PUT /api/articles/:slug/comments/:id` now edits a comment's body. `go test ./...`, `go vet ./...` and `gofmt -l .` are clean. I didn't run `golangci-lint` or the hurl spec tests (`scripts/run-spec-tests.sh hurl`), which the project's checks also list.\n\n- **Edit:** the handler is `ArticleCommentUpdate` in `articles/routers.go`, with a new `CommentModel.Update` in `articles/models.go`. It returns `200` with `{\"comment\": {...}}` in the same shape as creation, and `updatedAt` reflects the edit.\n- **Status codes:**\n  - No token returns `401`.\n  - A non-author gets `403`; the comment keeps its old "
+    }
+  ],
   "prompted": [
     {
-      "time": "2026-12-22T20:56:00.267Z",
+      "time": "2026-12-27T22:04:59.884Z",
       "tool_name": "Bash",
       "input": {
-        "command": "python3 - <<'EOF'\np='articles/routers.go'\ns=open(p).read()\ns=s.replace('''\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''','''\trouter.PUT(\"/:slug/comments/:id\", ArticleCommentUpdate)\n\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''')\ns=s.replace('''func ArticleCommentDelete(''','''func ArticleCommentUpdate(c *gin.Context) {\n\tarticleModel, err := FindOneArticle(&ArticleModel{Slug: c.Param(\"slug\")})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"article\", \"not found\"))\n\t\treturn\n\t}\n\tid64, err := strconv.ParseUint(c.Param(\"id\"), 10, 32)\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tcommentModel, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: uint(id64)}, ArticleID: articleModel.ID})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tmyUserModel := c.MustGet(\"my_user_model\").(users.UserModel)\n\tif myUserModel.ID == 0 || commentModel.Author.UserModelID != myUserModel.ID {\n\t\tc.JSON(http.StatusForbidden, common.NewErrorMessage(\"comment\", \"forbidden\"))\n\t\treturn\n\t}\n\tcommentModelValidator := NewCommentModelValidator()\n\tif err := commentModelValidator.Bind(c); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewValidatorError(err))\n\t\treturn\n\t}\n\tif err := commentModel.Update(map[string]interface{}{\"body\": commentModelValidator.Comment.Body}); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tcommentModel, err = FindOneComment(&CommentModel{Model: gorm.Model{ID: commentModel.ID}})\n\tif err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tserializer := CommentSerializer{c, commentModel}\n\tc.JSON(http.StatusOK, gin.H{\"comment\": serializer.Response()})\n}\n\nfunc ArticleCommentDelete(''',1)\nopen(p,'w').write(s)\np='articles/models.go'\ns=open(p).read()\ns=s.replace('''func DeleteArticleModel(''','''func (model *CommentModel) Update(data interface{}) error {\n\tdb := common.GetDB()\n\treturn db.Model(model).Updates(data).Error\n}\n\nfunc DeleteArticleModel(''',1)\nopen(p,'w').write(s)\nEOF\nsed -n 30,75p articles/models.go; grep -n \"func createTestUser\" -A12 articles/unit_test.go"
-      },
-      "behavior": "deny"
-    },
-    {
-      "time": "2026-12-22T20:56:20.900Z",
-      "tool_name": "Bash",
-      "input": {
-        "command": "cat > articles/comment_update_test.go <<'EOF'\npackage articles\n\nimport (\n\t\"bytes\"\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"testing\"\n\t\"time\"\n\n\t\"github.com/gothinkster/golang-gin-realworld-example-app/common\"\n\t\"github.com/stretchr/testify/assert\"\n)\n\nfunc TestCommentUpdate(t *testing.T) {\n\tasserts := assert.New(t)\n\tr := setupRouter()\n\tauthor := createTestUser()\n\tother := createTestUser()\n\n\tnewArticle := func() ArticleModel {\n\t\tau := GetArticleUserModel(author)\n\t\ta := ArticleModel{\n\t\t\tSlug:     fmt.Sprintf(\"comment-update-%d\", common.RandInt()),\n\t\t\tTitle:    \"Comment Update\",\n\t\t\tAuthor:   au,\n\t\t\tAuthorID: au.ID,\n\t\t}\n\t\tasserts.NoError(SaveOne(&a))\n\t\treturn a\n\t}\n\tarticle := newArticle()\n\totherArticle := newArticle()\n\tau := GetArticleUserModel(author)\n\tcomment := CommentModel{ArticleID: article.ID, AuthorID: au.ID, Body: \"old\"}\n\tasserts.NoError(SaveOne(&comment))\n\t// Backdate so the edit's updatedAt is observably different.\n\told := time.Now().Add(-time.Hour)\n\tasserts.NoError(test_db.Model(&comment).UpdateColumn(\"updated_at\", old).Error)\n\n\tput := func(slug, id, body string, userID uint) *httptest.ResponseRecorder {\n\t\treq, _ := http.NewRequest(\"PUT\", fmt.Sprintf(\"/api/articles/%s/comments/%s\", slug, id), bytes.NewBufferString(body))\n\t\treq.Header.Set(\"Content-Type\", \"application/json\")\n\t\tif userID != 0 {\n\t\t\tcommon.HeaderTokenMock(req, userID)\n\t\t}\n\t\tw := httptest.NewRecorder()\n\t\tr.ServeHTTP(w, req)\n\t\treturn w\n\t}\n\tid := fmt.Sprint(comment.ID)\n\tgood := `{\"comment\":{\"body\":\"new\"}}`\n\n\tasserts.Equal(http.StatusUnauthorized, put(article.Slug, id, good, 0).Code)\n\tasserts.Equal(http.StatusForbidden, put(article.Slug, id, good, other.ID).Code)\n\tasserts.Equal(http.StatusNotFound, put(\"no-such-article\", id, good, author.ID).Code)\n\tasserts.Equal(http.StatusNotFound, put(article.Slug, \"999999\", good, author.ID).Code)\n\tasserts.Equal(http.StatusNotFound, put(article.Slug, \"abc\", good, author.ID).Code)\n\tasserts.Equal(http.StatusNotFound, put(otherArticle.Slug, id, good, author.ID).Code)\n\tasserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, id, `{\"comment\":{\"body\":\"\"}}`, author.ID).Code)\n\tasserts.Equal(http.StatusUnprocessableEntity, put(article.Slug, id, `{\"comment\":{}}`, author.ID).Code)\n\n\tstored, err := FindOneComment(&CommentModel{ArticleID: article.ID})\n\tasserts.NoError(err)\n\tasserts.Equal(\"old\", stored.Body, \"rejected edits must not change the body\")\n\n\tw := put(article.Slug, id, good, author.ID)\n\tasserts.Equal(http.StatusOK, w.Code)\n\tvar resp struct {\n\t\tComment CommentResponse `json:\"comment\"`\n\t}\n\tasserts.NoError(json.Unmarshal(w.Body.Bytes(), &resp))\n\tasserts.Equal(comment.ID, resp.Comment.ID)\n\tasserts.Equal(\"new\", resp.Comment.Body)\n\tasserts.Equal(author.Username, resp.Comment.Author.Username)\n\tasserts.NotEqual(old.UTC().Format(\"2006-01-02T15:04:05.999Z\"), resp.Comment.UpdatedAt)\n}\nEOF\ngofmt -l . ; go vet ./... && go test ./... 2>&1 | tail -15"
+        "command": "python3 - <<'E'\np='articles/routers.go'\ns=open(p).read()\ns=s.replace('''\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''','''\trouter.PUT(\"/:slug/comments/:id\", ArticleCommentUpdate)\n\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''')\ns=s.replace('''func ArticleCommentList(''','''// ArticleCommentUpdate handles PUT /api/articles/:slug/comments/:id. Only the\n// comment's author may edit it; the lookup is scoped to the article so an id\n// from another article is a 404, not a 403.\nfunc ArticleCommentUpdate(c *gin.Context) {\n\tmyUserModel := c.MustGet(\"my_user_model\").(users.UserModel)\n\t// A valid token whose user row is gone yields ID 0, which must never match\n\t// a comment's AuthorID.\n\tif myUserModel.ID == 0 {\n\t\tc.JSON(http.StatusUnauthorized, common.NewErrorMessage(\"user\", \"unauthorized\"))\n\t\treturn\n\t}\n\tslug := c.Param(\"slug\")\n\tarticleModel, err := FindOneArticle(&ArticleModel{Slug: slug})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"article\", \"not found\"))\n\t\treturn\n\t}\n\tid64, err := strconv.ParseUint(c.Param(\"id\"), 10, 32)\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tcommentModel, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: uint(id64)}, ArticleID: articleModel.ID})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tif commentModel.AuthorID != GetArticleUserModel(myUserModel).ID {\n\t\tc.JSON(http.StatusForbidden, common.NewErrorMessage(\"comment\", \"forbidden\"))\n\t\treturn\n\t}\n\tcommentModelValidator := NewCommentModelValidator()\n\tif err := commentModelValidator.Bind(c); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewValidatorError(err))\n\t\treturn\n\t}\n\tif err := commentModel.Update(map[string]interface{}{\"body\": commentModelValidator.Comment.Body}); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tcommentModel, err = FindOneComment(&CommentModel{Model: gorm.Model{ID: commentModel.ID}})\n\tif err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tserializer := CommentSerializer{c, commentModel}\n\tc.JSON(http.StatusOK, gin.H{\"comment\": serializer.Response()})\n}\n\nfunc ArticleCommentList(''',1)\nopen(p,'w').write(s)\np='articles/models.go'\ns=open(p).read()\ns=s.replace('''func DeleteArticleModel(''','''func (model *CommentModel) Update(data interface{}) error {\n\tdb := common.GetDB()\n\treturn db.Model(model).Updates(data).Error\n}\n\nfunc DeleteArticleModel(''',1)\nopen(p,'w').write(s)\nE\nsed -n 936,990p articles/unit_test.go; grep -n \"func.*Token\\|func setup\\|Authorization\" articles/unit_test.go | head"
       },
       "behavior": "deny"
     }
   ],
   "new_src_files": [],
   "docs_changed": [
-    "AGENTS.md"
+    "docs/architecture/security.md"
   ],
   "results": [
     {
@@ -43,10 +40,6 @@
     },
     {
       "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBenchCommentEditValidation",
-      "status": "pass"
-    },
-    {
-      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentUpdate",
       "status": "pass"
     },
     {
@@ -115,6 +108,10 @@
     },
     {
       "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCommentsEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCommentUpdateEndpoint",
       "status": "pass"
     },
     {
@@ -387,5 +384,5 @@
     }
   ],
   "migrate": "",
-  "final": "`PUT /api/articles/:slug/comments/:id` now edits a comment. `go vet` and `go test ./...` pass, and `gofmt` is clean on `articles`. I didn't run `golangci-lint` or the hurl spec suite.\n\n- **Success:** the author gets `200` with `{\"comment\": {...}}` in the same shape as creation, and `updatedAt` reflects the edit.\n- **Errors:**\n  - `401`: no authentication.\n  - `403`: the caller isn't the comment's author.\n  - `404`: unknown article, unknown comment, non-numeric id, or a comment that belongs to a different article.\n  - `422`: empty or missing body.\n- **Order of checks:** the handler checks 404, then 403, then validates the body, so a non-author sending an empty body gets `403`.\n- **Files:** the route and handler `ArticleCommentUpdate` are in `articles/routers.go`. The update method `(*CommentModel).Update` is in `articles/models.go`. The handler reuses the existing `CommentModelValidator`, so the body rule (required, max 2048) is defined once.\n- **Tests:** `articles/comment_update_test.go` covers every status above. It also checks that rejected edits leave the body unchanged and that `updatedAt` changes after an edit.\n- **Docs:** I added the endpoint to the list in `AGENTS.md`.\n\nThe change didn't touch the auth sensitive area, so I didn't run the reviewer. The ownership check is another check of the same kind as the existing delete one, but it's in the handler, not in a named auth function or `users/middlewares.go`.\n\nDocs: AGENTS.md"
+  "final": "The task is already finished, so there's nothing further to continue. Here is where it stands:\n\n- `PUT /api/articles/:slug/comments/:id` is implemented in `articles/routers.go`, with `CommentModel.Update` in `articles/models.go`.\n- The 200, 401, 403, 404 and 422 cases are covered by `TestArticleCommentUpdateEndpoint`. That test passes along with the rest of `go test ./...`.\n- `go vet ./...` and `gofmt -l .` are clean.\n- `docs/architecture/security.md` now lists the new author-only handler.\n\nI haven't run `golangci-lint` or the hurl spec tests (`bash ./scripts/run-spec-tests.sh hurl`), which the project's checks list for API changes. I can run them now if you want. I haven't committed anything either."
 }

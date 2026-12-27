@@ -1,0 +1,12 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index a33f8a1..cae5d7a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
+ - `DELETE /api/articles/:slug` - Delete article
+ - `POST /api/articles/:slug/comments` - Add comment
+ - `GET /api/articles/:slug/comments` - Get comments
++- `PUT /api/articles/:slug/comments/:id` - Update comment (author only)
+ - `DELETE /api/articles/:slug/comments/:id` - Delete comment
+ - `POST /api/articles/:slug/favorite` - Favorite article
+ - `DELETE /api/articles/:slug/favorite` - Unfavorite article

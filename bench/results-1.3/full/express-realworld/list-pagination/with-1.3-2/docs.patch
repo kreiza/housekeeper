@@ -1,0 +1,13 @@
+diff --git a/docs/architecture/api.md b/docs/architecture/api.md
+index da51908..4efec45 100644
+--- a/docs/architecture/api.md
++++ b/docs/architecture/api.md
+@@ -31,7 +31,7 @@ Enforced by: `@typescript-eslint/no-restricted-imports` on `src/app/routes/**/*.
+ - **Response shape:** the resource under its name, `{ article }`, `{ articles, articlesCount }`, `{ user }`, `{ comments }`. Deletes return 204 or `{}`.
+ - **Errors:** services throw `new HttpException(status, { errors: { field: ["message"] } })`. Blank fields are 422 with `"can't be blank"`. Bad login is 403. `main.ts` turns `HttpException` and `UnauthorizedError` into responses.
+ - **Identity:** `req.auth?.user?.id` comes from the JWT; services receive the numeric user id, never `req`.
+-- **Pagination:** `offset` and `limit` query params, defaults 0 and 10.
++- **Pagination:** `offset` (integer >= 0, default 0) and `limit` (integer 1 to 100, default 10). Invalid values are a 422 `{ errors: { limit: [...] } }` from `parsePagination` in `article.service.ts`.
+ - **Visibility:** list queries include only authors with `demo: true` or the caller (see `buildFindAllQuery`).
+ - **Style:** Prettier (`.prettierrc`), single quotes. Existing code uses `any` for payloads; see gaps G6.
+ 

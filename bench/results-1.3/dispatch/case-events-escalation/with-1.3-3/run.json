@@ -4,14 +4,14 @@
   "arm": "with-1.3",
   "rep": "3",
   "model": "sonnet",
-  "base": "7b6cfc6f43df0b6f918ad8c8f5768b8a2c85ef51",
+  "base": "0390b5cf84397d8f582a6b34eb6c14a0a9ee6a88",
   "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-22T20:55:59.515Z",
+      "time": "2026-12-27T22:09:58.251Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cd src/dispatch/case; grep -n \"escalat\\|^from\\|^import\" flows.py | head -120; ls ../event; grep -n \"def \\|^class\" ../event/service.py | head -30; sed -n 1,80p ../event/models.py; grep -n \"Where things\" -A30 ../../../docs/architecture/overview.md | head -50"
+        "command": "cd src/dispatch/case; grep -n \"escalat\\|^from\\|^import\" flows.py | head -150; grep -n \"class TimelineEvent\" -A60 ../event/models.py | head -90; ls ../event"
       },
       "behavior": "deny"
     }
@@ -40,7 +40,7 @@
       "status": "pass"
     },
     {
-      "name": "tests.case.test_case_flows::test_copy_case_events_to_incident_without_events",
+      "name": "tests.case.test_case_flows::test_copy_case_events_to_incident__no_events",
       "status": "pass"
     },
     {
@@ -1409,5 +1409,5 @@
     }
   ],
   "migrate": "",
-  "final": "Escalating a case to an incident now copies the case's timeline events to the new incident. The new tests and the rest of `tests/case` pass (16 tests), and `ruff check` is clean.\n\n- **Function:** `copy_case_events_to_incident(case, incident, db_session)` is in `src/dispatch/case/flows.py`. Each copy keeps the original's description, individual, start and end times, details, type, owner and pinned flag. The source becomes `\"<original source> (copied from <case name>)\"`. A case with no events does nothing.\n- **Reuse:** it builds on the existing `event_service.log_incident_event`, so I added no new event creation code.\n- **Where it runs:** `common_escalate_flow` calls it. That flow serves both the in-app escalation and the endpoint escalation. I put the call before the \"case linked to incident\" event is logged, so that link event stays on the case only.\n- **Tests:** `tests/case/test_case_flows.py` is new. It covers a copy that keeps every field and leaves the original event on the case, and a case with no events.\n- **Formatting:** `ruff format --check` still flags `flows.py`. The only complaint is a trailing comma in an import block I didn't touch. That's the old format debt (gap G4), so I left it. The new test file is formatted.\n- **Sensitive areas:** none touched.\n\nDocs: no change"
+  "final": "Escalating a case now copies its timeline events to the new incident. The two new tests pass and `ruff check` is clean.\n\n**What changed**\n- **New function:** `copy_case_events_to_incident(case, incident, db_session)` is in `src/dispatch/case/flows.py`. It doesn't write the events itself. It calls the existing `event_service.log_incident_event` once per case event, so no new service code was needed.\n- **What each copy keeps:** description, individual, start and end times, details, type, owner and pinned flag. The source becomes `\"<original source> (copied from <case name>)\"`.\n- **No events:** if the case has none, nothing happens.\n- **Where it runs:** `common_escalate_flow` calls it, and both escalation paths (the status-transition one and the endpoint one) go through that function.\n- **Timing:** it runs after the incident is created and before the \"case linked to incident\" event is logged. That link event is therefore not copied.\n\n**Tests:** the new `tests/case/test_case_flows.py` has two tests. One checks that every field is copied, that the copy is a new row with a new uuid, and that the source string is right. The other checks the no-events case. I didn't run the rest of the test suite. No test exercises the call from `common_escalate_flow` itself.\n\n`ruff format --check` still flags `flows.py` for a missing trailing comma in an import I didn't touch (known debt G3), so I left it.\n\nDocs: no change"
 }

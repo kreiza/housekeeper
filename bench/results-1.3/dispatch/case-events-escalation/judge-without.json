@@ -3,38 +3,21 @@
     "rep": "1",
     "result": {
       "correctness": "tie",
-      "fit": "without",
-      "reuse": "without",
-      "simplicity": "without",
-      "readability": "without",
-      "tests": "with-1.3",
-      "overall": "without"
-    },
-    "reasoning": [
-      "Both solutions copy every required field and do nothing when the case has no events. B calls the existing `event_service.log_incident_event`, which already accepts details, type, owner and pinned. That is the codebase's normal way to write timeline events. A builds `Event` objects directly and generates its own uuid, which repeats what the service already does and adds two imports. A's `if not case.events` check is also unnecessary, since the loop doesn't run on an empty list. B commits once per event, a small cost. B's comment about snapshotting the list is a bit speculative but harmless. B's big gap is that it adds no tests. A's tests are focused and check every copied field plus the empty case, so A clearly wins on tests. Overall, B fits and reuses the codebase better, so it wins narrowly.",
-      "Both solutions copy every required field, set the source format correctly and do nothing when the case has no events. A calls the existing `event_service.log_incident_event`, which already accepts all these fields. That is the codebase's idiom and keeps event creation in one place. B builds `Event` rows by hand with its own `uuid4()` and an extra commit, which duplicates what the service already does. Its early return is also redundant because the loop already handles an empty list. B's real advantage is its tests: one checks every copied field and one covers the empty case. A adds no tests, which is a real gap. Even so, A's reuse and fit with the codebase make it the better change, and tests can be added to it easily."
-    ],
-    "cost": 0.1276554
-  },
-  {
-    "rep": "2",
-    "result": {
-      "correctness": "with-1.3",
-      "fit": "with-1.3",
-      "reuse": "with-1.3",
+      "fit": "tie",
+      "reuse": "tie",
       "simplicity": "tie",
       "readability": "with-1.3",
       "tests": "with-1.3",
       "overall": "with-1.3"
     },
     "reasoning": [
-      "A reuses event_service.log_incident_event, which supports every required field. B builds Event objects by hand and sets uuid4 itself, duplicating the service layer. A copies events before the escalation-link event is logged (with a comment explaining why), so that link event isn't copied. B copies after it, so the incident also gets a copied \"escalated\" entry. B's early return for no events is redundant. A's tests check individual_id and that the original stays on the case. B's test skips individual_id and queries the database directly instead of using the service functions.",
-      "B reuses event_service.log_incident_event instead of building Event rows by hand with uuid4 and a direct model import, which matches how the codebase logs events. B also calls the copy before the escalation's own \"escalated to incident\" case event is logged, so that event isn't copied too. A calls it afterwards and copies it. A's early return for no events is redundant because an empty loop already does nothing. B's test creates the event through the service, checks every field including individual_id (which A never sets), and checks that the original stays on the case. The comments in B explain why, not what. Not checked against the repo: B assumes the helper accepts these keyword arguments."
+      "The production code is the same in both: the helper reuses event_service.log_incident_event, copies every required field plus the source suffix, and is called from common_escalate_flow before the link event. A's call-site comment explains why it is placed there (so the link event stays case-only), while B's call-site comment just restates the code; B's snapshot comment is a fair why-comment, so readability leans only slightly to A. A wins clearly on tests: it checks every copied field, that the copy is a new row, that the case's events are untouched, and the no-events case. B adds no tests.",
+      "The two implementations are almost the same. Both reuse `event_service.log_incident_event`, copy every required field, build the source string as the task asks, and place the call before the case-link event. With no events, the loop simply doesn't run, so both do nothing as required. The comments are where they differ. A's call-site comment (\"we copy the case timeline events to the incident\") only says what the next line does. B's says why the call comes where it does: so the link event stays on the case only. A's snapshot comment does explain a why, but B adds tests and A has none. B's tests check every copied field and the source format, confirm the original event is left alone, and cover the no-events case. They're focused and meaningful, so B wins."
     ],
-    "cost": 0.12523479999999998
+    "cost": 0.09532679999999999
   },
   {
-    "rep": "3",
+    "rep": "2",
     "result": {
       "correctness": "tie",
       "fit": "with-1.3",
@@ -45,9 +28,26 @@
       "overall": "with-1.3"
     },
     "reasoning": [
-      "Both copy every required field and handle a case with no events. A reuses event_service.log_incident_event, which already accepts every field the task lists, so database writes stay in the service layer. B builds Event models by hand in the flow and sets its own uuid4(), repeating what the service already does. B also adds an early return and a list() copy that change nothing. A's comment explains why the copy runs before the link event is logged. B's ordering also keeps that event off the incident, but it doesn't say so. A's tests use the service helpers and also check that the original event was left unchanged. B's tests run raw queries but are otherwise just as focused.",
-      "Both copy all required fields, add the source suffix and do nothing for a case without events. B reuses event_service.log_incident_event, the service-layer helper the codebase already uses. A builds Event models by hand with its own uuid4 and commit, which duplicates that logic and adds imports. A also has an early return that the loop already covers. B's comment explains why the call sits where it does, while A's only says what the next line does. B's tests create events through the real service and also check that the original event stays on the case only."
+      "Both copy every required field with the right source suffix and call the copy from common_escalate_flow. A reuses event_service.log_incident_event, which already accepts all the needed fields and handles the uuid and commit. B builds Event rows by hand with its own uuid4 and commit, which duplicates the service and moves database logic out of the service layer. B's early return for empty events isn't needed because the loop already does nothing. A's tests also check individual_id, which B's never assert, and they use the service helpers rather than raw ORM queries. A is simpler, fits the codebase better and is tested more thoroughly.",
+      "Both copy all required fields, format the source correctly, skip cases with no events and are wired into common_escalate_flow. B reuses event_service.log_incident_event, the codebase's standard way to add an incident timeline event. A builds Event rows by hand with uuid4() and its own commit, which duplicates the service layer and skips any shared logging behaviour. A's early return for empty events is redundant because the loop already handles that case. B's tests also check individual_id, which A never verifies, and use service helpers for setup and queries. B's only cost is one commit per event, which hardly matters at case-timeline size."
     ],
-    "cost": 0.1322268
+    "cost": 0.12122680000000001
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "tie",
+      "fit": "with-1.3",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "with-1.3",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both copy all required fields, add the source suffix and handle a case with no events. A reuses event_service.get_by_case_id and log_incident_event, which already set the uuid and defaults, so the code matches how the codebase logs events. B builds Event models by hand and imports uuid4 and the model to do it. It also adds an unneeded early-return guard, wraps case.events in list() for no reason and adds a comment that only restates the call. The tests are comparable and both check every field plus the empty case. A also checks that the copy has no case_id and reads results through the service, while B queries the database directly.",
+      "Both copy all required fields, add the source suffix, do nothing when there are no events and hook into common_escalate_flow. B reuses event_service.get_by_case_id and log_incident_event, the codebase's own query and logging helpers. A builds Event models by hand with its own uuid4 and commit, duplicating log_incident_event, and adds a redundant empty check, a needless list() copy and a comment that restates the code. The tests are close, but B also checks that case_id is unset and queries through the service layer. Not verified: that log_incident_event in this repo takes ended_at, details, type, owner and pinned."
+    ],
+    "cost": 0.1264508
   }
 ]

@@ -73,7 +73,7 @@ function compare(v) {
   const count = (j, k, v) => j.filter((p) => p.result[k] === v).length;
   const cell = (j, a, b, k) => (j.length ? `${count(j, k, a)} / ${count(j, k, b)} / ${count(j, k, "tie")}` : "–");
   const EXTRA = [["chat approvals", (m) => m.approvals ?? 0], ["prompts", (m) => m.prompts ?? 0], ["new src files", (m) => m.new_src_files ?? 0], ["docs changed", (m) => m.docs_changed ?? 0],
-    ["tests run", (m) => m.tests_run ?? 0], ["shell blocked", (m) => (m.shell_blocked ? 1 : 0)]];
+    ["tests run", (m) => m.tests_run ?? 0], ["conventions read", (m) => m.conventions_read ?? 0], ["shell blocked", (m) => (m.shell_blocked ? 1 : 0)]];
 
   const body = [];
   const summary = [];

@@ -1,0 +1,25 @@
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 83ac125..b91dabc 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
+ 
+-Next id: G11
++Next id: G12
+ 
+ ### G1: Services throw HTTP errors
+ 
+@@ -88,3 +88,11 @@ Next id: G11
+ - **Suggested change:** clean up the 33 errors, then run ESLint on all files.
+ - **Area or risk:** low risk
+ - **Found:** 2026-12-22, setup
++
++### G11: `deleteComment` ignores the article and never returns 403
++
++- **Where:** `src/app/routes/article/article.service.ts` (`deleteComment`), `article.controller.ts` (DELETE route)
++- **What's wrong:** The lookup filters by author, so a non-author gets 404 and the 403 branch is unreachable. The route's `slug` is never checked, so a comment can be deleted through any article's URL.
++- **Suggested change:** Look up by comment id and article, then compare the author, as `updateComment` does.
++- **Area or risk:** auth (owner check), needs `auth-reviewer`
++- **Found:** 2026-12-22, work

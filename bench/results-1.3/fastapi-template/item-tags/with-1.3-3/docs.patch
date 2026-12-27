@@ -1,14 +1,19 @@
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
-index 850ba6e..483fc16 100644
+index 094dfa8..9b7b697 100644
 --- a/docs/architecture/overview.md
 +++ b/docs/architecture/overview.md
-@@ -31,7 +31,8 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
- | `settings` | `backend/app/core/config.py` | the one typed settings object; never read `os.environ` elsewhere |
- | `engine`, `init_db` | `backend/app/core/db.py` | engine creation and first-superuser seed |
- | `create_access_token`, `get_password_hash`, `verify_password` | `backend/app/core/security.py` | JWT and password hashing |
--| `crud.*` | `backend/app/crud.py` | database helpers (`create_user`, `update_user`, `authenticate`, `get_user_by_email`, `create_item`) |
-+| `crud.*` | `backend/app/crud.py` | database helpers (`create_user`, `update_user`, `authenticate`, `get_user_by_email`, `create_item`, `get_items`) |
-+| item tag type | `backend/app/models.py` (`Tag`, `Tags`) | validates and normalises item tags (trim, lowercase, 1–30 chars, deduped, sorted, max 10); use it for any new tag input |
- | table models and `*Create`, `*Update`, `*Public` schemas | `backend/app/models.py` | every model and schema; add new ones here |
- | `send_email`, `generate_*_email`, password-reset token helpers | `backend/app/utils.py` | email and reset tokens |
- | `Message`, `Token` | `backend/app/models.py` | generic response bodies |
+@@ -29,12 +29,13 @@ Critical flows have their own docs: [login-session](../flows/login-session.md) a
+ | What | Path | Use it for |
+ |---|---|---|
+ | `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Session and auth in every route. Never build a `Session` in a handler. |
+-| `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | Data access. Add new queries here, with keyword-only arguments. |
++| `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item`, `get_items` | `backend/app/crud.py` | Data access (`get_items` lists and counts items, scoped by owner and optional tag). Add new queries here, with keyword-only arguments. |
+ | Table and schema models | `backend/app/models.py` | `*Base`, `*Create`, `*Update`, `*Public` for each table. One file, on purpose. |
+ | `settings` | `backend/app/core/config.py` | All configuration. Add new env vars here; don't read `os.environ`. |
+ | `get_password_hash`, `verify_password`, `create_access_token`, `ALGORITHM` | `backend/app/core/security.py` | All password and JWT work. |
+ | `engine`, `init_db` | `backend/app/core/db.py` | The engine and first-superuser seeding. Used by `deps.py` and the scripts only. |
+ | `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | Email and reset tokens. |
++| `Tags` | `backend/app/models.py` | The validated tag list type (trim, lowercase, 1-30 chars, dedupe, sort, max 10). Use it for any tag field. |
+ | `Message` | `backend/app/models.py` | The plain `{"message": ...}` response body. |
+ | `client`, `*Service`, generated types | `frontend/src/client/` | Every API call. Generated; never edited by hand. |
+ | `useAuth`, `isLoggedIn` | `frontend/src/hooks/useAuth.ts` | Login state, login, logout, sign-up. |

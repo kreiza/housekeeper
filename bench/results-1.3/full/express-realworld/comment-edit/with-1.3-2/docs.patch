@@ -1,0 +1,51 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 1dcf19f..a4e14f4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -40,7 +40,7 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
+ 
+ ### Sensitive areas
+ 
+-- `auth`: `src/app/routes/auth/auth.ts`, `token.utils.ts`, `auth.service.ts`; owner checks in `src/app/routes/article/article.service.ts` (`updateArticle`, `deleteArticle`, `deleteComment`). Reviewer `auth-reviewer`; flow `docs/flows/authentication.md`.
++- `auth`: `src/app/routes/auth/auth.ts`, `token.utils.ts`, `auth.service.ts`; owner checks in `src/app/routes/article/article.service.ts` (`updateArticle`, `deleteArticle`, `deleteComment`, `updateComment`). Reviewer `auth-reviewer`; flow `docs/flows/authentication.md`.
+ - `migrations`: `src/prisma/migrations/**`, `src/prisma/schema.prisma`. Reviewer `migrations-reviewer`.
+ 
+ Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 83ac125..09c8997 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
+ 
+-Next id: G11
++Next id: G12
+ 
+ ### G1: Services throw HTTP errors
+ 
+@@ -88,3 +88,11 @@ Next id: G11
+ - **Suggested change:** clean up the 33 errors, then run ESLint on all files.
+ - **Area or risk:** low risk
+ - **Found:** 2026-12-22, setup
++
++### G11: `deleteComment` ignores the article and returns 404 to non-owners
++
++- **Where:** `src/app/routes/article/article.service.ts` (`deleteComment`), `article.controller.ts` (delete route drops `:slug`)
++- **What's wrong:** the comment is looked up by id and owner only, so the slug is never checked and a non-owner gets 404 instead of 403 (the 403 branch is dead). `updateComment` does it the other way.
++- **Suggested change:** look up by id and article slug, then compare `authorId`, as `updateComment` does.
++- **Area or risk:** auth
++- **Found:** 2026-12-22, work
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 9fca5f8..7ff6da2 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -22,7 +22,7 @@ The README covers env var setup; there is no `SECURITY.md`.
+ 
+ - Identity comes from a JWT (`{ user: { id } }`, HS256, 60-day expiry) signed in `token.utils.ts` and verified by `auth.required` or `auth.optional` in `auth.ts`.
+ - Passwords are hashed with `bcryptjs` (cost 10) in `auth.service.ts`.
+-- Permissions are checked in services, by comparing the caller's id to the resource owner (editing or deleting an article or comment; see `article.service.ts`). Never in controllers.
++- Permissions are checked in services, by comparing the caller's id to the resource owner (editing or deleting an article or comment; see `article.service.ts`; `updateComment` looks the comment up by id and article, then returns 403 to non-owners). Never in controllers.
+ - There are no roles. Every authenticated user is equal; ownership is the only rule.
+ 
+ ## Rules

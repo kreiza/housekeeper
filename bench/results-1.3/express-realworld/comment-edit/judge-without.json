@@ -2,52 +2,52 @@
   {
     "rep": "1",
     "result": {
-      "correctness": "with-1.3",
+      "correctness": "tie",
       "fit": "tie",
-      "reuse": "with-1.3",
+      "reuse": "tie",
       "simplicity": "tie",
       "readability": "with-1.3",
       "tests": "tie",
-      "overall": "with-1.3"
+      "overall": "tie"
     },
     "reasoning": [
-      "Both put the logic in the service, check the comment's article, return 403 to non-authors and 422 for blank bodies, and set updatedAt by hand. A also rejects ids outside the int4 range with a 404; in B such ids crash Prisma and return a 500. B checks the author before the body, so non-authors get 403 rather than 422, which is better. A moves the select and mapper out of addComment and shares them; B copies the whole mapper, including `follow: any`. A's interface is extra boilerplate. B's res.status(200) does nothing. A's comments explain why. Neither adds tests.",
-      "I'd pick B overall. Both solutions keep the route handler thin, put the logic in the service, and set updatedAt by hand. Neither adds tests. A copies the comment-mapping block and the author select from addComment. B pulls both out into commentMapper and commentAuthorSelect, reuses them in addComment, and drops the `any` cast. B also guards against out-of-range ids, which A doesn't. In A, an id beyond int4 makes Prisma throw, so the request returns 500 instead of 404. B's comments explain why, not what. A checks the body after authorization, which is arguably the better order. B's typed interface is a bit heavier, but it's justified. That makes simplicity a wash: A is shorter but duplicates code."
+      "Both meet every requirement. A validates the body first, then does one comment lookup and compares the article slug. B looks up the article, then the comment, then checks the author, then the body. B's order is slightly better because a non-author with an empty body gets 403, but the task doesn't set an order. A is simpler: one fewer query and no awkward ternary around Number.isInteger. B weakens typing with `follow: any` and adds a redundant res.status(200). A's only comment explains why updatedAt is set by hand (the schema has no @updatedAt). A's small flaw is an import out of alphabetical order. Both copy the response-building code from addComment instead of sharing it, and neither adds tests.",
+      "Both are nearly identical: same route and JSDoc, same service-layer placement, both set updatedAt explicitly, and both copy addComment's response mapping instead of extracting a shared one. Neither adds tests. A checks in the order article, then comment scoped by articleId, then author, then body. So 404 and 403 come before 422, and a stranger sending an empty body gets 403, not 422. A is also safer with req.body?.comment. B checks the body before checking that the resource exists or who owns it, which can hide 404 or 403 behind 422. B's import is also out of alphabetical order. B reads better: it has a useful \"why\" comment about the missing @updatedAt and avoids A's `follow: any`. On balance, A's check order matters more."
     ],
-    "cost": 0.18039139999999998
+    "cost": 0.1233508
   },
   {
     "rep": "2",
     "result": {
       "correctness": "tie",
       "fit": "with-1.3",
-      "reuse": "with-1.3",
+      "reuse": "tie",
       "simplicity": "with-1.3",
       "readability": "with-1.3",
       "tests": "tie",
       "overall": "with-1.3"
     },
     "reasoning": [
-      "Both meet the spec: 401 via auth.required, then 404, 403 and 422 in a sensible order, with updatedAt set. A pulls the comment-shaping code into a shared mapComment helper used by addComment and updateComment. B copies that block. A finds the comment with one query scoped by slug. B looks up the article first, then the comment through an awkward ternary. B also mangles an unrelated line (`deleteComment =async`). A's only stray change is reformatting createArticle, which is less harmful. A's type annotation on mapComment is wordy but fine. Neither adds tests.",
-      "Both are correct: 404 for an unknown article, an unknown comment or one on another article, then 403 for a non-author, then 422 for a blank body, and updatedAt is refreshed. B moves the comment response shape into a typed mapComment helper used by both addComment and updateComment. A copies that mapping, including the `any` type. B uses one relation-filtered query instead of two, and its comment explains why rather than what. A accidentally changes deleteComment to `=async`. B's reformat of createArticle is unrelated noise but harmless. Neither adds tests."
+      "Both behave the same: 404 for an unknown article or comment and for a comment on another article, 403 for non-authors, 422 for an empty body, updatedAt set, same shape as creation. A gets there with one query filtered by slug, plus a comment explaining why it checks ownership after the lookup. B adds a separate article query for a slightly more specific 404 message, adds a needless `any` type, and breaks formatting in the untouched deleteComment line (`deleteComment =async`). Neither adds tests, and both copy the response mapping from addComment instead of sharing a helper. A is the cleaner change for review.",
+      "Both meet the spec. Errors come in the right order (401, 404, 403, 422), the comment is scoped to its article, updatedAt is set, and the response matches the comment-creation shape. A adds a separate article lookup for a more specific 404, but this isn't required; B's single relation-filtered query covers every 404 case more simply. A also uses `any` in the followedBy callback and changes the unrelated deleteComment line to `=async`, breaking its formatting. B's comment explains why the lookup isn't limited to the caller's comments (so a non-owner gets 403). Both copy the serialization code from addComment instead of sharing it, and neither adds tests."
     ],
-    "cost": 0.1365228
+    "cost": 0.1219068
   },
   {
     "rep": "3",
     "result": {
       "correctness": "without",
-      "fit": "tie",
+      "fit": "without",
       "reuse": "tie",
-      "simplicity": "without",
+      "simplicity": "with-1.3",
       "readability": "with-1.3",
       "tests": "tie",
-      "overall": "without"
+      "overall": "tie"
     },
     "reasoning": [
-      "Both follow the controller/service split and copy addComment's formatting block. B sets updatedAt explicitly, so the edit shows up in updatedAt even if the schema field is only @default(now()). A's correctness depends on the field being @updatedAt. B also rejects whitespace-only bodies, checks 404/403 before 422, and returns 404s in the API's errors format. A sends empty 404 bodies. A's regex and Int4 range check handle huge ids, which B would turn into a 500, but they add complexity. B uses `any` twice, a minor readability cost. Neither adds tests.",
-      "A sets updatedAt explicitly. If the schema only has @default(now()), as I recall but didn't check, B's updatedAt never moves and it fails the requirement. A also rejects whitespace-only bodies and checks 404, then 403, then 422. B validates the body first, so a non-author with an empty body gets 422, not 403. B's Int4 guard stops a 500 on huge ids, and its why-comments and plain 404 {} errors fit well. But it adds code and passes the id as a string, unlike deleteComment's Number() pattern. A uses `any` and custom error bodies. Neither adds tests. On balance A is more likely correct and simpler."
+      "Both meet the spec and bump updatedAt by hand. A finds the comment in one query that filters by the article's slug, and its comments explain why. It keeps proper types. Its weak points: it checks for a blank body before the author check, so a non-author with an empty body gets 422 instead of 403. It also puts the id-integer check and an HttpException throw in the controller. B checks in the more sensible order (404, then 403, then 422) and keeps the controller thin. But it runs an extra article query and uses `any` twice. Both copy the comment mapping from addComment instead of sharing it. Neither adds tests. A is slightly better overall for being simpler and type-safe, but it's close.",
+      "Both meet the core spec. B checks the comment ID in the route handler (importing HttpException into the controller), which puts a business rule in the route layer, and its 404s have empty {} bodies instead of the API's usual errors format. B also checks for an empty body before checking the author, so a non-author sending an empty body gets 422 instead of 403. A keeps all logic in the service, checks permission before validation, and its 404 bodies say what was missing. B is better on simplicity (one query filtering on the article's slug) and readability (unknown instead of any, comments explaining why). Neither adds tests, and both copy the comment-mapping code from addComment."
     ],
-    "cost": 0.14165080000000002
+    "cost": 0.12088680000000002
   }
 ]
