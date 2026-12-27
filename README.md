@@ -115,7 +115,7 @@ Each row is proposed as create, extend or link, and only when it applies.
 
 ## What's inside
 
-Five short skills (`clean-init`, `clean-work`, `clean-safeguard`, `clean-audit`, `clean-research`), 45 packs and the templates for the docs above. Guidance is stacked in four layers: universal principles, then your **domain**, then your **technologies** (with version ranges), then your **sensitive areas**. Only the technology packs are copied into your repo, as `docs/conventions/<tech>.md`, because they carry versions. The rest is folded in where it's used: domains into the architecture docs, areas into the reviewers, principles into the `AGENTS.md` rules. Your project's own conventions beat all four.
+Five short skills (`clean-init`, `clean-work`, `clean-safeguard`, `clean-audit`, `clean-research`), 45 packs and the templates for the docs above. Guidance is stacked in four layers: universal principles, then your **domain**, then your **technologies** (with version ranges), then your **sensitive areas**. Principles, your domain packs and your technology packs are copied into your repo under `docs/conventions/`, and agents read them before writing code. Area packs become the reviewers' checklists. Your project's own conventions beat all four.
 
 <details>
 <summary>All packs</summary>

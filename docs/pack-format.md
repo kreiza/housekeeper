@@ -10,9 +10,11 @@ Packs live in the plugin, under `plugins/housekeeper/skills/clean-init/packs/`. 
   <!-- housekeeper pack fastapi, versions ">=0.100 <1.0", checked 2026-12-21 -->
   ```
 
-- **Domain packs** aren't copied. Setup folds their Structure, priorities and what to relax into `docs/architecture/overview.md` and the component docs.
+- **Domain packs** are copied to `docs/conventions/<id>.md` the same way, with a header line without a range (`<!-- housekeeper pack backend-service -->`). Their Structure also shapes `docs/architecture/overview.md` and the component docs.
 - **Area packs** aren't copied. Their review brief becomes the checklist of the area's reviewer agent, `.claude/agents/<area>-reviewer.md`, rewritten with the project's paths and flows.
-- **`principles`** is folded into the `AGENTS.md` Rules.
+- **`principles`** is copied to `docs/conventions/principles.md`, and its short form becomes the `AGENTS.md` Rules.
+
+`clean-work` reads every file in `docs/conventions/` before writing code, so the packs that shape code are copied whole.
 
 `clean-research` writes conventions files in the same place, with the same header and no frontmatter. They aren't packs. One that covers a version outside a plugin pack's range keeps the technology's file name, and its header id is `<pack id>-<major>-<minor>` of the project version (`go-1-21` for Go 1.21.13), so re-running setup can tell it from the plugin's pack.
 

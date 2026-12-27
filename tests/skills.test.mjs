@@ -117,9 +117,9 @@ test("clean-init: description triggers on set up housekeeper", () => {
   assert.ok(description.includes(".housekeeper/"));
 });
 
-test("clean-init: migration copies only technology packs, folds the rest, maps replacement packs", () => {
-  assert.match(migration, /Technology packs and `clean-research` packs become `docs\/conventions\/<id>\.md`/);
-  assert.match(migration, /Domain packs fold/);
+test("clean-init: migration copies technology, domain and principles packs, folds area packs, maps replacement packs", () => {
+  assert.match(migration, /Technology, domain, `principles` and `clean-research` packs become `docs\/conventions\/<id>\.md`/);
+  assert.match(migration, /Area packs fold into their reviewers/);
   assert.match(migration, /`replaces: <tech>`[\s\S]*docs\/conventions\/<tech>\.md/);
 });
 
@@ -319,4 +319,12 @@ test("clean-init: plain hook runs changed-files checks on staged files, and a re
   assert.match(initBody, /staged-files form/);
   assert.doesNotMatch(initBody, /replace what's between them/);
   assert.match(initBody, /If `AGENTS\.md` has the markers, merge into the section between them/);
+});
+
+test("clean-work reads every conventions file before code; clean-init copies principles and domain packs", () => {
+  const work = readFileSync(join(root, "plugins/housekeeper/skills/clean-work/SKILL.md"), "utf8");
+  assert.match(work, /read \*\*every\*\* file in `docs\/conventions\/`/);
+  assert.match(initBody, /`principles`\*\* \(`packs\/universal\/`\) is copied to `docs\/conventions\/principles\.md`/);
+  assert.match(initBody, /\*\*Domain packs\*\* \(`packs\/domains\/`\) are copied to `docs\/conventions\/<domain>\.md`/);
+  assert.match(initBody, /git check-ignore/);
 });

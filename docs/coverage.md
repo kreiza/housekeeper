@@ -4,7 +4,7 @@
 
 45 packs ship today. Technologies with no pack, or with a version outside a pack's range, go through `clean-research`, which writes a conventions file for the project. Each technology pack's Checks section gives pre-commit entries for its tools and names the tool's own baseline for existing violations. Outdated tech packs are flagged by the weekly check described in [Keeping packs current](#keeping-packs-current).
 
-Only technology packs are copied into a repo, as `docs/conventions/<tech>.md`. Domain packs are folded into the architecture docs, area packs into the reviewer agents, and `principles` into the `AGENTS.md` rules.
+Technology packs, the matching domain packs and `principles` are copied into a repo under `docs/conventions/`. Area packs are folded into the reviewer agents.
 
 | Layer | Packs |
 |---|---|

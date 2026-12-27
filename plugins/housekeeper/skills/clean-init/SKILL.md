@@ -24,17 +24,19 @@ Set up housekeeper in this repository: plain docs that describe how the code is 
 | `docs/architecture/gaps.md` | [templates/gaps.md](templates/gaps.md) |
 | `docs/flows/<flow>.md`, 1 to 3 critical flows in sensitive areas | [templates/flow.md](templates/flow.md) |
 | `docs/decisions/NNNN-<title>.md`, only for choices the human made in the proposal | [templates/decision.md](templates/decision.md) |
-| `docs/conventions/<tech>.md`, one per technology pack | the pack itself |
+| `docs/conventions/<pack>.md`: `principles.md`, one per domain pack, one per technology pack | the pack itself |
 | `.claude/agents/<area>-reviewer.md`, one per sensitive area | [templates/reviewer-agent.md](templates/reviewer-agent.md) |
 | `.claude/agents/architecture-reviewer.md` | [templates/architecture-reviewer.md](templates/architecture-reviewer.md) |
 | `.claude/settings.json`: ask rules, merged | [templates/settings.md](templates/settings.md) |
 | `.pre-commit-config.yaml` or `.git/hooks/pre-commit` | [templates/pre-commit.md](templates/pre-commit.md) |
 
 Where each pack layer lands, so the file count stays low:
-- **Technology packs** (`packs/tech/`) are copied to `docs/conventions/<tech>.md`. They are the only packs copied whole, because they carry versions and need updates.
-- **Domain packs** (`packs/domains/`) are read during setup and folded into `overview.md` and the component docs: their Structure, priorities and what to relax.
+- **Technology packs** (`packs/tech/`) are copied to `docs/conventions/<tech>.md`.
+- **Domain packs** (`packs/domains/`) are copied to `docs/conventions/<domain>.md`, and their Structure also shapes `overview.md` and the component docs.
+- **`principles`** (`packs/universal/`) is copied to `docs/conventions/principles.md`, and its short form is the `AGENTS.md` Rules.
 - **Area packs** (`packs/areas/`) are folded into their reviewer's checklist.
-- **`principles`** (`packs/universal/`) is folded into the `AGENTS.md` Rules.
+
+Agents read every file in `docs/conventions/` before they write code, so copy the packs whole: a summary in another doc loses the idioms and anti-patterns that make them work.
 
 `docs/architecture/audits/` is written later by `clean-audit`. Don't create it.
 
@@ -134,9 +136,9 @@ Apply the human's edits, and re-send only the parts that changed.
 
 Write what was approved without asking again. Show the diff of each existing file as you write it, and list new files in step 9. If a file would differ from the approved proposal (a file not in the table, a rule or section that changed), stop and ask before writing it.
 
-1. **Conventions:** for each approved technology pack, write `docs/conventions/<tech>.md`. The first line is the header, then the pack body without its frontmatter:
+1. **Conventions:** write `docs/conventions/principles.md`, then one file for each approved domain pack and technology pack. The first line is the header, then the pack body without its frontmatter:
    `<!-- housekeeper pack <id>, versions "<range>", checked <YYYY-MM-DD> -->`
-   The range and date come from the pack's frontmatter. `clean-research` drafts go to the same place, with the same header.
+   The range and date come from the pack's frontmatter; for a pack without them (principles, domain packs), write `<!-- housekeeper pack <id> -->`. `clean-research` drafts go to the same place, with the same header.
 2. **Docs:** fill `overview.md`, one doc per component, `security.md`, `testing.md`, `gaps.md`, the flow docs and the decision records from their templates. Use the project's names, and delete every `<!-- -->` hint. To **extend**, add the missing sections to the existing doc in its style. To **link**, write nothing and point the Map at it.
    - Debt the human agreed to track becomes `gaps.md` entries, found by `setup`.
    - Flow docs are drafts: ask the human to correct them, because reviewers rely on them.
@@ -150,6 +152,7 @@ Write what was approved without asking again. Show the diff of each existing fil
    - Never delete rules silently to get a green run.
 7. **`AGENTS.md`:** fill [templates/agents-section.md](templates/agents-section.md), at most 120 lines, aiming for 100. The Rules come from `principles` and the project's own rules. The Map lists the docs and reviewers that exist, including the ones you linked. The Stack lists each technology, its version and its conventions file. If `AGENTS.md` has the markers, merge into the section between them: keep what the team wrote there, as in "Re-running setup"; if it exists without them, append the section; otherwise create it.
 8. **`CLAUDE.md` and `GEMINI.md`:** add `@AGENTS.md` as the first line if it is missing, creating the file if needed. Codex, Cursor and Copilot read `AGENTS.md` directly. Agents other than Claude Code ignore `.claude/settings.json`; for them the reviewers and the `AGENTS.md` rules carry the safeguard.
+9. **Ignored files:** run `git check-ignore` on every file you wrote. If `.gitignore` hides any (often `.claude/`), tell the human: teammates won't get those reviewers or ask rules. Offer to add exceptions such as `!.claude/agents/` and `!.claude/settings.json`.
 
 ### 8. Migrating from 1.x
 
@@ -158,7 +161,7 @@ If `.housekeeper/` exists, the repo was set up with housekeeper 1.x. Read every 
 - profile.md migrates into the new docs: its reuse map becomes "Where things live" in `overview.md`, its layers become the component docs, its conventions go into the component docs' Conventions, and its packs table becomes the `AGENTS.md` Stack.
 - safeguards.json migrates into ask rules and reviewers: each area's `paths` become `Edit(/<pattern>)` rules, and each area gets a reviewer. A project doc in its `brief` (such as `docs/billing.md`) stays where it is and is linked from the reviewer's "Read first"; a brief under `.housekeeper/packs/` is folded into the checklist.
 - checks.json migrates into pre-commit hooks, one per check. Each baseline under `.housekeeper/baselines/` moves to the tool's native baseline where its pack names one. Where the old baseline holds violations and the tool has no native baseline, the hook runs on changed files only, and one entry per tool goes into `gaps.md` with the count of existing violations. An empty baseline means the check runs on all files. That keeps commits from being wedged by old violations.
-- The packs folder migrates by layer, as in "Where each pack layer lands". Technology packs and `clean-research` packs become `docs/conventions/<id>.md`, with the header line built from their frontmatter. Domain packs fold into `overview.md` and the component docs, area packs into their reviewers, and `principles` into the `AGENTS.md` Rules; none of them is copied.
+- The packs folder migrates by layer, as in "Where each pack layer lands". Technology, domain, `principles` and `clean-research` packs become `docs/conventions/<id>.md`, with the header line built from their frontmatter. Area packs fold into their reviewers.
   - A replacement pack (frontmatter `replaces: <tech>`, such as a pack for an older major version) becomes `docs/conventions/<tech>.md`, named after the technology it replaces. Its header records its own id and range.
   - Where the plugin's pack has a newer `checked` date, show the diff and offer the plugin's copy. Researched packs move as they are.
 - Remove the 1.x leftovers: the housekeeper hook entry in `.pre-commit-config.yaml` or `.git/hooks/pre-commit` that calls a script under `.housekeeper/`, the `.housekeeper/` lines in `.gitignore`, and the old section between the `AGENTS.md` markers, which the new section replaces.
@@ -174,7 +177,7 @@ If `.housekeeper/` exists, the repo was set up with housekeeper 1.x. Read every 
 
 Run the same steps against what exists, and propose only the changes:
 
-- **Pack updates:** for each `docs/conventions/<tech>.md`, read its header line. If the project's version has left the recorded range, or the plugin's pack has a newer `checked` date or a different range, show the diff and offer the update. Files from `clean-research` have no plugin pack: offer `clean-research` again only when the version moved out of their range.
+- **Pack updates:** for each `docs/conventions/<tech>.md`, read its header line. If the project's version has left the recorded range, or the plugin's pack has a newer `checked` date or a different range, show the diff and offer the update. Files from `clean-research` have no plugin pack: offer `clean-research` again only when the version moved out of their range. For a header without a range (principles, domain packs), offer the update when the plugin's pack body differs.
 - **New technologies, components or areas** get the same treatment as a first run: a new conventions file, a new component doc, a new reviewer and new ask rules.
 - **Docs the team has edited win.** Extend them; never rewrite a section the human wrote.
 - **Settings:** add new ask rules by merging. Never remove a rule the human added.

@@ -13,10 +13,10 @@ If `.housekeeper/` exists in the repository root, the repo was set up with house
 
 ## 2. Plan
 
-1. Read the housekeeper section of `AGENTS.md`. Then read only the docs its Map lists for what you'll touch:
+1. Read the housekeeper section of `AGENTS.md`. Then, before you read any code:
+   - read **every** file in `docs/conventions/` (`cat docs/conventions/*.md`). They are short, and they hold the principles, the domain's structure and each technology's idioms and anti-patterns. Don't skip this step: it is what the rest of this skill relies on;
    - `docs/architecture/overview.md`: the components and "Where things live";
    - the component doc (`docs/architecture/<component>.md`) for each component you'll change;
-   - the conventions files (`docs/conventions/<tech>.md`) for the technologies those files use, from the component doc's Idioms and the `AGENTS.md` Stack;
    - the flow doc in `docs/flows/` if the change is on that flow;
    - the entries in `docs/architecture/gaps.md` and `docs/decisions/` that name the paths you'll touch.
 2. The project's docs beat any pack and any habit. A decision record is deliberate: follow it, don't "fix" it.
@@ -48,7 +48,7 @@ Check your own plan too: if the same new definition (a validated type, a constan
 - Put each piece in the layer or module the component doc assigns it, and depend only in the directions it allows. Follow the project's naming and file locations.
 - Use the idioms from the conventions files that apply. Respect their `When not to` sections. Don't add interfaces, factories, base classes, wrappers or layers the change doesn't need.
 - **Add or update tests** the way `docs/architecture/testing.md` says: where they live, what they use, how they run. Cover the new behaviour and its failure cases: not found, not allowed, empty or invalid input, concurrent or repeated edits, whichever apply.
-- Comments explain *why*: constraints, trade-offs, non-obvious decisions. Never restate what the code does. No section-banner or changelog comments, no commented-out code.
+- Comments explain *why*: constraints, trade-offs, non-obvious decisions. Never restate what the code does. No section-banner or changelog comments, no commented-out code. Never cite housekeeper's docs in code (`see G6`, `per docs/conventions`): a reader of the code can't follow that reference.
 - Keep the change to what the task needs. Debt you notice outside that scope becomes a gap (step 7); don't fix it here.
 - **Don't reformat code you aren't changing.** Run the project's formatter only on files you changed, and only if the project runs it. If it rewrites untouched lines, revert those hunks before you finish: unrelated churn hides the real change in review.
 - **Existing debt isn't a pattern to follow.** If the file you're editing already breaks its component doc (storage calls in input-handling code, game rules in rendering code, I/O inside a command's core logic), your new code still follows the doc, even when its neighbours don't. A native baseline or a lint exception covers the old code only. If your change removes the last violation an exception covers, remove the exception too.
