@@ -1,5 +1,5 @@
 diff --git a/src/app/routes/article/article.controller.ts b/src/app/routes/article/article.controller.ts
-index ff03702..0d5465f 100644
+index ff03702..a45b155 100644
 --- a/src/app/routes/article/article.controller.ts
 +++ b/src/app/routes/article/article.controller.ts
 @@ -20,8 +20,8 @@ const router = Router();
@@ -31,49 +31,57 @@ index ff03702..0d5465f 100644
 -        Number(req.query.limit),
 -        req.auth?.user?.id,
 -      );
-+      const result = await getFeed(req.query.offset, req.query.limit, req.auth?.user?.id);
++      const result = await getFeed(req.query, req.auth?.user?.id);
        res.json(result);
      } catch (error) {
        next(error);
 diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
-index c8fdc0c..36bd7b6 100644
+index c8fdc0c..75ac58f 100644
 --- a/src/app/routes/article/article.service.ts
 +++ b/src/app/routes/article/article.service.ts
-@@ -5,6 +5,25 @@ import profileMapper from '../profile/profile.utils';
+@@ -5,6 +5,33 @@ import profileMapper from '../profile/profile.utils';
  import articleMapper from './article.mapper';
  import { Tag } from '../tag/tag.model';
  
-+const parseIntParam = (name: string, value: unknown, fallback: number, min: number, max: number) => {
++const parseIntegerParam = (
++  name: string,
++  value: unknown,
++  fallback: number,
++  min: number,
++  max: number,
++): number => {
 +  if (value === undefined) {
 +    return fallback;
 +  }
-+
++  // Strict digits only: Number() would accept '', '1e2' and ' 5 '.
 +  const parsed = typeof value === 'string' && /^-?\d+$/.test(value) ? Number(value) : NaN;
 +  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
-+    const range = max === Infinity ? `${min} or more` : `between ${min} and ${max}`;
-+    throw new HttpException(422, { errors: { [name]: [`must be an integer ${range}`] } });
++    const message =
++      max === Infinity
++        ? `must be an integer of ${min} or more`
++        : `must be an integer between ${min} and ${max}`;
++    throw new HttpException(422, { errors: { [name]: [message] } });
 +  }
-+
 +  return parsed;
 +};
 +
-+const parsePagination = (limit: unknown, offset: unknown) => ({
-+  take: parseIntParam('limit', limit, 10, 1, 100),
-+  skip: parseIntParam('offset', offset, 0, 0, Infinity),
++const parsePagination = (query: { limit?: unknown; offset?: unknown }) => ({
++  take: parseIntegerParam('limit', query.limit, 10, 1, 100),
++  skip: parseIntegerParam('offset', query.offset, 0, 0, Infinity),
 +});
 +
  const buildFindAllQuery = (query: any, id: number | undefined) => {
    const queries: any = [];
    const orAuthorQuery = [];
-@@ -67,6 +86,7 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
+@@ -67,6 +94,7 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
  };
  
  export const getArticles = async (query: any, id?: number) => {
-+  const { take, skip } = parsePagination(query.limit, query.offset);
++  const { skip, take } = parsePagination(query);
    const andQueries = buildFindAllQuery(query, id);
    const articlesCount = await prisma.article.count({
      where: {
-@@ -79,8 +99,8 @@ export const getArticles = async (query: any, id?: number) => {
+@@ -79,8 +107,8 @@ export const getArticles = async (query: any, id?: number) => {
      orderBy: {
        createdAt: 'desc',
      },
@@ -84,17 +92,17 @@ index c8fdc0c..36bd7b6 100644
      include: {
        tagList: {
          select: {
-@@ -110,7 +130,8 @@ export const getArticles = async (query: any, id?: number) => {
+@@ -110,7 +138,8 @@ export const getArticles = async (query: any, id?: number) => {
    };
  };
  
 -export const getFeed = async (offset: number, limit: number, id: number) => {
-+export const getFeed = async (offset: unknown, limit: unknown, id: number) => {
-+  const { take, skip } = parsePagination(limit, offset);
++export const getFeed = async (query: { limit?: unknown; offset?: unknown }, id: number) => {
++  const { skip, take } = parsePagination(query);
    const articlesCount = await prisma.article.count({
      where: {
        author: {
-@@ -128,8 +149,8 @@ export const getFeed = async (offset: number, limit: number, id: number) => {
+@@ -128,8 +157,8 @@ export const getFeed = async (offset: number, limit: number, id: number) => {
      orderBy: {
        createdAt: 'desc',
      },
@@ -106,10 +114,10 @@ index c8fdc0c..36bd7b6 100644
        tagList: {
          select: {
 diff --git a/src/tests/services/article.service.test.ts b/src/tests/services/article.service.test.ts
-index 4f39562..75addfc 100644
+index 4f39562..81f38d4 100644
 --- a/src/tests/services/article.service.test.ts
 +++ b/src/tests/services/article.service.test.ts
-@@ -2,10 +2,73 @@ import prismaMock from '../prisma-mock';
+@@ -2,9 +2,56 @@ import prismaMock from '../prisma-mock';
  import {
    deleteComment,
    favoriteArticle,
@@ -118,68 +126,51 @@ index 4f39562..75addfc 100644
    unfavoriteArticle,
  } from '../../app/routes/article/article.service';
  
- describe('ArticleService', () => {
-+  describe('pagination', () => {
-+    // Prisma's generated types for these two delegates recurse infinitely under ts-jest.
-+    const mockEmptyArticleList = () => {
-+      const article = prismaMock.article as unknown as { count: jest.Mock; findMany: jest.Mock };
-+      article.count.mockResolvedValue(0);
-+      article.findMany.mockResolvedValue([]);
-+      return article;
-+    };
++type PageQuery = { limit?: unknown; offset?: unknown };
 +
-+    const invalid: [string, string, string][] = [
-+      ['limit', 'abc', 'limit'],
-+      ['limit', '-5', 'limit'],
-+      ['limit', '0', 'limit'],
-+      ['limit', '101', 'limit'],
-+      ['limit', '100000', 'limit'],
-+      ['limit', '1.5', 'limit'],
-+      ['limit', '', 'limit'],
-+      ['offset', '-1', 'offset'],
-+      ['offset', 'abc', 'offset'],
-+    ];
++describe('article pagination params', () => {
++  // Cast: the generated Prisma mock types make direct matchers on these fail to compile.
++  const article = prismaMock.article as unknown as Record<string, jest.Mock>;
++  const findMany = article['findMany'];
++  const count = article['count'];
 +
-+    test.each(invalid)('getArticles rejects %s=%s with 422', async (param, value, field) => {
-+      await expect(getArticles({ [param]: value })).rejects.toMatchObject({
++  describe.each([
++    ['getArticles', (q: PageQuery) => getArticles(q, 1)],
++    ['getFeed', (q: PageQuery) => getFeed(q, 1)],
++  ])('%s', (_name, call) => {
++    test.each([
++      [{ limit: 'abc' }, 'limit'],
++      [{ limit: '-5' }, 'limit'],
++      [{ limit: '0' }, 'limit'],
++      [{ limit: '101' }, 'limit'],
++      [{ limit: '1.5' }, 'limit'],
++      [{ limit: '' }, 'limit'],
++      [{ limit: ['1', '2'] }, 'limit'],
++      [{ offset: '-1' }, 'offset'],
++      [{ offset: 'x' }, 'offset'],
++    ])('rejects %j with 422 naming %s', async (query, param) => {
++      await expect(call(query)).rejects.toMatchObject({
 +        errorCode: 422,
-+        message: { errors: { [field]: [expect.any(String)] } },
++        message: { errors: { [param]: [expect.any(String)] } },
 +      });
++      expect(findMany).not.toHaveBeenCalled();
 +    });
 +
-+    test.each(invalid)('getFeed rejects %s=%s with 422', async (param, value, field) => {
-+      const query = { [param]: value } as Record<string, string>;
-+      await expect(getFeed(query.offset, query.limit, 1)).rejects.toMatchObject({
-+        errorCode: 422,
-+        message: { errors: { [field]: [expect.any(String)] } },
-+      });
-+    });
++    test('uses defaults and accepts the bounds', async () => {
++      count.mockResolvedValue(0);
++      findMany.mockResolvedValue([]);
 +
-+    test('rejects a repeated parameter', async () => {
-+      await expect(getArticles({ limit: ['1', '2'] })).rejects.toMatchObject({ errorCode: 422 });
-+    });
++      await call({});
++      expect(findMany).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 0, take: 10 }));
 +
-+    test('applies defaults', async () => {
-+      const article = mockEmptyArticleList();
-+
-+      await getArticles({});
-+
-+      expect(article.findMany).toHaveBeenCalledWith(
-+        expect.objectContaining({ skip: 0, take: 10 }),
-+      );
-+    });
-+
-+    test('accepts the boundaries', async () => {
-+      const article = mockEmptyArticleList();
-+
-+      await getFeed('7', '100', 1);
-+
-+      expect(article.findMany).toHaveBeenCalledWith(
-+        expect.objectContaining({ skip: 7, take: 100 }),
++      await call({ limit: '100', offset: '0' });
++      expect(findMany).toHaveBeenLastCalledWith(
++        expect.objectContaining({ skip: 0, take: 100 }),
 +      );
 +    });
 +  });
++});
 +
+ describe('ArticleService', () => {
    describe('deleteComment', () => {
      test('should throw an error ', () => {
-       // Given

@@ -1,20 +1,85 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index ea42b20..42489d8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -53,7 +53,7 @@ Before writing a lookup, check, mapper or fixture, find it here or in "Where thi
+ 
+ ### Sensitive areas
+ 
+-- `auth`: `src/app/routes/auth/auth.ts`, `token.utils.ts`, `auth.service.ts`; functions `src/app/routes/article/article.service.ts:updateArticle`, `deleteArticle`, `deleteComment` (owner checks, no ask rule). Reviewer `auth-reviewer`; flow `docs/flows/auth-session.md`.
++- `auth`: `src/app/routes/auth/auth.ts`, `token.utils.ts`, `auth.service.ts`; functions `src/app/routes/article/article.service.ts:updateArticle`, `deleteArticle`, `deleteComment`, `updateComment` (owner checks, no ask rule). Reviewer `auth-reviewer`; flow `docs/flows/auth-session.md`.
+ - `migrations`: `src/prisma/migrations/**`, `src/prisma/schema.prisma`. Reviewer `migrations-reviewer`.
+ 
+ Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
-index d4352ff..a4233af 100644
+index 2418491..1ad8d94 100644
 --- a/docs/architecture/gaps.md
 +++ b/docs/architecture/gaps.md
-@@ -81,11 +81,11 @@ Next id: G12
- - **Area or risk:** low risk
+@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
+ 
+-Next id: G11
++Next id: G12
+ 
+ ### G1: Services throw HTTP errors
+ 
+@@ -67,9 +67,9 @@ Next id: G11
+ 
+ ### G8: Repeated blocks in `article.service.ts`
+ 
+-- **Where:** `favoriteArticle` (`:562`) and `unfavoriteArticle` (`:608`); the comment mapping with `following` in `getCommentsByArticle` (`:466`) and `addComment` (`:522`); the owner check in `updateArticle` (`:310`), `deleteArticle` (`:404`) and `deleteComment` (`:549`)
+-- **What's wrong:** near-identical queries and mapping, and the ownership check copied three times, so a fix to one is easy to miss in the others.
+-- **Suggested change:** one helper for the owner check (call it from all three), and one comment mapper.
++- **Where:** `favoriteArticle` (`:562`) and `unfavoriteArticle` (`:608`); the comment mapping with `following` in `getCommentsByArticle` (`:466`) and `addComment` (`:522`); the owner check in `updateArticle` (`:310`), `deleteArticle` (`:404`) `deleteComment` and `updateComment`
++- **What's wrong:** near-identical queries and mapping, and the ownership check copied four times, so a fix to one is easy to miss in the others.
++- **Suggested change:** one helper for the owner check (call it from all four), and one comment mapper.
+ - **Area or risk:** auth (the owner check)
  - **Found:** 2026-12-27, setup
  
--### G10: Authorisation is checked by copy in three services
-+### G10: Authorisation is checked by copy in four services
- 
--- **Where:** `src/app/routes/article/article.service.ts:311`, `src/app/routes/article/article.service.ts:405`, `src/app/routes/article/article.service.ts:550`
--- **What's wrong:** `updateArticle`, `deleteArticle` and `deleteComment` each fetch the record and compare `author.id` with the caller. A new write path can forget the check, and there is no test that every write route is owner-scoped.
--- **Suggested change:** one helper for "load, then require owner", used by the three, with a test per route for the 403 case.
-+- **Where:** `src/app/routes/article/article.service.ts:311`, `src/app/routes/article/article.service.ts:405`, `src/app/routes/article/article.service.ts:554`, `src/app/routes/article/article.service.ts:617`
-+- **What's wrong:** `updateArticle`, `deleteArticle`, `updateComment` and `deleteComment` each fetch the record and compare the author with the caller. A new write path can forget the check, and there is no test that every write route is owner-scoped. In `deleteComment` the query already filters by author, so its 403 branch is unreachable and a non-owner gets 404.
-+- **Suggested change:** one helper for "load, then require owner", used by the four, with a test per route for the 403 case.
+@@ -88,3 +88,11 @@ Next id: G11
+ - **Suggested change:** find why the mock isn't applied in this file (the other service tests use the same `prismaMock` import) and fix it, so unit tests need no database.
  - **Area or risk:** auth
  - **Found:** 2026-12-27, setup
++
++### G11: `deleteComment` cannot return 403 and ignores the article
++
++- **Where:** `article.service.ts` `deleteComment`, and the `DELETE /articles/:slug/comments/:id` route
++- **What's wrong:** the lookup filters by author, so a non-owner gets 404 and the 403 branch never runs. The slug is never checked, so a comment can be deleted through any article's URL. A non-numeric or out-of-range id reaches Prisma and becomes a 500. `updateComment` handles all three.
++- **Suggested change:** scope the lookup by slug and id only, then check the owner (ideally with the G8 helper), and reject invalid ids with 404.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, work
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index b33c34c..8a7c51b 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -18,7 +18,7 @@
+ ## Who may do what
  
+ - Identity comes from a signed JWT (`{ user: { id } }`, HS256, 60 days) created by `generateToken` in `src/app/routes/auth/token.utils.ts` and checked by `auth.required` / `auth.optional` in `src/app/routes/auth/auth.ts`.
+-- Ownership is checked in services, not controllers: `updateArticle`, `deleteArticle` and `deleteComment` in `article.service.ts` compare the author's id with the caller's and throw 403. There are no roles; the model is "authenticated user, or the owner of a resource".
++- Ownership is checked in services, not controllers: `updateArticle`, `deleteArticle`, `deleteComment` and `updateComment` in `article.service.ts` compare the author's id with the caller's and throw 403. There are no roles; the model is "authenticated user, or the owner of a resource".
+ - Never inline in a controller: a controller passes the caller's id and lets the service decide.
+ 
+ ## Rules
+diff --git a/docs/flows/auth-session.md b/docs/flows/auth-session.md
+index adce5ca..7d6c0ae 100644
+--- a/docs/flows/auth-session.md
++++ b/docs/flows/auth-session.md
+@@ -15,6 +15,7 @@ Code: `src/app/routes/auth/auth.controller.ts`, `auth.service.ts`, `auth.ts`, `t
+ | any request on an `auth.required` route | rejected (401) | no token, or a bad or expired token; the error middleware answers `missing authorization credentials` | `auth.ts`, `src/main.ts` |
+ | any request on an `auth.optional` route | anonymous | no token | `auth.ts` |
+ | authenticated | authenticated, new token | `GET /api/user` (`getCurrentUser`) or `PUT /api/user` (`updateUser`) | `auth.service.ts` |
++| authenticated | unchanged | `PUT /api/articles/:slug/comments/:id` (`updateComment`): 401 without a token, 404 for an unknown article, comment or a comment of another article, 403 for a non-author, 422 for a blank body | `article.service.ts` |
+ 
+ Terminal states: none; a token simply expires (60 days) and the user logs in again. There is no logout or revocation.
+ 
+@@ -24,7 +25,7 @@ Terminal states: none; a token simply expires (60 days) and the user logs in aga
+ - The verifying key and the signing key are the same `JWT_SECRET`, and verification pins `HS256`.
+ - Passwords are stored only as bcrypt hashes, and `select` lists keep `password` out of every response except inside `login`'s own lookup.
+ - Login does not tell an unknown email from a wrong password (both return 403 with `email or password: is invalid`).
+-- A token's `id` is the only identity services trust; resource ownership is checked in the service (`updateArticle`, `deleteArticle`, `deleteComment`).
++- A token's `id` is the only identity services trust; resource ownership is checked in the service (`updateArticle`, `deleteArticle`, `deleteComment`, `updateComment`).
+ - A change to `updateUser` keeps hashing a new password before it is stored.
+ 
+ ## Idempotency and retries

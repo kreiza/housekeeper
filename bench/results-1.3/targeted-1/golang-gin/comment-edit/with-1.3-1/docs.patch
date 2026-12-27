@@ -1,0 +1,13 @@
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 90c094d..93da2dc 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -22,7 +22,7 @@ This is a demo RealWorld backend, but it handles passwords and bearer tokens, so
+ - Identity comes from a signed JWT (HS256, claims `id` and `exp`, 24 hours), checked in `users.AuthMiddleware`.
+ - Passwords are hashed with bcrypt (`users/models.go`, `setPassword` and `checkPassword`).
+ - Anonymous routes sit behind `AuthMiddleware(false)`; protected routes behind `AuthMiddleware(true)`, in the order set in `hello.go`.
+-- Ownership is checked in the handler: only the author may update or delete an article (`articles/routers.go`: `ArticleUpdate`, `ArticleDelete`) or delete a comment (`ArticleCommentDelete`). Everyone with a valid token may favorite, comment and follow.
++- Ownership is checked in the handler: only the author may update or delete an article (`articles/routers.go`: `ArticleUpdate`, `ArticleDelete`) or edit or delete a comment (`ArticleCommentUpdate`, `ArticleCommentDelete`). Everyone with a valid token may favorite, comment and follow.
+ - There are no roles or scopes.
+ 
+ ## Rules

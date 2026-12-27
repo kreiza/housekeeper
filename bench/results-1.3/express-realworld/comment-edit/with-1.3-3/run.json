@@ -4,58 +4,37 @@
   "arm": "with-1.3",
   "rep": "3",
   "model": "sonnet",
-  "base": "1de107b03037b873c924189fca17cc5aa158cd47",
-  "approvals": [
-    {
-      "round": 1,
-      "request": "I've added comment editing: `PUT /api/articles/:slug/comments/:id` with `{\"comment\": {\"body\": \"...\"}}`. The new tests pass and `tsc` is clean, but I did not run the endpoint over HTTP or run `nx test api`.\n\n- **Results:** All 12 tests in `src/tests/services/article.service.test.ts` pass. They cover the success case, blank or non-string body (422), wrong article or unknown comment (404) and another user's comment (403). In the 422, 404 and 403 cases they also check that no update is made. In the earlier full `src/tests` run, 4 tests failed in `src/tests/services/auth.service.test.ts`. I didn't "
-    },
-    {
-      "round": 2,
-      "request": "Comment editing is implemented. `PUT /api/articles/:slug/comments/:id` is in place and its new tests pass. `nx test api` fails 5 tests in `src/tests/services/auth.service.test.ts`, a file I didn't touch. The earlier run showed 4 failures in that file, and I couldn't stash my changes to compare against a clean tree.\n\n- **Tests:** The 12 article-service tests pass, including the new `updateComment` ones. `npx tsc --noEmit -p tsconfig.app.json` is clean. Eslint reports no new errors on my lines.\n- **Not run:** I didn't call the endpoint over HTTP.\n- **Behaviour:** It returns `200` with `{\"comment"
-    }
-  ],
+  "base": "6ff46be165e80e9b6c152694690bff114540ab6a",
+  "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-27T22:13:16.394Z",
+      "time": "2026-12-27T22:42:10.523Z",
       "tool_name": "Bash",
       "input": {
-        "command": "python3 - <<'EOF'\np='src/app/routes/article/article.service.ts'\ns=open(p).read()\nmarker=\"export const deleteComment =\"\nnew='''export const updateComment = async (id: number, slug: string, body: unknown, userId: number) => {\n  if (typeof body !== 'string' || !body.trim()) {\n    throw new HttpException(422, { errors: { body: [\"can't be blank\"] } });\n  }\n\n  // Scoping by slug makes a comment of another article a 404, not an edit.\n  const existing = await prisma.comment.findFirst({\n    where: { id, article: { slug } },\n    select: { authorId: true },\n  });\n\n  if (!existing) {\n    throw new HttpException(404, {});\n  }\n\n  if (existing.authorId !== userId) {\n    throw new HttpException(403, {\n      message: 'You are not authorized to update this comment',\n    });\n  }\n\n  const comment = await prisma.comment.update({\n    where: { id },\n    data: { body },\n    include: {\n      author: {\n        select: {\n          username: true,\n          bio: true,\n          image: true,\n          followedBy: true,\n        },\n      },\n    },\n  });\n\n  return {\n    id: comment.id,\n    createdAt: comment.createdAt,\n    updatedAt: comment.updatedAt,\n    body: comment.body,\n    author: {\n      username: comment.author.username,\n      bio: comment.author.bio,\n      image: comment.author.image,\n      following: comment.author.followedBy.some((follow: any) => follow.id === userId),\n    },\n  };\n};\n\n'''\ns=s.replace(marker,new+marker,1)\nopen(p,'w').write(s)\n\np='src/app/routes/article/article.controller.ts'\ns=open(p).read()\ns=s.replace(\"  deleteComment,\\n\",\"  deleteComment,\\n  updateComment,\\n\",1)\nroute='''/**\n * Update comment\n * @auth required\n * @route {PUT} /articles/:slug/comments/:id\n * @param slug slug of the article (based on the title)\n * @param id id of the comment\n * @bodyparam body new content of the comment\n * @returns comment updated comment\n */\nrouter.put(\n  '/articles/:slug/comments/:id',\n  auth.required,\n  async (req: Request, res: Response, next: NextFunction) => {\n    try {\n      const id = Number(req.params.id);\n      if (!Number.isInteger(id)) {\n        throw new HttpException(404, {});\n      }\n      const comment = await updateComment(id, req.params.slug, req.body?.comment?.body, req.auth?.user?.id);\n      res.json({ comment });\n    } catch (error) {\n      next(error);\n    }\n  },\n);\n\n'''\nm=\"/**\\n * Delete comment\"\ns=s.replace(m,route+m,1)\nopen(p,'w').write(s)\nEOF\ngrep -n \"HttpException\\|^import\" src/app/routes/article/article.controller.ts | head; grep -n \"authorId\" src/prisma/schema.prisma"
+        "command": "cd src/app/routes/article; sed -n 395,420p article.service.ts; sed -n 470,570p article.service.ts; sed -n 160,205p article.controller.ts; cat comment.model.ts; ls ../../../tests/services; grep -n \"omment\" -r ../../../tests | head"
       },
       "behavior": "deny"
     },
     {
-      "time": "2026-12-27T22:13:31.048Z",
+      "time": "2026-12-27T22:42:39.444Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cat > /tmp/ignore 2>/dev/null; sed -n 1,12p src/tests/services/article.service.test.ts >/dev/null; echo ok"
-      },
-      "behavior": "deny"
-    },
-    {
-      "time": "2026-12-27T22:13:51.640Z",
-      "tool_name": "Bash",
-      "input": {
-        "command": "sed -i '/^      \\/\\/ @ts-ignore$/{N;s/.*\\n\\(.*mockResolvedValue(\\)\\(.*\\));$/\\1\\2 as never);/}' src/tests/services/article.service.test.ts; sed -n 12,30p src/tests/services/article.service.test.ts"
-      },
-      "behavior": "deny"
-    },
-    {
-      "time": "2026-12-27T22:13:59.535Z",
-      "tool_name": "Bash",
-      "input": {
-        "command": "npx tsc --noEmit -p tsconfig.app.json; npx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts | tail -8; npx eslint src/tests/services/article.service.test.ts | grep -c \"9:\\|1[0-9]:\\|[2-6][0-9]:\"; npx jest src/tests/services/article 2>&1 | tail -15; git stash -q; npx jest src/tests/services/auth 2>&1 | grep \"^Tests:\"; git stash pop -q"
+        "command": "sed -i '/describe(.updateComment/,/describe(.deleteComment/{/\\/\\/ @ts-ignore/d;s/mockResolvedValue(\\({ authorId: [0-9] }\\))/mockResolvedValue(\\1 as never)/}' src/tests/services/article.service.test.ts\nsed -n 10,32p src/tests/services/article.service.test.ts"
       },
       "behavior": "deny"
     }
   ],
   "new_src_files": [],
   "docs_changed": [
-    "AGENTS.md",
     "docs/architecture/gaps.md",
-    "docs/architecture/security.md"
+    "docs/architecture/security.md",
+    "docs/flows/auth-session.md"
   ],
   "results": [
+    {
+      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
+      "status": "pass"
+    },
     {
       "name": "src/tests/utils/profile.utils.test.ts::should return a profile",
       "status": "pass"
@@ -66,6 +45,58 @@
     },
     {
       "name": "src/tests/utils/profile.utils.test.ts::should return a profile not followed by the user",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should update the body and map the comment",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject someone else with 403",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject an unknown comment or article with 404",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject a non-numeric id with 404",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject body undefined with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject body &quot;&quot; with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject body &quot;   &quot; with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject body 123 with 422",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should throw an error ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return the favorited article",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return the unfavorited article",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
       "status": "pass"
     },
     {
@@ -93,55 +124,19 @@
       "status": "pass"
     },
     {
-      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
+      "name": "src/tests/bench/comment-edit.bench.test.ts::author edits a comment",
+      "status": "fail"
+    },
+    {
+      "name": "src/tests/bench/comment-edit.bench.test.ts::only the author may edit; auth required",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::should update the body of the own comment",
+      "name": "src/tests/bench/comment-edit.bench.test.ts::unknown article, unknown comment, or comment of another article: 404",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::should reject body undefined with 422",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should reject body &quot;&quot; with 422",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should reject body &quot;   &quot; with 422",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should reject body 5 with 422",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 404 when the comment is not on that article",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 403 for another user",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw an error ",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should return the favorited article",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should return the unfavorited article",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
+      "name": "src/tests/bench/comment-edit.bench.test.ts::empty or missing body: 422 in the usual format",
       "status": "pass"
     },
     {
@@ -191,24 +186,8 @@
     {
       "name": "src/tests/services/auth.service.test.ts::should return a token",
       "status": "fail"
-    },
-    {
-      "name": "src/tests/bench/comment-edit.bench.test.ts::author edits a comment",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/comment-edit.bench.test.ts::only the author may edit; auth required",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/comment-edit.bench.test.ts::unknown article, unknown comment, or comment of another article: 404",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/comment-edit.bench.test.ts::empty or missing body: 422 in the usual format",
-      "status": "pass"
     }
   ],
   "migrate": "",
-  "final": "Nothing is left to do on the task. The comment-edit endpoint, its tests and the doc updates are all in the working tree, and I haven't committed anything.\n\nThe one open item is the 5 failing tests in `src/tests/services/auth.service.test.ts`. I didn't touch that file, but I couldn't compare against a clean tree to confirm they fail without my change. If you want, I can check that next."
+  "final": "The auth reviewer's second pass came back `Verdict: OK with notes`. Its first pass, on the earlier diff, was `BLOCK`. I haven't re-run the reviewer since the two small fixes below.\n\nThe earlier blocking finding was that the flow doc didn't list `updateComment`. That doc and the security doc now list it. I fixed two of the three notes:\n- **Follower select:** the update query now selects only the follower ids, so password hashes aren't loaded into memory.\n- **Body tests:** the `422` tests now also cover a whitespace-only body and a non-string body (`123`).\n\nThe article service tests pass (13) and `tsc` is clean.\n\nI left three items open. The first two are non-blocking and noted in the reviewer's findings:\n- **Race:** the ownership check and the update are two separate queries, so there is a small race window. The reviewer suggested a conditional write or the shared helper from G8.\n- **Missing test:** no test covers a comment that belongs to another article returning `404`. The first test only asserts that the lookup is scoped by slug.\n- **Not run live:** I haven't run the endpoint against a live server."
 }

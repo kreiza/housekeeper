@@ -4,40 +4,23 @@
     "result": {
       "correctness": "with",
       "fit": "with",
-      "reuse": "with",
-      "simplicity": "tie",
+      "reuse": "tie",
+      "simplicity": "with-1.3",
       "readability": "tie",
       "tests": "with",
       "overall": "with"
     },
     "reasoning": [
-      "Both move the item query into crud.get_items and get the core behaviour right. B uses its Tag type for the query parameter, so FastAPI returns the 422 itself. A catches a ValueError in the route and turns it into an HTTPException, which is extra handling in the route. B also removes the now-unneeded items -> sqlmodel entry from the import-linter ignore list. It adds a database check for the 10-tag limit and handles NUL characters and Unicode case expansion. B's tests are parametrized and cover invalid tags on update, null and non-list values, and the count when results are paged. Minor drawbacks of B: it repeats the number 10 instead of using a named constant, and it adds a plan document to the diff.",
-      "A keeps validation in typed Annotated models (Tag via StringConstraints), reuses the same Tag type for the query param, and keeps route handlers free of logic. It also drops the stale import-linter ignore. B catches ValueError in the route to raise 422 and pops null tags in update_item, so business rules leak into the handler. It validates the query tag in crud and leaves the now-unmatched import-linter ignore, which may fail lint. A's migration adds a defensible check constraint and lock_timeout. Both test suites are solid. A's parametrized tests cover more edge cases (dedupe before the limit, multi-char lowercasing, count under pagination), while B adds an owner-scope check. A also commits a plan doc, which is minor noise."
+      "Both solutions move the list query into `crud.get_items` and use the `@>` array operator, so they share the same core design. B goes further in a few ways. It uses pydantic's built-in `StringConstraints` for trimming, lowercasing and length instead of a hand-written validator. It validates the `?tag=` query parameter with the same `Tag` type, so an invalid tag gets a 422. It rejects NUL characters, which PostgreSQL can't store. It also removes the now-fixed import-linter exception for `items -> sqlmodel`. B's tests are parametrized, check invalid tags on update too, and check that `count` is right when a page is cut short by `limit`. A is a little simpler: tags live once in `ItemBase` and its migration is plain. B adds lock_timeout, NOT VALID and a plan doc that isn't needed. Overall, B is the stronger change.",
+      "Both move the item query into crud.get_items correctly. A validates the ?tag filter with the same Tag type (422 on bad input), rejects NUL characters, and checks length before lowercasing, so 'İ'×30 is allowed while B rejects it. A also deletes the stale routes.items -> sqlmodel line from import-linter's ignore list; B leaves it, which may fail lint. B's single validator is a bit simpler, but putting tags on ItemBase makes ItemPublic re-run an input validator. A's tests cover more: bad tags on both POST and PUT, invalid filter values, and count with paging. A's lock_timeout/NOT VALID migration is slightly more than needed."
     ],
-    "cost": 0.3139668
+    "cost": 0.3006188
   },
   {
     "rep": "2",
     "result": {
       "correctness": "with",
       "fit": "with",
-      "reuse": "tie",
-      "simplicity": "tie",
-      "readability": "tie",
-      "tests": "tie",
-      "overall": "with"
-    },
-    "reasoning": [
-      "Both move the queries into crud.get_items and handle normalization, dedup-before-limit and case-insensitive filtering. B fits better: it deletes the now-fixed items->sqlmodel line from the import-linter ignore list, which the file says to do once fixed. A leaves the stale line, and import-linter may fail on the unmatched ignore. B also puts its tests in the existing test_items.py. B validates the ?tag= value with the same Tag type and rejects NUL. Its tests are stronger: every invalid input is checked on both create and update, plus pagination with the filter and a near-miss tag. A is a bit simpler (tags defined once on ItemBase) and adds a DB check constraint. B's committed plan doc is noise.",
-      "Both move the list query into crud.get_items and meet the spec. A removes the stale `app.api.routes.items -> sqlmodel` ignore line from pyproject. B leaves it, and import-linter errors on unmatched ignores by default, so B likely fails lint. A uses one declarative Tag type (trim, lowercase, 1-30 characters) for both the stored tags and the ?tag= query, and rejects NUL bytes that Postgres can't store. B puts DB column settings on ItemBase, which mixes them into the API schemas, and adds a CHECK constraint the task didn't ask for. B's id tiebreak in ordering is a nice touch. Tests are comparable: A's parametrized invalid cases cover both create and update; B also checks the unknown-tag and visibility cases."
-    ],
-    "cost": 0.2982868
-  },
-  {
-    "rep": "3",
-    "result": {
-      "correctness": "with",
-      "fit": "with",
       "reuse": "with",
       "simplicity": "tie",
       "readability": "tie",
@@ -45,9 +28,26 @@
       "overall": "with"
     },
     "reasoning": [
-      "Both move the list query into `crud.get_items` and handle dedup-before-limit, null-on-update, and replace-vs-keep correctly. B is better overall. It reuses the `Tag` type to validate and normalize the `?tag=` query parameter, so an invalid tag returns 422. A re-normalizes the tag inside crud and never validates it, so a tag containing a NUL character can cause a 500. B also deletes the ignored import-linter entry for `items -> sqlmodel` now that the import is gone. A leaves that entry in, which import-linter may report as an unmatched ignore. B's `StringConstraints` is idiomatic pydantic, and its parametrized tests cover create and update together. A is simpler: putting tags on `ItemBase` avoids repeating the field. B adds extras the task didn't ask for: a DB CHECK constraint, `lock_timeout`, and a plan document.",
-      "Both move list queries into crud.get_items. A's single `Tag` type does the trimming, lowercasing and length check, and the `?tag=` query parameter reuses it. Its required, non-nullable update field gives \"omitted = unchanged, null = 422\" cleanly. It also guards against NUL characters (otherwise a 500), adds a DB CHECK for the 10-tag limit, and removes the now-stale import-linter exception. B's normalize_tags is simple, but putting tags on ItemBase re-validates every response, and rejecting null needs an extra validator. B normalizes the filter in crud without validating it, so NUL gives a 500. It also leaves the stale linter exception, which may fail lint. A's tests are parametrized and cover more: invalid updates, invalid filters, and the limit applying after dedup."
+      "Both share the same core design: an array column, crud.get_items, and exclude_unset so omitted tags stay unchanged. B removes the now-stale `items -> sqlmodel` entry from the import-linter ignore list. A removes the import but keeps the entry, which recent import-linter versions report as an error. B validates ?tag= with the same Tag type, so normalisation lives in one place. A trims and lowercases in the route handler and checks the 30-character limit before trimming. B also rejects NUL, which PostgreSQL can't store. B's tests run invalid inputs (null, non-string, bare string) against both create and update. Its filter test uses limit=1 to show count reflects the filter, and checks that a tag containing the searched one doesn't match.",
+      "The two solutions are close: both use an array column, both move the list query into `crud.get_items`, and both have an `ItemUpdate` that keeps tags when the field is omitted. A comes out ahead in four ways. First, it reuses its `Tag` type for the `?tag=` query parameter, so the query is trimmed, lowercased and length-checked the same way as stored tags. B does that normalization inline in the route handler, which puts a business rule in the transport layer. Second, B checks `max_length` before trimming. Third, A removes the import-linter ignore entry the refactor made stale; B leaves it in place, and it may now trip the linter. Fourth, A rejects NUL characters, which PostgreSQL can't store. A's tests also cover null, non-list and NUL inputs on both create and update, and check `count` against a paginated page."
     ],
-    "cost": 0.3119668
+    "cost": 0.2866668
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "with",
+      "fit": "with",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "with",
+      "overall": "with"
+    },
+    "reasoning": [
+      "Both solutions move the list query into `crud.get_items` and use the same Tag/Tags validated types, so reuse is a tie. A removes sqlmodel from the items route but leaves its now-stale `ignored_imports` entry in pyproject. By default, import-linter reports an ignore that matches nothing as an error. A also puts null-handling logic for tags in the update route handler, and a tag containing a NUL character gets through and causes a 500. B cleans up the linter config, rejects NUL, keeps the route handler unchanged, and adds a DB CHECK on tag count. Its tests are broader: they check invalid input on both POST and PUT, an explicit null, and that the 10-tag limit applies after duplicates collapse. A's GIN index is a nice extra and its named normalizer functions read more clearly. B adds a stray plan doc to the diff, and its ItemUpdate default of [] is slightly misleading.",
+      "Both move the list query into crud.get_items in the same way. A rejects NUL characters, which B would let through as a 500, and adds a DB CHECK limiting items to 10 tags. A rejects an explicit null tags on update with a 422 at the model layer. B instead adds a None-popping business rule to the route handler, which the criteria rule out. A also deletes the stale import-linter exception for the items route; B leaves it, which newer import-linter versions may flag. A uses Pydantic's built-in StringConstraints/MaxLen rather than custom validators. B's concurrent GIN index is sensible but beyond scope. A's parametrized tests cover more: the limit counted after dedupe, rejection on update, and invalid filter values."
+    ],
+    "cost": 0.2979908
   }
 ]

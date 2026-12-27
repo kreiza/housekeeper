@@ -45,10 +45,10 @@ index ff03702..6671054 100644
   * Delete comment
   * @auth required
 diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
-index c8fdc0c..902692c 100644
+index c8fdc0c..6e4c224 100644
 --- a/src/app/routes/article/article.service.ts
 +++ b/src/app/routes/article/article.service.ts
-@@ -524,6 +524,64 @@ export const addComment = async (body: string, slug: string, id: number) => {
+@@ -524,6 +524,87 @@ export const addComment = async (body: string, slug: string, id: number) => {
    };
  };
  
@@ -58,54 +58,77 @@ index c8fdc0c..902692c 100644
 +  commentId: number,
 +  userId: number,
 +) => {
-+  // Not scoped to the caller, so that a non-owner gets 403 instead of 404. The slug scope makes
-+  // a comment of another article a 404.
-+  const comment = Number.isInteger(commentId)
-+    ? await prisma.comment.findFirst({
-+        where: { id: commentId, article: { slug } },
-+        select: { authorId: true },
-+      })
-+    : null;
-+
-+  if (!comment) {
-+    throw new HttpException(404, { errors: { comment: ['not found'] } });
++  if (typeof body !== 'string' || !body.trim()) {
++    throw new HttpException(422, { errors: { body: ["can't be blank"] } });
 +  }
 +
-+  if (comment.authorId !== userId) {
++  if (!Number.isInteger(commentId)) {
++    throw new HttpException(404, {});
++  }
++
++  // The lookup deliberately doesn't filter by author, so a non-owner gets 403
++  // instead of 404. Filtering by slug makes a comment of another article a 404.
++  const existingComment = await prisma.comment.findFirst({
++    where: {
++      id: commentId,
++      article: {
++        slug,
++      },
++    },
++    select: {
++      author: {
++        select: {
++          id: true,
++        },
++      },
++    },
++  });
++
++  if (!existingComment) {
++    throw new HttpException(404, {});
++  }
++
++  if (existingComment.author.id !== userId) {
 +    throw new HttpException(403, {
 +      message: 'You are not authorized to update this comment',
 +    });
 +  }
 +
-+  if (typeof body !== 'string' || !body.trim()) {
-+    throw new HttpException(422, { errors: { body: ["can't be blank"] } });
-+  }
-+
-+  const updated = await prisma.comment.update({
-+    where: { id: commentId },
-+    data: { body, updatedAt: new Date() },
++  // Comment.updatedAt has no @updatedAt, so Prisma doesn't refresh it.
++  const comment = await prisma.comment.update({
++    where: {
++      id: commentId,
++    },
++    data: {
++      body,
++      updatedAt: new Date(),
++    },
 +    include: {
 +      author: {
 +        select: {
 +          username: true,
 +          bio: true,
 +          image: true,
-+          followedBy: true,
++          followedBy: {
++            select: {
++              id: true,
++            },
++          },
 +        },
 +      },
 +    },
 +  });
 +
 +  return {
-+    id: updated.id,
-+    createdAt: updated.createdAt,
-+    updatedAt: updated.updatedAt,
-+    body: updated.body,
++    id: comment.id,
++    createdAt: comment.createdAt,
++    updatedAt: comment.updatedAt,
++    body: comment.body,
 +    author: {
-+      username: updated.author.username,
-+      bio: updated.author.bio,
-+      image: updated.author.image,
-+      following: updated.author.followedBy.some((follow) => follow.id === userId),
++      username: comment.author.username,
++      bio: comment.author.bio,
++      image: comment.author.image,
++      following: comment.author.followedBy.some(follow => follow.id === userId),
 +    },
 +  };
 +};
@@ -114,10 +137,10 @@ index c8fdc0c..902692c 100644
    const comment = await prisma.comment.findFirst({
      where: {
 diff --git a/src/tests/services/article.service.test.ts b/src/tests/services/article.service.test.ts
-index 4f39562..a2686a7 100644
+index 4f39562..968b3f4 100644
 --- a/src/tests/services/article.service.test.ts
 +++ b/src/tests/services/article.service.test.ts
-@@ -3,6 +3,7 @@ import {
+@@ -3,9 +3,84 @@ import {
    deleteComment,
    favoriteArticle,
    unfavoriteArticle,
@@ -125,66 +148,80 @@ index 4f39562..a2686a7 100644
  } from '../../app/routes/article/article.service';
  
  describe('ArticleService', () => {
-@@ -21,6 +22,62 @@ describe('ArticleService', () => {
-     });
-   });
- 
 +  describe('updateComment', () => {
 +    const slug = 'how-to-train-your-dragon';
-+    const author = { username: 'jake', bio: null, image: null, followedBy: [{ id: 7 }] };
++    const commentId = 7;
++    const authorId = 456;
++    // Reading prismaMock.comment.findFirst directly makes tsc recurse on the Comment where-input.
++    const commentMock = () =>
++      (prismaMock as unknown as Record<'comment', Record<string, jest.Mock>>).comment;
++    const findFirst = () => commentMock().findFirst;
++    const update = () => commentMock().update;
 +
-+    test('updates the body for the author and returns the comment shape', async () => {
-+      const now = new Date();
-+      prismaMock.comment.findFirst.mockResolvedValue({ authorId: 7 } as never);
-+      prismaMock.comment.update.mockResolvedValue({
-+        id: 5,
-+        createdAt: now,
-+        updatedAt: now,
++    test('should update the body and return the comment', async () => {
++      const updatedAt = new Date();
++      findFirst().mockResolvedValue({ author: { id: authorId } });
++      update().mockResolvedValue({
++        id: commentId,
++        createdAt: new Date(0),
++        updatedAt,
 +        body: 'edited',
-+        author,
-+      } as never);
++        author: { username: 'RealWorld', bio: null, image: null, followedBy: [{ id: 1 }] },
++      });
 +
-+      const result = await updateComment('edited', slug, 5, 7);
++      const result = await updateComment('edited', slug, commentId, authorId);
 +
-+      expect(prismaMock.comment.findFirst).toHaveBeenCalledWith(
-+        expect.objectContaining({ where: { id: 5, article: { slug } } }),
++      expect(findFirst()).toHaveBeenCalledWith(
++        expect.objectContaining({ where: { id: commentId, article: { slug } } }),
++      );
++      expect(update()).toHaveBeenCalledWith(
++        expect.objectContaining({
++          where: { id: commentId },
++          data: { body: 'edited', updatedAt: expect.any(Date) },
++        }),
 +      );
 +      expect(result).toEqual({
-+        id: 5,
-+        createdAt: now,
-+        updatedAt: now,
++        id: commentId,
++        createdAt: new Date(0),
++        updatedAt,
 +        body: 'edited',
-+        author: { username: 'jake', bio: null, image: null, following: true },
++        author: { username: 'RealWorld', bio: null, image: null, following: false },
 +      });
 +    });
 +
-+    test('rejects a non-author with 403 and does not write', async () => {
-+      prismaMock.comment.findFirst.mockResolvedValue({ authorId: 8 } as never);
-+
-+      await expect(updateComment('edited', slug, 5, 7)).rejects.toMatchObject({ errorCode: 403 });
-+      expect(prismaMock.comment.update).not.toHaveBeenCalled();
++    test.each([undefined, '', '   ', 5])('should throw 422 for body %p', async body => {
++      await expect(updateComment(body, slug, commentId, authorId)).rejects.toMatchObject({
++        errorCode: 422,
++      });
++      expect(update()).not.toHaveBeenCalled();
 +    });
 +
-+    test('rejects an unknown comment, or one of another article, with 404', async () => {
-+      prismaMock.comment.findFirst.mockResolvedValue(null);
++    test('should throw 404 if the comment is not on this article', async () => {
++      findFirst().mockResolvedValue(null);
 +
-+      await expect(updateComment('edited', slug, 5, 7)).rejects.toMatchObject({ errorCode: 404 });
-+      expect(prismaMock.comment.update).not.toHaveBeenCalled();
++      await expect(updateComment('edited', slug, commentId, authorId)).rejects.toMatchObject({
++        errorCode: 404,
++      });
++      expect(update()).not.toHaveBeenCalled();
 +    });
 +
-+    test('rejects a non-numeric comment id with 404', async () => {
-+      await expect(updateComment('edited', slug, NaN, 7)).rejects.toMatchObject({ errorCode: 404 });
-+      expect(prismaMock.comment.findFirst).not.toHaveBeenCalled();
++    test('should throw 404 for a non-integer comment id', async () => {
++      await expect(updateComment('edited', slug, NaN, authorId)).rejects.toMatchObject({
++        errorCode: 404,
++      });
++      expect(findFirst()).not.toHaveBeenCalled();
 +    });
 +
-+    test.each([undefined, '', '   ', 42])('rejects body %p with 422', async (body) => {
-+      prismaMock.comment.findFirst.mockResolvedValue({ authorId: 7 } as never);
++    test('should throw 403 if the user is not the author', async () => {
++      findFirst().mockResolvedValue({ author: { id: authorId } });
 +
-+      await expect(updateComment(body, slug, 5, 7)).rejects.toMatchObject({ errorCode: 422 });
-+      expect(prismaMock.comment.update).not.toHaveBeenCalled();
++      await expect(updateComment('edited', slug, commentId, 999)).rejects.toMatchObject({
++        errorCode: 403,
++      });
++      expect(update()).not.toHaveBeenCalled();
 +    });
 +  });
 +
-   describe('favoriteArticle', () => {
-     test('should return the favorited article', async () => {
+   describe('deleteComment', () => {
+     test('should throw an error ', () => {
        // Given

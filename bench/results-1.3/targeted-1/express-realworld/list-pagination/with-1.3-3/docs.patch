@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/api.md b/docs/architecture/api.md
+index 501cdd1..8c29ee6 100644
+--- a/docs/architecture/api.md
++++ b/docs/architecture/api.md
+@@ -28,6 +28,7 @@ Enforced by: `no-restricted-imports` on `src/app/routes/**/*.controller.ts` in `
+ - The user id comes from `req.auth?.user?.id`, set by `auth.ts`. Services take it as an `id` argument; they never decode a token.
+ - Services throw `new HttpException(status, body)`. Validation errors are 422 with `{ errors: { field: ['message'] } }`; a missing record is 404; a record that belongs to someone else is 403; a failed login is 403 (the RealWorld spec).
+ - Controllers wrap the call in `try/catch` and pass the error to `next(error)`. This is Express 4: a bare `async` handler would hang on a throw.
++- List endpoints validate `limit` (integer 1-100, default 10) and `offset` (integer >= 0, default 0) in the service with `parsePagination` in `article.service.ts`; invalid values are a 422 naming the parameter.
+ - Responses are wrapped in the resource name: `{ user }`, `{ article }`, `{ articles, articlesCount }`.
+ - Tests mock the Prisma client with `src/tests/prisma-mock.ts` and call service functions directly.
+ 

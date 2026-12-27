@@ -4,14 +4,14 @@
   "arm": "with-1.3",
   "rep": "3",
   "model": "sonnet",
-  "base": "0390b5cf84397d8f582a6b34eb6c14a0a9ee6a88",
+  "base": "d0c6678d3dd569e384b5794aed511a3adac1616a",
   "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-27T22:09:58.251Z",
+      "time": "2026-12-27T22:40:35.167Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cd src/dispatch/case; grep -n \"escalat\\|^from\\|^import\" flows.py | head -150; grep -n \"class TimelineEvent\" -A60 ../event/models.py | head -90; ls ../event"
+        "command": "python3 - <<'E'\np='src/dispatch/case/flows.py'\ns=open(p).read()\ns=s.replace('''def common_escalate_flow(''','''def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:\n    \"\"\"Copies the case timeline events to the incident timeline.\"\"\"\n    for event in list(case.events):\n        event_service.log_incident_event(\n            db_session=db_session,\n            source=f\"{event.source} (copied from {case.name})\",\n            description=event.description,\n            incident_id=incident.id,\n            individual_id=event.individual_id,\n            started_at=event.started_at,\n            ended_at=event.ended_at,\n            details=event.details,\n            type=event.type,\n            owner=event.owner,\n            pinned=event.pinned,\n        )\n\n\ndef common_escalate_flow(''',1)\ns=s.replace('''    # we add the case participants to the incident\n    for participant in case.participants:''','''    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)\n\n    # we add the case participants to the incident\n    for participant in case.participants:''',1)\nopen(p,'w').write(s)\nE\nls tests/case; grep -n \"^def test\\|^from\\|^import\" tests/case/test_flows.py | head -30; grep -n \"def \\(case\\|incident\\|event\\|individual\\)\\b\\|def event\" tests/conftest.py; grep -n \"class EventFactory\" -A25 tests/factories.py"
       },
       "behavior": "deny"
     }
@@ -40,7 +40,7 @@
       "status": "pass"
     },
     {
-      "name": "tests.case.test_case_flows::test_copy_case_events_to_incident__no_events",
+      "name": "tests.case.test_case_flows::test_copy_case_events_to_incident_without_events",
       "status": "pass"
     },
     {
@@ -1409,5 +1409,5 @@
     }
   ],
   "migrate": "",
-  "final": "Escalating a case now copies its timeline events to the new incident. The two new tests pass and `ruff check` is clean.\n\n**What changed**\n- **New function:** `copy_case_events_to_incident(case, incident, db_session)` is in `src/dispatch/case/flows.py`. It doesn't write the events itself. It calls the existing `event_service.log_incident_event` once per case event, so no new service code was needed.\n- **What each copy keeps:** description, individual, start and end times, details, type, owner and pinned flag. The source becomes `\"<original source> (copied from <case name>)\"`.\n- **No events:** if the case has none, nothing happens.\n- **Where it runs:** `common_escalate_flow` calls it, and both escalation paths (the status-transition one and the endpoint one) go through that function.\n- **Timing:** it runs after the incident is created and before the \"case linked to incident\" event is logged. That link event is therefore not copied.\n\n**Tests:** the new `tests/case/test_case_flows.py` has two tests. One checks that every field is copied, that the copy is a new row with a new uuid, and that the source string is right. The other checks the no-events case. I didn't run the rest of the test suite. No test exercises the call from `common_escalate_flow` itself.\n\n`ruff format --check` still flags `flows.py` for a missing trailing comma in an import I didn't touch (known debt G3), so I left it.\n\nDocs: no change"
+  "final": "Escalating a case to an incident now copies the case's timeline events to the new incident. The two new tests pass, and `ruff check` is clean on `src/dispatch/case` and `tests/case`. I didn't run the import-linter check or the wider test suite.\n\n- **Function:** `copy_case_events_to_incident(case, incident, db_session)` is in `src/dispatch/case/flows.py`. It loops over the case's events and calls the existing `event_service.log_incident_event` for each, so I added no new event-creation code.\n- **Fields copied:** description, individual, start and end times, details, type, owner and pinned flag. The source becomes `\"<original source> (copied from <case name>)\"`.\n- **No events:** the loop does nothing.\n- **Where it's called:** from `common_escalate_flow`, right after the case is linked to the incident. Both escalation paths go through it: the in-app one (`case_to_incident_escalate_flow`) and the endpoint one (`case_to_incident_endpoint_escalate_flow`).\n- **Tests:** `tests/case/test_case_flows.py` covers a case with one event and a case with none. The first checks every copied field, including the new source string.\n- **Not covered by tests:** I didn't test the two escalation flows end to end.\n\nNo sensitive area was touched, and I didn't add a gap.\n\nDocs: no change"
 }
