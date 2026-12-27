@@ -328,3 +328,11 @@ test("clean-work reads every conventions file before code; clean-init copies pri
   assert.match(initBody, /\*\*Domain packs\*\* \(`packs\/domains\/`\) are copied to `docs\/conventions\/<domain>\.md`/);
   assert.match(initBody, /git check-ignore/);
 });
+
+test("clean-work: conventions read one file at a time; extraction keeps callers' behaviour", () => {
+  const work = readFileSync(join(root, "plugins/housekeeper/skills/clean-work/SKILL.md"), "utf8");
+  assert.match(work, /each with its own Read call/);
+  assert.match(work, /Don't `cat` them all at once/);
+  assert.match(work, /callers you switch to the helper behave exactly as before/);
+  assert.match(initBody, /Never call an inline copy "the one to follow"/);
+});
