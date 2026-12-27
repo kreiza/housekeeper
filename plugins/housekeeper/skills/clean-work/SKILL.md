@@ -14,7 +14,7 @@ If `.housekeeper/` exists in the repository root, the repo was set up with house
 ## 2. Plan
 
 1. Read the housekeeper section of `AGENTS.md`. Then, before you read any code:
-   - read **every** file in `docs/conventions/` (`cat docs/conventions/*.md`). They are short, and they hold the principles, the domain's structure and each technology's idioms and anti-patterns. Don't skip this step: it is what the rest of this skill relies on;
+   - read **every** file in `docs/conventions/` (`cat docs/conventions/*.md`), each one whole: no `head`, `tail` or line ranges. They are short, and they hold the principles, the domain's structure and each technology's idioms and anti-patterns. Don't skip this step: it is what the rest of this skill relies on;
    - `docs/architecture/overview.md`: the components and "Where things live";
    - the component doc (`docs/architecture/<component>.md`) for each component you'll change;
    - the flow doc in `docs/flows/` if the change is on that flow;
@@ -28,7 +28,7 @@ If `.housekeeper/` exists in the repository root, the repo was set up with house
 
 Before creating a function, type, model, schema or module:
 
-1. Check "Where things live" in `overview.md`.
+1. Check the Reuse map in `AGENTS.md`, then "Where things live" in `overview.md`.
 2. Search by name, with likely synonyms: `rg -n "<name>"` (or your search tool).
 3. Search by concept (`rg -il "<concept>"`, e.g. `refund`, `checksum`, `retry`, `currency`), and read the hits that look related.
 
@@ -37,7 +37,7 @@ Then state the result in one or two lines, in exactly this form:
 - `Reusing <x> (<path>)`
 - `No existing <x>; adding <y> in <path> because <reason>`
 
-Extend an existing helper over adding a near-duplicate. If two existing ones overlap, say so rather than adding a third.
+Extend an existing helper over adding a near-duplicate. If two existing ones overlap, say so rather than adding a third. If the block you need exists only inline in a sibling (a lookup, an ownership check, a response mapping), extract it into one helper and use it from both: that is part of this change, not unrelated debt. Fix the sibling's edge-case bugs in the helper as you extract it.
 
 **Copying code copies its bugs.** Before you reuse, copy or extract existing code (a lookup, a parser, a save routine), or write new code you model on a sibling (a handler, a command, a migration, a scene script), check it against this task's edge cases: invalid, zero or empty ids and inputs, not found, not allowed. If it gets one wrong, fix it in the shared place when that is in scope; otherwise add a gap and guard your new path.
 

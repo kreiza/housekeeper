@@ -43,7 +43,7 @@ test("AGENTS section ≤120 lines with headings in order", () => {
   assert.ok(text.startsWith("<!-- housekeeper:start -->"));
   assert.ok(text.trimEnd().endsWith("<!-- housekeeper:end -->"));
   const headings = lines(text).filter((l) => l.startsWith("### "));
-  assert.deepEqual(headings, ["### Rules", "### Map", "### Stack", "### Sensitive areas", "### Checks", "### Skills"]);
+  assert.deepEqual(headings, ["### Rules", "### Map", "### Reuse map", "### Stack", "### Sensitive areas", "### Checks", "### Skills"]);
   const rules = text.split("### Rules")[1].split("### Map")[0];
   const items = lines(rules).filter((l) => /^- /.test(l));
   assert.ok(items.length >= 5 && items.length <= 10, `${items.length} rules`);
@@ -166,4 +166,11 @@ test("plain git hook has a staged-files form and says when to use it", () => {
   const sh = blocks(text).filter((b) => b.lang === "sh");
   assert.ok(sh.some((b) => b.body.includes("git diff --cached --name-only --diff-filter=ACMR") && /\[ -z "\$files" \] \|\| run /.test(b.body)));
   assert.match(text, /changed files only/);
+});
+
+test("AGENTS Reuse map: at most 15 entries, extract instead of copying a sibling's block", () => {
+  const text = read("agents-section.md");
+  const map = text.split("### Reuse map")[1].split("### Stack")[0];
+  assert.match(map, /at most 15 lines/);
+  assert.match(map, /extract it into one helper both use instead of copying it/);
 });

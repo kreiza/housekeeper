@@ -34,6 +34,13 @@ At most 10: replace, don't append.
 - `.claude/agents/<area>-reviewer.md`: reviews plans and diffs that touch `<area>`.
 - `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
 
+### Reuse map
+
+<!-- The shared code new work most often re-invents, from "Where things live" in overview.md: helpers, lookups, ownership and permission checks, error builders, serializers or mappers, validation types, test fixtures. Include blocks that siblings repeat inline (name the file and function that has the best copy). One line each, at most 15 lines. -->
+- `<symbol>` (`<path>`): <what it does>. Use it for <when>.
+
+Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
+
 ### Stack
 
 <!-- One line per technology: name, version in use, conventions file. At most 10 lines. -->
