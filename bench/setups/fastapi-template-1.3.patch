@@ -1,0 +1,1853 @@
+From c34f68a6a6f953980e786437dd889eb3c149b4a0 Mon Sep 17 00:00:00 2001
+From: bench <bench@example.invalid>
+Date: Sun, 27 Dec 2026 18:06:23 -0500
+Subject: [PATCH] housekeeper 1.3 setup
+
+---
+ .claude/agents/architecture-reviewer.md |  41 +++++++
+ .claude/agents/auth-reviewer.md         |  51 +++++++++
+ .claude/agents/migrations-reviewer.md   |  47 ++++++++
+ .claude/settings.json                   |  17 +++
+ AGENTS.md                               |  84 ++++++++++++++
+ CLAUDE.md                               |   1 +
+ GEMINI.md                               |   1 +
+ backend/pyproject.toml                  |  23 ++++
+ docs/architecture/backend.md            |  41 +++++++
+ docs/architecture/frontend.md           |  34 ++++++
+ docs/architecture/gaps.md               |  42 +++++++
+ docs/architecture/overview.md           |  47 ++++++++
+ docs/architecture/security.md           |  37 +++++++
+ docs/architecture/testing.md            |  34 ++++++
+ docs/conventions/backend-service.md     | 141 ++++++++++++++++++++++++
+ docs/conventions/docker.md              |  74 +++++++++++++
+ docs/conventions/fastapi.md             | 119 ++++++++++++++++++++
+ docs/conventions/frontend-app.md        |  54 +++++++++
+ docs/conventions/github-actions.md      |  56 ++++++++++
+ docs/conventions/postgresql.md          |  54 +++++++++
+ docs/conventions/principles.md          |  44 ++++++++
+ docs/conventions/pydantic.md            |  74 +++++++++++++
+ docs/conventions/python.md              |  75 +++++++++++++
+ docs/conventions/react.md               |  96 ++++++++++++++++
+ docs/conventions/sqlmodel.md            |  30 +++++
+ docs/conventions/typescript.md          | 106 ++++++++++++++++++
+ docs/flows/login-session.md             |  44 ++++++++
+ docs/flows/password-recovery.md         |  40 +++++++
+ uv.lock                                 |  70 ++++++++++++
+ 29 files changed, 1577 insertions(+)
+ create mode 100644 .claude/agents/architecture-reviewer.md
+ create mode 100644 .claude/agents/auth-reviewer.md
+ create mode 100644 .claude/agents/migrations-reviewer.md
+ create mode 100644 .claude/settings.json
+ create mode 100644 AGENTS.md
+ create mode 100644 CLAUDE.md
+ create mode 100644 GEMINI.md
+ create mode 100644 docs/architecture/backend.md
+ create mode 100644 docs/architecture/frontend.md
+ create mode 100644 docs/architecture/gaps.md
+ create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/security.md
+ create mode 100644 docs/architecture/testing.md
+ create mode 100644 docs/conventions/backend-service.md
+ create mode 100644 docs/conventions/docker.md
+ create mode 100644 docs/conventions/fastapi.md
+ create mode 100644 docs/conventions/frontend-app.md
+ create mode 100644 docs/conventions/github-actions.md
+ create mode 100644 docs/conventions/postgresql.md
+ create mode 100644 docs/conventions/principles.md
+ create mode 100644 docs/conventions/pydantic.md
+ create mode 100644 docs/conventions/python.md
+ create mode 100644 docs/conventions/react.md
+ create mode 100644 docs/conventions/sqlmodel.md
+ create mode 100644 docs/conventions/typescript.md
+ create mode 100644 docs/flows/login-session.md
+ create mode 100644 docs/flows/password-recovery.md
+
+diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
+new file mode 100644
+index 0000000..dbb9e75
+--- /dev/null
++++ b/.claude/agents/architecture-reviewer.md
+@@ -0,0 +1,41 @@
++---
++name: architecture-reviewer
++description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review whether a change fits this repository's structure. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
++3. The component doc for each component the change touches: `docs/architecture/backend.md`, `docs/architecture/frontend.md`.
++4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
++5. `docs/decisions/`: choices made on purpose. A change that follows a decision is not a finding.
++
++## Checklist
++
++- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction? A new backend route calls `crud`; it never calls `session.exec`, `session.get`, `select(...)` or `session.commit()` itself.
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
++- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
++- **Duplication:** is a rule (an ownership check, a status transition, a permission check) now in two places? The ownership check in `routes/items.py` is known gap G2: new routes use the shared helper rather than a fourth copy.
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry? When a route is moved off inline queries, is its `ignored_imports` line in `backend/pyproject.toml` removed?
++- **Generated code:** is `frontend/src/client/` or `routeTree.gen.ts` hand-edited, or is the client regenerated after a backend API change?
++- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ? Debt listed in `gaps.md` is not a pattern to follow.
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks a component doc's dependency rule, duplicates a rule, or contradicts a decision. Everything else is non-blocking. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. non-blocking: backend/app/api/routes/items.py:130: adds a fourth copy of the ownership check, known as gap G2. Fix G2 instead: add one helper, use it here and in the other three places, and delete the G2 entry.
++2. non-blocking: docs/architecture/overview.md: the new backend/app/services/ module is missing from "Where things live".
++
++Verdict: OK with notes
++```
+diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
+new file mode 100644
+index 0000000..c4db594
+--- /dev/null
++++ b/.claude/agents/auth-reviewer.md
+@@ -0,0 +1,51 @@
++---
++name: auth-reviewer
++description: Reviews a plan or diff that touches auth (backend/app/core/security.py, backend/app/api/deps.py, backend/app/api/routes/login.py, and the auth functions in crud.py, users.py and utils.py). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **auth** in this repository: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`. You also review changes to these functions in mixed files: `backend/app/crud.py:authenticate` and `DUMMY_HASH`, `backend/app/api/routes/users.py:update_password_me`, `register_user`, `create_user` and `update_user`, and `backend/app/utils.py:generate_password_reset_token` and `verify_password_reset_token`. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/login-session.md` and `docs/flows/password-recovery.md`: the states, transitions and invariants this area must keep.
++3. `docs/architecture/security.md`, for the trust boundaries, secrets and roles.
++4. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed code and the code that calls it.
++
++## Checklist
++
++- Are passwords hashed only through `core.security` (`pwdlib` with argon2, bcrypt as fallback), never sha256, md5 or a home-made scheme, and never with passlib?
++- Is the hash re-computed on login when parameters change (`verify_and_update`), and is the new hash saved?
++- Do passwords, tokens (access and reset), `SECRET_KEY` and `Authorization` headers stay out of logs, error messages, exceptions and Sentry data?
++- Does every new or changed route check authorisation for the specific resource (owner or superuser), not only that the caller is logged in? Look for ids taken from the path or body that load a record without an owner check (IDOR).
++- Is a new entry point deny-by-default: does it depend on `CurrentUser` or `get_current_active_superuser`, or is it listed as public on purpose?
++- Is every query on user-owned data scoped by owner, rather than filtered after loading?
++- Do access tokens set `exp`, and does decoding pin `algorithms=[security.ALGORITHM]`, never read from the token header?
++- If a token's lifetime or kind changes (refresh, logout, revocation, password change invalidating tokens), does the flow doc change and do tests cover reuse and expiry?
++- Are tokens, reset codes and signatures compared in constant time where compared directly (`hmac.compare_digest`, never `==`)?
++- Do random values for secrets come from `secrets` or `secrets.token_urlsafe`, not `random` or `uuid1`?
++- Do login and password-recovery responses stay the same whether or not the email exists, and does `crud.authenticate` still verify against `DUMMY_HASH` for an unknown user?
++- Is there no user-controlled redirect, and no home-made JWT or crypto code outside `pyjwt` and `pwdlib`?
++- Are login, reset and verification attempts rate-limited, or does the change say that is still missing (known gap, not a regression)?
++- Do tests cover the forbidden path (another user's resource gives 403 or 404), expired and tampered tokens, an inactive user, and the new behaviour?
++- Does every invariant in `docs/flows/login-session.md` and `docs/flows/password-recovery.md` still hold after the change?
++- Is each new transition listed in a flow doc, or does the change update the doc?
++- Does the change keep queries and commits out of routes (new code calls `crud`), per `docs/architecture/backend.md`?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: backend/app/api/routes/items.py:60: the new route loads an item by id and returns it without comparing `owner_id` to the caller, so any user can read any item. Add the owner or superuser check.
++2. non-blocking: backend/app/api/routes/login.py:12: the new token lifetime isn't named in `docs/flows/login-session.md`. Update the doc.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
+new file mode 100644
+index 0000000..a3a906f
+--- /dev/null
++++ b/.claude/agents/migrations-reviewer.md
+@@ -0,0 +1,47 @@
++---
++name: migrations-reviewer
++description: Reviews a plan or diff that touches migrations (backend/app/alembic/versions/ and backend/app/alembic/env.py), and model changes in backend/app/models.py that need a migration. Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **migrations** in this repository: `backend/app/alembic/versions/**` and `backend/app/alembic/env.py`. You also review changes to `backend/app/models.py` that should have produced a migration. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/backend.md`: the layers and what depends on `models.py`.
++3. `docs/conventions/postgresql.md`: constraint, time and index rules for the schema.
++4. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed migration, the latest earlier one it must follow, and the model change that caused it.
++
++## Checklist
++
++- Does `downgrade()` really reverse `upgrade()`? If it can't (dropped data, lossy type change), does it fail loudly with a comment saying why? An empty or `pass` downgrade is blocking.
++- Does the change lose data without a backfill: a dropped or renamed column or table, a narrowed type, or `NOT NULL` on a populated column? Is a rename written as `op.alter_column` rather than drop and add?
++- Was the autogenerated output reviewed: no spurious drops of tables the generator didn't see, server defaults present, constraints named, type changes it can't detect handled by hand?
++- On a populated table, is an index built without blocking writes (`CREATE INDEX CONCURRENTLY`, outside the transaction), and is `NOT NULL` staged (nullable column, batched backfill, then the constraint)?
++- Are foreign keys added so that old rows are checked separately when the table is large, and are type changes that rewrite a table called out?
++- Is a data migration separate from the schema migration, batched, safe to re-run, and written in plain SQL or table stubs, not by importing the current `app.models`?
++- Does the change state which ships first, schema or code? Does expand (add nullable columns, tables, indexes) ship before the code that uses it, and contract (drop columns, new constraints old code would violate) ship after no running code depends on the old shape?
++- Is there one linear history: does the new revision's `down_revision` name the current latest one, with no second head?
++- Do constraints and defaults live in the database (named `UNIQUE`, `CHECK`, foreign keys, `server_default`), not only in the models?
++- Do UUID primary keys, `timestamptz` columns and `ondelete` behaviour match what `models.py` declares and `docs/conventions/postgresql.md` asks for?
++- Is an already-applied migration left unedited, with the fix made in a new migration?
++- Does `env.py` still read its URL from `settings` and import the models so autogenerate sees every table?
++- Do the tests (the migration run in `scripts/prestart.sh` and the backend test suite) still pass against the new schema?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: backend/app/alembic/versions/ab12cd34ef56_drop_title.py:20: downgrade() is `pass`, so rolling back leaves the column missing. Re-add the column and say in a comment that its data is not restored.
++2. non-blocking: backend/app/alembic/versions/ab12cd34ef56_drop_title.py:12: the constraint is unnamed. Name it.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..a46b734
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,17 @@
++{
++  "permissions": {
++    "ask": [
++      "Edit(/backend/app/core/security.py)",
++      "Edit(/backend/app/api/deps.py)",
++      "Edit(/backend/app/api/routes/login.py)",
++      "Edit(/backend/app/alembic/versions/**)",
++      "Edit(/backend/app/alembic/env.py)"
++    ],
++    "deny": [
++      "Read(/.env)",
++      "Edit(/.env)",
++      "Read(/frontend/.env)",
++      "Edit(/frontend/.env)"
++    ]
++  }
++}
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..d2c8b35
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,84 @@
++<!-- housekeeper:start -->
++## housekeeper
++
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++
++### Rules
++
++- Search before adding: name the existing code you reuse, or say why there's none.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows.
++- Build for the current task, with no abstractions for callers that don't exist yet. Keep one rule in one place, but don't merge code that only looks alike.
++- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- New backend routes call `crud`; they never build queries or commit (existing ones that do are gap G1). Never hand-edit `frontend/src/client/` or `routeTree.gen.ts`: run `bash scripts/generate-client.sh` after API changes.
++- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
++- Before editing a sensitive area, run its reviewer on the plan.
++- Run the checks before saying a change is done.
++- Update the docs in the same change when structure, shared code or flows change.
++- Comments say why, not what. No commented-out code.
++
++### Map
++
++- `README.md`, `development.md`, `deployment.md`, `CONTRIBUTING.md`: the project's own setup, run and deploy docs.
++- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
++- `docs/architecture/backend.md`: layers, allowed dependencies and conventions of the FastAPI service.
++- `docs/architecture/frontend.md`: layers and conventions of the React app.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
++- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
++- `docs/flows/login-session.md`, `docs/flows/password-recovery.md`: states, transitions and invariants of the auth flows.
++- `docs/conventions/`: the idioms for each technology in the stack, plus `principles.md`.
++- `.claude/agents/auth-reviewer.md`, `.claude/agents/migrations-reviewer.md`: review plans and diffs that touch those areas.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
++- `.claude/skills/fastapi`, `.claude/skills/sqlmodel`: library skills for FastAPI and SQLModel.
++
++### Reuse map
++
++- `SessionDep`, `CurrentUser`, `get_current_active_superuser` (`backend/app/api/deps.py`): the session, the logged-in user and the superuser guard. Use them in every route.
++- `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` (`backend/app/crud.py`): user and item queries. New queries go here.
++- `create_access_token`, `verify_password`, `get_password_hash` (`backend/app/core/security.py`): tokens and password hashing. Never hash or sign elsewhere.
++- `settings` (`backend/app/core/config.py`): the one config object. Don't read `os.environ`.
++- `Message`, `*Public`, `*Create`, `*Update` (`backend/app/models.py`): request and response models. Don't return table models from routes.
++- `send_email`, `generate_*_email`, reset-token helpers (`backend/app/utils.py`): email and reset tokens.
++- Ownership check (`items.py:read_item`): repeated inline in three handlers (G2). Extract it into one helper; don't copy it.
++- `crud.create_item` (`backend/app/crud.py`): the route in `items.py` repeats it inline (G3). Call `crud`.
++- `create_random_user`, `create_random_item`, `random_email` (`backend/tests/utils/`) and the fixtures in `backend/tests/conftest.py`: test data and logged-in clients.
++- `components/ui/*`, `DataTable` (`frontend/src/components/`): UI primitives and tables. Don't write new ones.
++- `useAuth`, `useCustomToast` (`frontend/src/hooks/`): login state and toasts.
++
++Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
++
++### Stack
++
++- `Python 3.14`: `docs/conventions/python.md`
++- `FastAPI 0.141`: `docs/conventions/fastapi.md`
++- `Pydantic 2.13`: `docs/conventions/pydantic.md`
++- `SQLModel 0.0.50`: `docs/conventions/sqlmodel.md`
++- `PostgreSQL 18 (psycopg 3)`: `docs/conventions/postgresql.md`
++- `React 19, TypeScript 6`: `docs/conventions/react.md`, `docs/conventions/typescript.md`
++- `Docker, Compose`: `docs/conventions/docker.md`
++- `GitHub Actions`: `docs/conventions/github-actions.md`
++- Domain: `docs/conventions/backend-service.md`, `docs/conventions/frontend-app.md`, `docs/conventions/principles.md`
++
++### Sensitive areas
++
++- `auth`: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`; functions `backend/app/crud.py:authenticate`, `backend/app/api/routes/users.py:update_password_me` and `register_user`, `backend/app/utils.py:generate_password_reset_token` and `verify_password_reset_token`. Reviewer `auth-reviewer`; flows `docs/flows/login-session.md`, `docs/flows/password-recovery.md`.
++- `migrations`: `backend/app/alembic/versions/**`, `backend/app/alembic/env.py`. Reviewer `migrations-reviewer`.
++
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
++
++### Checks
++
++- `uv run ruff check backend/app && uv run ruff format --check backend/app`
++- `uv run mypy backend/app && uv run ty check backend/app`
++- `uv run --directory backend lint-imports` (layering; baseline is `ignored_imports` in `backend/pyproject.toml`)
++- `npm run lint` in `frontend/` (Biome). Tests: `bash scripts/test.sh` (backend), `bunx playwright test` in `frontend/`.
++- No pre-commit hook is added by housekeeper; the repo's own `.pre-commit-config.yaml` still runs its checks. Run the commands above yourself.
++
++### Skills
++
++- Planning, writing or changing code: load `clean-work`.
++- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
++- Reviewing or cleaning up existing code: load `clean-audit`.
++- A technology or version with no conventions file: load `clean-research`.
++- The stack or structure changed, or setup needs re-running: load `clean-init`.
++<!-- housekeeper:end -->
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/backend/pyproject.toml b/backend/pyproject.toml
+index 7892d50..3eef949 100644
+--- a/backend/pyproject.toml
++++ b/backend/pyproject.toml
+@@ -27,6 +27,7 @@ dev = [
+     "ty>=0.0.25",
+     "ruff<1.0.0,>=0.16.0",
+     "coverage<8.0.0,>=7.4.3",
++    "import-linter>=2.18",
+ ]
+ 
+ [build-system]
+@@ -80,3 +81,25 @@ error-on-warning = true
+ 
+ [tool.fastapi]
+ entrypoint = "app.main:app"
++
++[tool.importlinter]
++root_package = "app"
++include_external_packages = true
++
++[[tool.importlinter.contracts]]
++name = "Routes don't build queries (gap G1)"
++type = "forbidden"
++source_modules = ["app.api.routes"]
++forbidden_modules = ["sqlmodel"]
++allow_indirect_imports = true
++ignored_imports = [
++    # Existing violations, tracked in docs/architecture/gaps.md (G1). Delete a line when its route is fixed.
++    "app.api.routes.items -> sqlmodel",
++    "app.api.routes.users -> sqlmodel",
++]
++
++[[tool.importlinter.contracts]]
++name = "Lower layers don't import the API layer"
++type = "forbidden"
++source_modules = ["app.crud", "app.models", "app.core", "app.utils"]
++forbidden_modules = ["app.api"]
+diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
+new file mode 100644
+index 0000000..18b1897
+--- /dev/null
++++ b/docs/architecture/backend.md
+@@ -0,0 +1,41 @@
++# Backend
++
++The FastAPI service in `backend/app`: HTTP API for users, login, items and a few utilities, backed by PostgreSQL through SQLModel. It holds no frontend code.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| transport | `app/api/routes/*.py`, `app/api/main.py` | One router per feature. Parses input, calls crud, returns a `*Public` model | `deps`, `crud`, `models`, `core`, `utils` |
++| wiring | `app/api/deps.py` | `SessionDep`, `CurrentUser`, JWT decoding, the superuser guard | `core`, `models` |
++| data access | `app/crud.py` | User and item queries, `authenticate` | `core.security`, `models` |
++| models | `app/models.py` | SQLModel tables and the Create, Update and Public schemas | `sqlmodel` only |
++| core | `app/core/{config,db,security}.py` | Settings, engine, password and JWT helpers | `models`, `crud` (only `db.init_db`) |
++| utils | `app/utils.py` | Email rendering and sending, reset tokens | `core` |
++| migrations | `app/alembic/` | Alembic environment and versions | `models` |
++
++Never:
++- `crud`, `models`, `core` or `utils` import `app.api`.
++- A new route builds a query. It calls a `crud` function. Existing routes that do are gap G1.
++
++Enforced by: `import-linter` contracts in `backend/pyproject.toml`, run with `uv run --directory backend lint-imports`. The first contract keeps `sqlmodel` out of routes, with `items` and `users` listed under `ignored_imports` until G1 is fixed. The second keeps the lower layers off `app.api`. There is no service layer: `crud.py` is the data-access layer, and thin routes call it directly (backend-service "Relax": thin CRUD may skip the service layer). A route that only delegates to one `crud` call is thin CRUD. A route that queries the session itself is not.
++
++## Conventions
++
++- `crud` functions take keyword-only arguments (`*, session, ...`).
++- Routes use `response_model=` with a `*Public` model, and a few are annotated `-> Any`. Keep this style; changing it is a project-wide change through `clean-audit`.
++- Routes raise `HTTPException` directly. There is no domain error layer yet.
++- Sessions come from `SessionDep` (one per request). `crud` functions commit; there is no unit-of-work wrapper.
++- IDs are UUIDs. Timestamps use `get_datetime_utc` and `DateTime(timezone=True)`.
++- Partial updates use `model_dump(exclude_unset=True)` and `sqlmodel_update`.
++- Config comes from `settings` only. `SECRET_KEY`, the `DATABASE_URL` password and `FIRST_SUPERUSER_PASSWORD` refuse the value `changethis` unless `FASTAPI_ENV=development`.
++- `mypy --strict`, `ty` and `ruff` all run clean on `backend/app`. `alembic/` is excluded from lint.
++
++## Idioms
++
++- Thin routers and `Depends` aliases: see [fastapi.md](../conventions/fastapi.md)
++- Separate Create, Update and Public models: see [sqlmodel.md](../conventions/sqlmodel.md) and [pydantic.md](../conventions/pydantic.md)
++- Layering, transactions, error mapping: see [backend-service.md](../conventions/backend-service.md)
++- Schema constraints, time and money: see [postgresql.md](../conventions/postgresql.md)
++- Python habits: see [python.md](../conventions/python.md)
++- Dockerfile and compose files: see [docker.md](../conventions/docker.md)
+diff --git a/docs/architecture/frontend.md b/docs/architecture/frontend.md
+new file mode 100644
+index 0000000..9a481fa
+--- /dev/null
++++ b/docs/architecture/frontend.md
+@@ -0,0 +1,34 @@
++# Frontend
++
++The React single-page app in `frontend/src`. It shows users and items, handles login and signup, and calls the backend only through the generated client.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| routes | `src/routes/` | One file per URL (TanStack Router, file-based). `routeTree.gen.ts` is generated | components, hooks, client |
++| feature components | `src/components/{Admin,Items,UserSettings,Sidebar,Pending,Common}/` | Domain components: dialogs, tables, forms | `ui`, hooks, client |
++| design system | `src/components/ui/` | shadcn/ui primitives, `theme-provider.tsx` | nothing from features |
++| hooks | `src/hooks/` | `useAuth`, `useCustomToast`, `useMobile`, `useCopyToClipboard` | client |
++| API client | `src/client/` | Generated from the backend's OpenAPI schema. Do not edit | none |
++
++Never:
++- `components/ui` imports a feature component, a hook or the client.
++- Anyone edits `src/client/**` or `src/routeTree.gen.ts` by hand. Run `scripts/generate-client.sh` after backend API changes.
++
++Enforced by: nothing yet. Biome (`npm run lint`) runs on commit through pre-commit.
++
++## Conventions
++
++- Server data goes through TanStack Query with the generated client. Components don't call `fetch`.
++- Forms use react-hook-form with zod, and the app shows errors through `useCustomToast`.
++- New UI composes `components/ui/*`. Don't write a new button, dialog or table when one exists.
++- Styling uses Tailwind theme classes, not inline styles.
++- Biome formats and lints, not ESLint. The `react.md` and `typescript.md` ESLint configs don't apply here; the idioms do.
++- Playwright tests live in `frontend/tests/` and need the full stack running.
++
++## Idioms
++
++- Component and hook rules: see [react.md](../conventions/react.md)
++- Type safety and promises: see [typescript.md](../conventions/typescript.md)
++- State placement, accessibility, design-system reuse: see [frontend-app.md](../conventions/frontend-app.md)
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+new file mode 100644
+index 0000000..2915827
+--- /dev/null
++++ b/docs/architecture/gaps.md
+@@ -0,0 +1,42 @@
++# Gaps
++
++Known debt and planned changes. One entry per gap.
++
++- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
++- Delete the entry in the change that fixes it.
++- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
++- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
++
++Next id: G5
++
++### G1: Routes build queries and commit inline
++
++- **Where:** `backend/app/api/routes/items.py:21-113`, `backend/app/api/routes/users.py:42-51`, `users.py:95-100`, `users.py:228-231`
++- **What's wrong:** handlers call `session.exec(select(...))`, `session.get`, `session.add`, `session.delete` and `session.commit()` themselves, while `crud.py` only covers part of the work. This is placement debt against the backend-service and fastapi packs, and the `import-linter` contract lists both files under `ignored_imports`, so it can't catch new inline queries in them.
++- **Suggested change:** move each query into a `crud` function and have the routes call it. Remove the matching `ignored_imports` line in `backend/pyproject.toml` as each route file is done.
++- **Area or risk:** auth (`users.py` password and delete paths), otherwise low risk
++- **Found:** 2026-12-27, setup
++
++### G2: Ownership check copied in three item handlers
++
++- **Where:** `backend/app/api/routes/items.py:56`, `:89`, `:109`
++- **What's wrong:** `not current_user.is_superuser and item.owner_id != current_user.id` is repeated in `read_item`, `update_item` and `delete_item`. The copies can drift, and a new handler can forget the check.
++- **Suggested change:** one helper (a dependency or a `crud` function) that loads the item and checks ownership, used by all three.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G3: `crud.create_item` duplicates the route's item creation
++
++- **Where:** `backend/app/crud.py:63`, `backend/app/api/routes/items.py:68-72`
++- **What's wrong:** `create_item` in the route builds the item, adds, commits and refreshes itself, the same as `crud.create_item`.
++- **Suggested change:** have the route call `crud.create_item`.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G4: Frontend has no lint rule for layering
++
++- **Where:** `frontend/biome.json`
++- **What's wrong:** nothing stops `components/ui` from importing feature code or the client. The frontend component doc lists the rule, but only review enforces it.
++- **Suggested change:** add a Biome import restriction for `src/components/ui/**` if Biome supports it, or accept review as the check.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+new file mode 100644
+index 0000000..0c4989e
+--- /dev/null
++++ b/docs/architecture/overview.md
+@@ -0,0 +1,47 @@
++# Full Stack FastAPI Template: architecture overview
++
++A template for a web app: a FastAPI backend with a PostgreSQL database, and a React single-page frontend that talks to it through a generated API client. It runs as Docker Compose services (`compose.yml`).
++
++## Components
++
++| Component | Path | What it does | Doc |
++|---|---|---|---|
++| `backend` | `backend/app/` | FastAPI service: users, login, items, email, Alembic migrations | [backend.md](backend.md) |
++| `frontend` | `frontend/src/` | React SPA (Vite, TanStack Router and Query, shadcn/ui, Tailwind) | [frontend.md](frontend.md) |
++| `react-email` | `packages/react-email/` | Builds the HTML email templates into `backend/app/email-templates/` | none (small build tool) |
++
++How they depend on each other:
++- `frontend` calls `backend` over HTTP (`/api/v1`) through the client in `frontend/src/client/`, which is generated from the backend's OpenAPI schema by `scripts/generate-client.sh`.
++- `backend` never depends on `frontend` or `react-email` at runtime. It only reads the built email templates.
++
++## Main data flow
++
++1. A route component in `frontend/src/routes/` calls the generated client (`frontend/src/client/sdk.gen.ts`) through a TanStack Query hook.
++2. The request reaches a route in `backend/app/api/routes/`. `CurrentUser` and `SessionDep` come from `backend/app/api/deps.py`, which decodes the JWT and loads the user.
++3. The route reads or writes through `backend/app/crud.py` or, in the older routes, directly through the SQLModel session (gap G1).
++4. Tables are the SQLModel classes in `backend/app/models.py`. Schema changes go through Alembic (`backend/app/alembic/versions/`).
++5. The route returns a `*Public` model.
++
++Critical flows have their own docs in `docs/flows/`: [login-session](../flows/login-session.md) and [password-recovery](../flows/password-recovery.md).
++
++## Where things live
++
++| What | Path | Use it for |
++|---|---|---|
++| `SessionDep`, `CurrentUser`, `TokenDep` | `backend/app/api/deps.py` | Any route that needs a DB session or the logged-in user |
++| `get_current_active_superuser` | `backend/app/api/deps.py` | Routes only superusers may call (as `dependencies=[Depends(...)]`) |
++| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item reads and writes. New queries go here, not in routes |
++| `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWT creation and password hashing. Never hash or sign elsewhere |
++| `settings` | `backend/app/core/config.py` | The one typed config object. Don't read `os.environ` |
++| `engine`, `init_db` | `backend/app/core/db.py` | Engine creation and the first superuser |
++| `Message`, `UserPublic`, `ItemPublic`, `*Public` and `*Create` / `*Update` models | `backend/app/models.py` | Request and response shapes |
++| `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | Email sending and reset tokens |
++| `get_datetime_utc` | `backend/app/models.py` | Timezone-aware timestamps on models |
++| `create_random_user`, `user_authentication_headers`, `random_email` | `backend/tests/utils/` | Test data |
++| `client`, `superuser_token_headers`, `normal_user_token_headers`, `db` | `backend/tests/conftest.py` | Backend test fixtures |
++| `useAuth` | `frontend/src/hooks/useAuth.ts` | Login state, login and logout |
++| `useCustomToast` | `frontend/src/hooks/useCustomToast.ts` | Success and error toasts |
++| `components/ui/*` | `frontend/src/components/ui/` | shadcn/ui primitives: reuse them, don't write new buttons or dialogs |
++| `DataTable` | `frontend/src/components/Common/DataTable.tsx` | Tables with pagination |
++| `frontend/src/client/` | generated | API calls and types. Regenerate, never edit |
++| `frontend/tests/utils/*` | `frontend/tests/utils/` | Playwright helpers (users, mailpit, random data) |
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+new file mode 100644
+index 0000000..11a7dde
+--- /dev/null
++++ b/docs/architecture/security.md
+@@ -0,0 +1,37 @@
++# Security
++
++## Trust boundaries
++
++| Boundary | Where it enters | Validated in |
++|---|---|---|
++| HTTP requests from the browser or any client | `backend/app/api/routes/*.py` | Pydantic and SQLModel models in `backend/app/models.py` |
++| Bearer token (JWT) | `Authorization` header | `backend/app/api/deps.py:get_current_user` |
++| Password reset token | `POST /reset-password/` body | `backend/app/utils.py:verify_password_reset_token` |
++| Login form (email and password) | `POST /login/access-token` | `backend/app/crud.py:authenticate` |
++| Email recipient and content | `backend/app/utils.py:send_email` | Server-built templates only |
++
++## Secrets
++
++- Stored in: environment variables, read from the repo-root `.env` by `docker compose` and by `backend/app/core/config.py`. Production values come from the deploy environment, never from the repo.
++- Loaded by: `backend/app/core/config.py` (`settings`). Other code receives values from `settings`, not the loader.
++- Placeholder values: `.env` and `frontend/.env` are tracked in git and hold only the placeholder `changethis` and local defaults. `settings` rejects `changethis` in `SECRET_KEY`, the `DATABASE_URL` password and `FIRST_SUPERUSER_PASSWORD` unless `FASTAPI_ENV=development`, where it only warns. A real secret never goes into these files.
++- Never logged, printed or sent in error reports: passwords, JWTs, password reset tokens, `SECRET_KEY`, SMTP credentials and the Sentry DSN.
++- Agents never read or change: `.env` and `frontend/.env` (deny rules in `.claude/settings.json`), and any production credentials.
++
++## Who may do what
++
++- Identity comes from: a JWT signed with `SECRET_KEY` (HS256), created in `backend/app/core/security.py:create_access_token`, checked in `backend/app/api/deps.py:get_current_user`.
++- Permissions are checked in: `deps.get_current_active_superuser` for superuser-only routes, and inline ownership checks in `routes/items.py` (`owner_id != current_user.id`). Never in the frontend alone.
++- Roles:
++  - **user:** reads and changes own profile, password and items.
++  - **superuser:** `is_superuser`. Manages all users and items. Can't delete themselves.
++  - **inactive user:** `is_active=False`. Can't log in or use a token.
++
++## Rules
++
++- Every route that takes an id from the caller checks that the caller owns the resource or is a superuser.
++- Password hashing goes through `core.security` (argon2, bcrypt as fallback, with re-hash on login). Never hash elsewhere.
++- Login and password recovery responses don't reveal whether an email exists. `crud.authenticate` runs a dummy hash when the user is missing.
++- JWT decoding pins `algorithms=[security.ALGORITHM]`. Never take the algorithm from the token.
++- Tokens come from `create_access_token` with an expiry. Don't create tokens elsewhere.
++- Frontend checks are for UX only. The backend decides.
+diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
+new file mode 100644
+index 0000000..249f391
+--- /dev/null
++++ b/docs/architecture/testing.md
+@@ -0,0 +1,34 @@
++# Testing
++
++## Running tests
++
++- Backend, full stack in Docker: `bash scripts/test.sh` (builds, starts Postgres and the backend, runs `backend/scripts/tests-start.sh`, then tears down).
++- Backend, against a running local Postgres: `cd backend && bash scripts/test.sh` (coverage run of `pytest tests/`).
++- One file or test: `cd backend && uv run pytest tests/api/routes/test_items.py -k <name>`.
++- Frontend end to end: `cd frontend && bunx playwright test`. It needs the whole stack running (`docker compose watch`) and mailpit for the email flows.
++
++## What to test where
++
++| Kind | Path | Covers | Uses |
++|---|---|---|---|
++| route tests | `backend/tests/api/routes/` | Each endpoint: status codes, permissions, validation | `TestClient` and a real Postgres |
++| crud tests | `backend/tests/crud/` | Query and password logic | the real `db` session |
++| end-to-end | `frontend/tests/` | Login, signup, items, admin, settings, password reset | Playwright, the real backend and mailpit |
++
++- A new rule gets a test next to its kind: a route test for an endpoint, a crud test for a query.
++- A bug fix starts with a test that fails without the fix.
++- Cover the forbidden path for each new route: another user's resource gives 403 or 404.
++
++## Fixtures and helpers
++
++- `db`, `client`, `superuser_token_headers`, `normal_user_token_headers` (`backend/tests/conftest.py`): session-scoped database, test client and logged-in headers.
++- `create_random_user`, `authentication_token_from_email` (`backend/tests/utils/user.py`): users for tests.
++- `create_random_item` (`backend/tests/utils/item.py`): items for tests.
++- `random_email`, `random_lower_string`, `get_superuser_token_headers` (`backend/tests/utils/utils.py`).
++- `frontend/tests/utils/` (`user.ts`, `privateApi.ts`, `mailpit.ts`, `random.ts`): Playwright helpers. `auth.setup.ts` creates the logged-in state.
++
++## What not to mock
++
++- The database: tests use the real Postgres. The `db` fixture cleans up users and items at the end of the session.
++- The password hashing and JWT code.
++- Mock only at the edge: outgoing email (`send_email`), where a test needs it.
+diff --git a/docs/conventions/backend-service.md b/docs/conventions/backend-service.md
+new file mode 100644
+index 0000000..37e0886
+--- /dev/null
++++ b/docs/conventions/backend-service.md
+@@ -0,0 +1,141 @@
++<!-- housekeeper pack backend-service -->
++## Priorities
++
++- **Transport → service → repository.**
++  - The transport layer (router, controller, handler) parses input, calls one service function and serialises the result. It holds no business rules and no queries.
++  - The service holds business rules and orchestrates repositories and clients.
++  - The repository is the only layer that builds queries. It returns domain objects or rows, not HTTP responses.
++- **Inject collaborators.** Sessions, settings, HTTP clients and the current user come in through the framework's DI or constructor arguments. Nothing below the transport layer imports a global session or reads the environment.
++- **One unit of work per request or command.** The transaction opens and commits (or rolls back) in one place: the service or a unit-of-work wrapper. Repositories never commit. A request that fails halfway leaves no partial writes.
++- **Idempotent handlers.** Anything a client, queue or webhook can retry (create, charge, send) takes an idempotency key or a natural unique key, and the DB enforces it. Retrying returns the original result instead of repeating the side effect.
++- **Domain errors, mapped at the edge.** Services raise domain exceptions (`InvoiceNotFound`, `Overpayment`). One exception-handler table at the transport edge maps them to status codes. Services never raise HTTP errors.
++- **Long-lived clients.** HTTP, DB and cache clients are created once at startup (lifespan or app factory), reused, and closed on shutdown. Every outbound call has a timeout.
++- **Structured logging.** Log events with fields (`invoice_id`, `user_id`, `request_id`), not interpolated sentences. Never log secrets, tokens, passwords, full card or bank numbers, or whole request bodies.
++- **Config in one typed object.** Load and validate it once at startup, then inject it. Fail fast on missing values.
++
++## Structure
++
++- **Transport:** routers, controllers, handlers, RPC servicers, message consumers. Parses input, calls the application layer, shapes the response.
++- **Application/service:** use cases and business rules. Orchestrates persistence and integrations and owns the transaction.
++- **Domain:** entities, value objects and domain errors. Plain code with no framework or I/O imports.
++- **Persistence:** repositories, ORM models, queries and migrations. The only code that talks to the database.
++- **Integrations:** clients for other services, queues and third-party providers. Each wraps one external system behind the project's own types.
++- **Jobs:** scheduled tasks, workers and queue handlers. A job is another kind of transport: it calls the same application functions.
++
++Dependencies point inward. Transport and jobs call the application layer, which calls domain, persistence and integrations. Domain imports none of them; persistence and integrations never call back up.
++
++Finding them:
++- Start at the entry point (app factory, `main`, `Program.cs`) and follow one request from transport to the database.
++- Folder names vary (`api/`, `routes/`, `handlers/`, `services/`, `usecases/`, `repositories/`, `dal/`, `workers/`). Some projects group by feature, each feature folder holding its own layers.
++
++The code wins: if the project is organised differently, describe what it does. Lint and test rules that hold transport to this are in Enforcing the structure, below.
++
++## Enforcing the structure
++
++One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and Spring (spring-boot) packs carry their own rule.
++
++**C#: ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in an xUnit test class run by the csharp pack's `dotnet-test` hook. `FreezingArchRule` writes existing violations to `FrozenRules.json` on the first run; commit it, because a missing store accepts everything.
++
++```csharp
++static readonly Architecture Arch = new ArchLoader().LoadAssemblies(typeof(Program).Assembly).Build();
++static readonly IObjectProvider<IType> Transport = Types().That().HaveNameEndingWith("Controller")
++    .Or().HaveNameEndingWith("Endpoints").Or().ResideInNamespaceMatching(@"\.(Controllers|Endpoints)(\.|$)").As("transport");
++static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: true).That()
++    .ResideInNamespaceOrBelow("Microsoft.EntityFrameworkCore").Or().ResideInNamespaceOrBelow("Dapper")
++    .Or().ResideInNamespaceOrBelow("System.Data") // add your driver's root namespace
++    .Or().ResideInNamespaceMatching(@"\.(Data|Persistence|Repositories)(\.|$)")
++    .Or().HaveNameMatching(@"(DbContext|Repository)(`\d+)?$")
++    .Or().AreAssignableTo(Types(true).That().HaveFullName("Microsoft.EntityFrameworkCore.DbContext")).As("persistence");
++
++[Fact] public void Transport_does_not_touch_persistence() => FreezingArchRule.Freeze(
++    Types().That().Are(Transport).Should().NotDependOnAny(Persistence),
++    "../../../ArchUnitNET/Storage/FrozenRules.json").Check(Arch);
++```
++
++- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form. To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
++- Keep `Program.cs` to wiring: a minimal-API lambda there belongs to `Program`, which no rule covers.
++
++**JVM without Spring: ArchUnit**, in the java pack's `ArchitectureTest` class and `archunit` hook, next to its core rule. `..persistence..` also matches `jakarta.persistence` (`EntityManager`). `..mapper..` is for MyBatis mappers: if it holds MapStruct DTO mappers, which transport may use, remove it and rely on `org.apache.ibatis..`.
++
++```java
++static final String[] TRANSPORT = {"..web..", "..controller..", "..rest.."};
++static final String[] PERSISTENCE = {"..repository..", "..persistence..", "org.hibernate..", "java.sql..", "javax.sql..",
++    "org.jooq..", "org.jdbi..", "org.mybatis..", "org.apache.ibatis..", "..mapper..", "org.springframework.jdbc.."};
++@ArchTest static final ArchRule transport_does_not_touch_persistence = FreezingArchRule.freeze(
++    noClasses().that().resideInAnyPackage(TRANSPORT).should().dependOnClassesThat().resideInAnyPackage(PERSISTENCE)
++        .because("transport calls services; only repositories touch persistence"));
++```
++
++**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues. Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
++
++```yaml
++linters:
++  settings:
++    depguard:
++      rules:
++        transport: # the only rule whose files cover handler packages
++          list-mode: lax
++          files: ["**/internal/handler/**", "**/internal/handlers/**", "**/internal/grpc/**", "!$test"]
++          deny:
++            - { pkg: "database/sql", desc: &p "transport calls services; only stores reach persistence" }
++            - { pkg: "github.com/jackc/pgx", desc: *p }
++            - { pkg: "github.com/lib/pq", desc: *p }
++            - { pkg: "github.com/go-sql-driver/mysql", desc: *p }
++            - { pkg: "github.com/jmoiron/sqlx", desc: *p }
++            - { pkg: "gorm.io/", desc: *p }
++            - { pkg: "entgo.io/", desc: *p }
++            - { pkg: "go.mongodb.org/mongo-driver", desc: *p }   # add the project's other drivers
++            - { pkg: "example.com/app/internal/store$", desc: *p }
++            - { pkg: "example.com/app/internal/store/", desc: *p }
++```
++
++**TypeScript: `no-restricted-imports`**, one more object in the typescript pack's ESLint config. Framework packs add to `TRANSPORT_FORBIDDEN` and `files` rather than adding an object: options don't merge, so a second object for the same files replaces this one. Existing violations go in `eslint-suppressions.json`.
++
++```js
++const TRANSPORT_FORBIDDEN = [
++  "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**", "pg", "mysql2", "mongoose", "typeorm", "knex",
++];
++{ files: ["src/routes/**", "src/controllers/**", "src/**/*.controller.{ts,js}"],
++  rules: { "no-restricted-imports": ["error", { patterns: [{ group: TRANSPORT_FORBIDDEN, allowTypeImports: true,
++    message: "Transport calls services; only repositories touch persistence." }] }] } },
++```
++
++- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.
++
++## Relax
++
++- **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call that repository function directly. The handler still never calls the session, the ORM's query API or SQL itself: a query written inline in a handler is placement debt, not thin CRUD. Record this in the component doc so reviewers don't flag it, and add the service when the first rule shows up.
++- **Services may own data access** when the project has no repository layer and its services consistently query the ORM. Keep the queries in the service (never in transport), and don't add a repository module for one feature: a single repository next to services that don't use one is less consistent, not cleaner. Introduce the layer project-wide, through `clean-audit`, if it's wanted.
++- **No ports and adapters for a single database.** The repository *is* the abstraction. Don't add a `Repository` interface plus `SqlRepository` implementation, or a hexagonal `ports/` tree, unless there are really two backends.
++- **No generic `BaseRepository[T]`** with ten methods when each repository needs two. Write the queries the service calls.
++- **No CQRS, event bus or mediator** in a service with one database and one deployable.
++- **Internal helpers** called only by validated code don't re-validate their inputs.
++
++## LLM anti-patterns
++
++- **Business logic and SQL in handlers.** The route function fetches rows, checks balances, computes totals, writes and commits. Every rule becomes untestable without HTTP, and the next endpoint copies it.
++
++  ```python
++  # Before: everything in the route
++  @router.post("/invoices/{id}/pay")
++  def pay(id: int, amount: float):
++      row = session.execute(text(f"SELECT ... WHERE id = {id}")).fetchone()
++      if row is None: raise HTTPException(404)
++      ...
++      session.commit()
++
++  # After: the route is transport only
++  @router.post("/invoices/{invoice_id}/payments", response_model=PaymentRead)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)  # body carries amount, currency, idempotency_key
++  ```
++
++- **A new client per call.** `httpx.Client()`, `create_engine()` or `boto3.client()` inside a function body throws away connection pooling. They also leak sockets under load.
++- **Catch-all swallowing.** `except Exception: log; return {"ok": False}` (or a 200) hides bugs and breaks transactions. Catch the specific error you can handle. Let the rest reach the global handler, which logs it and returns 500.
++- **Scattered `os.environ` / `os.getenv`.** Config reads with ad-hoc defaults inside services and repositories. Missing values surface at 3 a.m. instead of at startup, and tests can't override them.
++- **Commit-per-repository-call.** Each `repo.save()` commits, so a multi-step operation can't roll back.
++- **Returning ORM rows or dicts straight from handlers.** This leaks internal columns and couples the API contract to the table layout. Return explicit response schemas.
++- **Retry loops with no idempotency.** The model wraps a charge or an email send in `for attempt in range(3)`.
++- **Validation duplicated in every layer** instead of once at the boundary, plus invariants enforced in the DB.
+diff --git a/docs/conventions/docker.md b/docs/conventions/docker.md
+new file mode 100644
+index 0000000..145f73e
+--- /dev/null
++++ b/docs/conventions/docker.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack docker, versions ">=27", checked 2026-12-21 -->
++## Idioms
++
++**Dockerfile**
++
++- **Start with `# syntax=docker/dockerfile:1`.** It pins the frontend to the stable 1.x line and enables `RUN --mount`, heredocs and `COPY --link`. BuildKit is the default builder on every supported Engine.
++- **Multi-stage builds.** Build tools, compilers and dev dependencies live in a `build` stage. The final stage copies only the artefact (`COPY --from=build /app/dist ./dist`) onto a small runtime base (`-slim`, distroless, or `scratch` for static binaries). Name stages (`AS build`) and target them in CI (`--target test`).
++- **Pin the base image.** A specific tag (`python:3.12-slim-bookworm`, not `python:3` or `latest`), plus a digest (`@sha256:…`) where builds must be reproducible. Renovate or Dependabot updates both.
++- **Order layers for the cache.** Copy the dependency manifests first, install, *then* copy the source, so a code change doesn't reinstall dependencies:
++  ```dockerfile
++  COPY pyproject.toml uv.lock ./
++  RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project
++  COPY . .
++  ```
++  Use `RUN --mount=type=cache` for package-manager caches instead of deleting them in the same layer.
++- **Secrets never enter a layer.** Build-time secrets use `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc` and `docker build --secret id=npmrc,src=…`. `ARG` and `ENV` values are stored in the image history; `COPY`ing a `.npmrc` and deleting it later still leaves it in a lower layer.
++- **Run as a non-root user.** Create one (or use the base image's, such as `node`, `nonroot`) and switch with `USER` before `CMD`. Use `COPY --chown=app:app` instead of a recursive `chown` layer.
++- **Exec form for `CMD` and `ENTRYPOINT`:** `CMD ["gunicorn", "app:app"]`. Shell form wraps the process in `/bin/sh -c`, which doesn't forward `SIGTERM`, so containers get killed after the grace period instead of shutting down cleanly.
++- **One concern per container.** No process supervisors running the app plus a cron plus nginx. Separate containers, or sidecars in the orchestrator.
++- **Keep the context small.** A `.dockerignore` with `.git`, `node_modules`, build output, local env files and secrets. Without it, `COPY . .` ships them into the image and busts the cache on every change.
++- **apt in one layer:** `apt-get update && apt-get install -y --no-install-recommends <pkgs> && rm -rf /var/lib/apt/lists/*`. A separate `apt-get update` layer gets cached and installs stale indexes.
++- **OCI labels** for provenance: `org.opencontainers.image.source`, `.revision`, `.version`, set from build args in CI.
++
++**Compose**
++
++- **No top-level `version:` key.** It's obsolete in the Compose Specification and only produces a warning. The file is `compose.yaml`; the command is `docker compose`, not the retired `docker-compose` binary.
++- **Readiness, not start order:** `depends_on: { db: { condition: service_healthy } }` with a `healthcheck` on `db`. Plain `depends_on` only orders container starts.
++- **Configuration from the environment:** `${VAR:?message}` for required values, `env_file` for local defaults, a committed `.env.example` and an ignored `.env`. Secrets through `secrets:` files, not literal `environment:` values.
++- **Split by purpose:** `include:` for shared stacks, `profiles:` for optional services (debug tools, workers), `compose.override.yaml` for local-only tweaks. `develop.watch` for live sync in development instead of bind-mounting everything.
++- Compose v5 delegates builds to BuildKit through Bake, the same builder `docker build` uses, so `build:` options behave like `docker buildx bake`.
++
++## LLM anti-patterns
++
++- `FROM node:latest`, `FROM ubuntu` plus installing the runtime by hand, or a full SDK image as the runtime stage.
++- `COPY . .` before installing dependencies, so every code change reinstalls them.
++- `ARG NPM_TOKEN` / `ENV AWS_SECRET_ACCESS_KEY=…` for build secrets; `.env` files copied into the image.
++- No `USER`, so the app runs as root. `chmod -R 777` to fix a permission error.
++- Shell-form `CMD npm start` behind `npm`, which swallows signals; `ENTRYPOINT ["sh", "-c", "…"]` for no reason.
++- `RUN apt-get update` in its own layer, `apt-get upgrade` in the image, no `--no-install-recommends`.
++- `version: "3.8"` at the top of a new Compose file; `docker-compose` (v1) in scripts; `depends_on` used as a readiness check, papered over with `sleep 10`.
++- `restart: always` and `privileged: true` added to make a local problem go away.
++
++## When not to
++
++- **Local-only Compose** for development may bind-mount source, run as root and skip digests. Don't apply production hardening to a laptop stack, but keep secrets out of git.
++- **Images built by a tool** (Jib, ko, Cloud Native Buildpacks, `nix`) don't need a hand-written Dockerfile. Follow the tool's configuration.
++- **Distroless or `scratch`** runtimes have no shell; don't add one back for a `HEALTHCHECK` when the orchestrator has its own probes.
++
++## Checks
++
++hadolint, from its official pre-commit repo. It lints Dockerfiles, and runs ShellCheck on `RUN` lines. Compose validation is a `repo: local` hook:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/hadolint/hadolint
++    rev: v2.17.0
++    hooks:
++      - id: hadolint-docker   # or `hadolint`, which uses the binary on PATH
++  - repo: local
++    hooks:
++      - id: compose-config
++        name: docker compose config
++        entry: docker compose -f compose.yaml config --quiet
++        language: system
++        pass_filenames: false
++        files: '(^|/)(docker-)?compose[^/]*\.ya?ml$'
++```
++
++**Existing violations:** none; hadolint has no baseline, and pre-commit runs it on changed Dockerfiles only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed. `compose config` has none: it must pass today.
++
++- Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
++- Use the same hadolint version in CI as in `rev` (v2.17 or later).
++- `compose config` fails on schema errors and undefined required variables. It needs Docker on the machine; leave the hook out where some contributors have no Docker.
+diff --git a/docs/conventions/fastapi.md b/docs/conventions/fastapi.md
+new file mode 100644
+index 0000000..7a8083a
+--- /dev/null
++++ b/docs/conventions/fastapi.md
+@@ -0,0 +1,119 @@
++<!-- housekeeper pack fastapi, versions ">=0.100 <1.0", checked 2026-12-20 -->
++## Idioms
++
++- **Thin routers:** parse (path, query and body models) → call one service method → return a response schema. Typically 3–8 lines.
++- **`Depends()` for everything injected:** DB session, current user, settings and services. Declare `Annotated` aliases once in `deps.py` (or `dependencies.py`) and reuse them.
++
++  ```python
++  def get_session() -> Iterator[Session]:
++      with SessionLocal() as session:  # close() rolls back whatever wasn't committed
++          yield session
++
++  SessionDep = Annotated[Session, Depends(get_session)]
++  SettingsDep = Annotated[Settings, Depends(get_settings)]
++
++  def get_billing(session: SessionDep) -> BillingService:
++      return BillingService(session, InvoiceRepository(session), PaymentRepository(session))
++
++  BillingDep = Annotated[BillingService, Depends(get_billing)]
++  CurrentUser = Annotated[User, Depends(get_current_user)]
++
++  @router.post("/invoices/{invoice_id}/payments", status_code=201)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)
++  ```
++
++- **Declare the response type:** a return annotation or `response_model=`, with a dedicated `*Read` schema. Use `status_code=201` on creates and `204` on deletes.
++- **Domain exceptions mapped once.** Services raise `InvoiceNotFound` and similar. Register handlers through `FastAPI(exception_handlers={...})` or `app.add_exception_handler`, using one status table in the transport layer:
++
++  ```python
++  STATUS = {InvoiceNotFound: 404, PaymentConflict: 409, Overpayment: 409}
++  async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
++      status = next((STATUS[t] for t in type(exc).__mro__ if t in STATUS), 400)  # subclasses too
++      return JSONResponse({"detail": str(exc)}, status_code=status)
++  app = FastAPI(lifespan=lifespan, exception_handlers={DomainError: domain_error})
++  ```
++
++- **`lifespan`** (an async context manager) creates and closes shared clients (engine, `httpx.AsyncClient`) and stores them on `app.state`. `@app.on_event` is deprecated.
++- **One `APIRouter` per feature** (`routers/invoices.py`), with `prefix` and `tags` set on the router or at `include_router`, not repeated on every path.
++- **Tests override dependencies** with `app.dependency_overrides[get_session] = ...`, not by monkeypatching module globals.
++- **Sync vs async:**
++  - A `def` endpoint runs in the threadpool, which is correct with a sync SQLAlchemy `Session`.
++  - Use `async def` only when everything awaited below it is async (`AsyncSession`, `httpx.AsyncClient`).
++
++## LLM anti-patterns
++
++- **SQL or business rules in route functions.** Queries, balance checks, status transitions and `commit()` inside `@router.post`. Move them to a service and a repository.
++- **`HTTPException` raised from services or repositories.** It couples domain code to HTTP and makes services unusable from workers and CLIs. Raise domain errors and map them at the edge.
++- **A module-global session:** `session = sessionmaker(bind=engine)()` at import, shared by every request and thread. After one failed transaction it's poisoned for everyone. Use a per-request session via `Depends`.
++- **Blocking calls inside `async def`.** A sync DB session, `requests`, `time.sleep` or file I/O stalls the whole event loop. Make the endpoint `def`, or go async end to end.
++- **ORM objects returned directly.** This leaks columns and triggers lazy loads during serialisation (or `MissingGreenlet` with async). Convert to a `Read` schema (`PaymentRead.model_validate(obj)`).
++- **Dependencies called by hand** (`session = get_session()`) or `Depends` buried in service constructors. Only route signatures and other dependencies use `Depends`.
++- **`try/except` in every route** to build `JSONResponse`s. Use the exception-handler table instead.
++- **`await request.json()` + manual dict access** instead of a body model.
++- **`BackgroundTasks` for work that must not be lost** (charges, emails with legal weight). It dies with the process. Use the project's queue.
++- **Settings read with `os.getenv` inside routes.** Inject `SettingsDep` instead.
++
++## When not to
++
++- Don't add a DI container library (dependency-injector, punq) on top of `Depends`.
++- Don't write class-based "controller" or "view" wrappers around routers.
++- A tiny service (a handful of routes, one feature) can keep routes in `main.py`. Split into routers when a second feature arrives.
++- Thin CRUD (backend-service Relax) means the route calls one repository or crud function. It never calls `session.exec`, `session.get`, `select(...)` or `session.add` itself; that is the anti-pattern above.
++- Don't make every endpoint `async def` "for performance". With sync I/O it's slower.
++- Don't set both `response_model=` and an identical return annotation (ruff `FAST001`).
++
++## Checks
++
++Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
++
++```toml
++[tool.ruff.lint]
++extend-select = ["FAST"]  # FAST001 redundant response_model, FAST002 non-Annotated Depends, FAST003 unused path param
++
++[tool.ruff.lint.flake8-bugbear]
++# Keeps B008 from flagging `= Depends(...)` defaults in code not yet on Annotated
++extend-immutable-calls = [
++  "fastapi.Depends", "fastapi.Security", "fastapi.Query", "fastapi.Path", "fastapi.Body",
++  "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
++]
++```
++
++`FAST` requires ruff ≥ 0.10. FAST001 and FAST002 have been stable since 0.8.0, and FAST003 since 0.10.0.
++
++import-linter keeps routers off the database. It imports the package, so it runs through the project's runner and checks the whole project:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: import-linter
++        name: import-linter
++        entry: uv run lint-imports   # or: poetry run lint-imports
++        language: system
++        pass_filenames: false
++        types: [python]
++```
++
++**Existing violations:** ruff, as in the python pack. import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
++
++```toml
++[tool.importlinter]
++root_package = "<project_pkg>"
++include_external_packages = true  # required to forbid sqlalchemy
++
++[[tool.importlinter.contracts]]
++name = "Routers don't touch the database or repositories"
++type = "forbidden"
++source_modules = ["<project_pkg>.routers"]
++forbidden_modules = ["sqlalchemy", "<project_pkg>.<db_module>", "<project_pkg>.repositories"]
++allow_indirect_imports = true  # routers -> services -> repositories -> sqlalchemy is the intended path
++ignored_imports = [
++  # existing violations, e.g. "<project_pkg>.routers.billing -> <project_pkg>.<db_module>",
++  # thin-CRUD exceptions (backend-service Relax), each also listed in the component doc's Conventions:
++  # "<project_pkg>.routers.tags -> <project_pkg>.repositories.tags",
++]
++```
++
++- Keep `get_session` and the other providers in `<project_pkg>.deps`, outside `routers`, so routers depend on aliases rather than on `sqlalchemy`.
++- `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
++- Bare `lint-imports` works only where the project venv is active, because the package must be importable.
+diff --git a/docs/conventions/frontend-app.md b/docs/conventions/frontend-app.md
+new file mode 100644
+index 0000000..60c72bc
+--- /dev/null
++++ b/docs/conventions/frontend-app.md
+@@ -0,0 +1,54 @@
++<!-- housekeeper pack frontend-app -->
++## Priorities
++
++- **State lives in its lowest common owner.** Keep it in the component that uses it. Lift it to the nearest shared parent when a sibling needs it. Make it global only when unrelated screens need it (session, cart, theme). Also keep state in the URL (filters, tabs, pagination, selected id), so reload, back and share links work.
++  - *When not to:* ephemeral UI state (an open dropdown, a hover, a half-typed draft) stays out of the URL.
++- **Server state goes through a data-fetching layer:** the framework's server rendering or loaders, TanStack Query, SWR, Apollo/urql, Pinia Colada. That layer owns caching, dedupe, retries, races and invalidation after mutations. Components don't keep their own copies of server data in local or global state.
++  - *When not to:* an app with one or two fetches doesn't need a data library. One small fetch hook with cleanup is enough.
++- **Accessibility is part of "done".**
++  - **Native elements first:** `<button>` for actions, `<a href>` for navigation, `<label for>` (or a wrapping `<label>`) on every input, `<fieldset>`/`<legend>` for groups.
++  - **Interactive custom widgets:** the WAI-ARIA pattern's role and keyboard support (Escape closes, arrows move, Enter and Space activate).
++  - **Focus management:** move focus into a dialog, trap it there, and return it to the trigger on close; move focus to new content after a route change or an error.
++  - Errors are announced (`aria-describedby`, `aria-live`), not only colored. Images have `alt` (`alt=""` if decorative).
++  - *When not to:* never relaxed. Internal tools still need keyboard access and labelled inputs.
++- **Design-system reuse map.** Before writing UI, find what exists: the component library (`components/ui/`, a shared package, shadcn/Radix/Headless UI/MUI/Vuetify/PrimeVue), the design tokens (CSS custom properties, the Tailwind theme, a tokens file) and layout primitives. Record the map in the component doc. New UI composes these. A new primitive is added to the shared library, once, with its variants.
++  - *When not to:* if no design system exists yet, don't invent a token layer for a first screen. Reuse whatever the second screen would copy, and extract it then.
++- **Forms:** validate with the same schema the server uses where possible. Show errors next to the field, keep user input on failure, and never trust client validation alone.
++  - *When not to:* if the server isn't TypeScript, don't hand-port its schema. Mirror the few rules that improve UX and let the server's 422 response drive the rest.
++
++## Structure
++
++- **Routes/pages:** one module per URL or screen. Reads route params, loads data through the data layer and composes components. Little logic of its own.
++- **Components:** feature components that know the domain, and presentational ones (props in, events out).
++- **State:** local component state first. Shared stores (Redux, Zustand, Pinia, signals, context) only for state that unrelated screens need.
++- **Data fetching:** the API client, query hooks or loaders. Owns requests, caching and invalidation. Components call it, not `fetch` directly.
++- **Design system:** primitives, tokens and layout components, in a local folder, a shared package or a third-party library. Knows nothing about features.
++
++What may depend on what:
++- Pages use feature components, which use the design system. Pages and feature components use state and data fetching.
++- The design system imports nothing from features, stores or the API layer. Data fetching imports no components.
++
++Finding them:
++- The router config or file-based routes folder (`app/`, `pages/`, `routes/`, `src/router/`).
++- The store setup, the API client module, and the component library folder or package.
++- The manifest (`package.json`) shows which routing, state and fetching libraries are in use.
++
++The code wins: if the project is organised differently, describe what it does.
++
++## Relax
++
++- **No SOLID ceremony for UI code.** No `IButtonProps` interface hierarchy, `AbstractModal` base component, or service and repository classes around `fetch`. Components, hooks/composables and plain functions are the units.
++- **No DI containers** (InversifyJS, tsyringe) in the browser app. Use module imports, props, context or provide/inject, and the test runner's module mocking.
++- **No hand-written API clients, repositories or `BaseService<T>` layered over a generated client** or the data library. Call the data layer directly from hooks or composables.
++- **Some duplication beats a premature abstraction.** Two similar screens may share nothing until a third shows the real shape. This doesn't apply to primitives (buttons, inputs, modals), which always come from the design system.
++- **Unit tests for every presentational component aren't required.** Test behavior (user flows, a11y queries like `getByRole`) where logic lives.
++
++## LLM anti-patterns
++
++- **A new `Button`, `Modal`, `Dropdown` or `Spinner` per feature** (`InvoiceModal.tsx` with its own overlay, focus logic and close button) while `components/ui/dialog` already exists. Each copy differs in focus handling, Escape and styling.
++- **Inline styles and magic values that ignore the tokens:** `style={{ color: "#3b82f6", marginTop: 13 }}`, arbitrary Tailwind values (`p-[13px]`, `text-[#333]`) when theme classes exist, new CSS files that redeclare brand colors.
++- **`div` soup with click handlers:** `<div onClick>` and `<span @click>` as buttons, with no role, no `tabindex` and no keyboard handler. Icon-only buttons with no accessible name. Placeholder text used as the label.
++- **Hand-rolled fetch state** (`loading`, `error`, `data` in every component) and server data copied into a global store, then synced back by hand after mutations.
++- **Global state for everything:** form drafts, modal flags and hover state in Redux, Zustand or Pinia. Or the opposite: the same prop drilled through five components.
++- **Removed focus outlines** (`outline: none`) with no `:focus-visible` replacement. Modals that don't trap or restore focus.
++- **Secrets or private API keys in the frontend bundle** and auth decisions made only in the UI.
+diff --git a/docs/conventions/github-actions.md b/docs/conventions/github-actions.md
+new file mode 100644
+index 0000000..fa2c4bf
+--- /dev/null
++++ b/docs/conventions/github-actions.md
+@@ -0,0 +1,56 @@
++<!-- housekeeper pack github-actions, versions ">=2.320 <3", checked 2026-12-21 -->
++## Idioms
++
++The pack's `versions` track the hosted runner, which GitHub upgrades for you; the project has no version of its own to record. Action versions are pinned per workflow, below.
++
++- **Least-privilege `GITHUB_TOKEN`.** A top-level `permissions: { contents: read }` (or `{}`), and each job asks for what it needs: `pull-requests: write` to comment, `id-token: write` for OIDC, `packages: write` to push images. Never `write-all`.
++- **Pin actions by full commit SHA,** with the version in a comment: `uses: actions/checkout@<40-char sha> # v5.0.0`. Tags can be moved to point at other code; a SHA can't. Let Dependabot or Renovate update the SHAs. First-party `actions/*` at least by major tag if the project's rule allows it.
++- **Untrusted input never goes into a script.** `${{ github.event.pull_request.title }}`, branch names, issue bodies and commit messages are attacker-controlled. Pass them through `env:` and quote them in the shell:
++  ```yaml
++  - run: echo "Title: $TITLE"
++    env:
++      TITLE: ${{ github.event.pull_request.title }}
++  ```
++- **`pull_request_target` and `workflow_run` run with secrets.** Never check out and execute the PR's code in them. Use `pull_request` for building and testing contributions.
++- **`actions/checkout` with `persist-credentials: false`** unless a later step pushes; otherwise the token stays in `.git/config` for every later step.
++- **Cloud access through OIDC** (`aws-actions/configure-aws-credentials`, `google-github-actions/auth`, `azure/login` with `id-token: write`), with the cloud role's trust policy scoped to the repo and branch or environment. No long-lived cloud keys in secrets.
++- **Environments for deploys:** `environment: production` with required reviewers, branch restrictions and environment-scoped secrets. Deploy jobs depend (`needs:`) on test jobs.
++- **`concurrency`** on deploys (`group: deploy-${{ github.ref }}`, `cancel-in-progress: false`) and on PR CI (`cancel-in-progress: true`).
++- **Reuse:** reusable workflows (`on: workflow_call`) for whole pipelines shared across repos, composite actions for repeated step sequences. Not copy-pasted jobs.
++- **Fast, bounded jobs:** `timeout-minutes` on every job, `setup-*` actions' built-in `cache:` input, `paths`/`paths-ignore` filters, a `matrix` for versions instead of copied jobs.
++- **Step outputs** via `echo "name=value" >> "$GITHUB_OUTPUT"`; `set-output` and `save-state` commands are deprecated.
++- **Runner images:** `ubuntu-latest` moves between releases. Pin `ubuntu-24.04` where builds must be reproducible.
++
++## LLM anti-patterns
++
++- No `permissions:` block (the repo default may be read-write) or `permissions: write-all`.
++- `uses: some-org/some-action@main` or `@v1` for third-party actions.
++- `run: echo "${{ github.event.issue.title }}"` and other direct interpolation of event data into shell.
++- `pull_request_target` with `actions/checkout` of `github.event.pull_request.head.sha`, then `npm install`.
++- `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` repository secrets where OIDC is available; secrets echoed for debugging.
++- Hand-rolled `actions/cache` steps duplicating what `setup-node`/`setup-python` `cache:` already does.
++- `continue-on-error: true` to hide a failing step; `if: always()` on deploy steps.
++- The same 40-line job copied across five workflows.
++
++## When not to
++
++- **Private, single-maintainer repositories** may pin first-party and verified-publisher actions by tag if the human decides so; record it in a decision record (`docs/decisions/`).
++- **Self-hosted runners** have their own image and caching story; `ubuntu-24.04` pinning and hosted-runner caches don't apply.
++- **Workflow-dispatch maintenance scripts** don't need environments and concurrency groups unless they change production.
++
++## Checks
++
++actionlint, from its official pre-commit repo. It type-checks workflow syntax and `${{ }}` expressions, flags script injection and runs ShellCheck on `run:` steps:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/rhysd/actionlint
++    rev: v1.7.12
++    hooks:
++      - id: actionlint   # builds actionlint; `actionlint-system` uses the binary on PATH
++```
++
++**Existing violations:** none; actionlint has no baseline, and pre-commit runs it on changed workflow files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++- Install ShellCheck alongside it, or the `run:` checks are skipped.
+diff --git a/docs/conventions/postgresql.md b/docs/conventions/postgresql.md
+new file mode 100644
+index 0000000..d961151
+--- /dev/null
++++ b/docs/conventions/postgresql.md
+@@ -0,0 +1,54 @@
++<!-- housekeeper pack postgresql, versions ">=13", checked 2026-12-20 -->
++## Idioms
++
++- **Every schema change is a migration** in the project's tool (Alembic for SQLAlchemy projects). Review autogenerated migrations before committing them (see the migrations area pack).
++- **Invariants live in the DB.**
++  - `UNIQUE` for natural keys and idempotency keys.
++  - `FOREIGN KEY` for every reference.
++  - `CHECK (amount >= 0)` or `CHECK (status IN (...))`.
++  - `NOT NULL` by default.
++  - Name constraints (`uq_payments_idempotency_key`) so the app can map violations to domain errors.
++- **Money is `numeric` with a scale chosen for the currencies in use**, or integer minor units in `bigint`. Always add a `currency char(3)` column next to it.
++  - Scales differ: JPY and KRW have 0 decimals, USD 2, KWD and BHD 3.
++  - Unit prices and tax rates usually need more scale than settled amounts.
++- **Time is `timestamptz`** (in SQLAlchemy, `DateTime(timezone=True)`), with `DEFAULT now()` for creation times.
++- **Index every FK used for lookups.** PostgreSQL indexes the referenced primary key but **not** the referencing column. `payments.invoice_id` needs its own index if you query or join by it (or delete invoices).
++- **Upserts and dedupe use `INSERT ... ON CONFLICT`**, not select-then-insert, which races.
++- **Partial unique indexes** handle soft-delete and status-scoped uniqueness: `CREATE UNIQUE INDEX uq_customers_email_live ON customers (email) WHERE deleted_at IS NULL`. (A table `UNIQUE` constraint can't take a `WHERE`.) `ON CONFLICT` against it must repeat the predicate: `ON CONFLICT (email) WHERE deleted_at IS NULL`.
++- **Concurrent counters and balances** use `SELECT ... FOR UPDATE` inside the transaction, or a guarded atomic update.
++  - Guarded update: `UPDATE invoices SET paid = paid + :amount WHERE id = :id AND paid + :amount <= total`, then check that the row count is 1.
++  - Back it with `CHECK (paid <= total)`. An unguarded `paid = paid + :amount` permits overpayment.
++- **Column types:** `text` rather than `varchar(255)`, since there's no performance difference and length limits belong in `CHECK` or app validation. Use `jsonb` rather than `json`, and `bigint GENERATED ... AS IDENTITY` (or UUIDs via the built-in `gen_random_uuid()`) rather than `serial`.
++
++## LLM anti-patterns
++
++- **Uniqueness enforced only in application code** (`if repo.exists(email): raise`). Two concurrent requests both pass. Add the constraint, and treat the app check as a friendlier error message, not the guarantee.
++- **`float`, `real` or `double precision` money columns** (`Float` in SQLAlchemy). These are rounding errors in the ledger.
++- **Naive timestamps:** `timestamp without time zone`, `DateTime()` without `timezone=True`, or storing local time.
++- **Missing FKs** "for flexibility", and orphan rows as a result.
++- **Native `ENUM` types for values that will change.** Adding or removing values needs migrations with locking caveats. `text` + `CHECK`, or a lookup table, is easier to evolve, unless the project already uses enums.
++- **`SELECT count(*)` to test existence.** Use `EXISTS`.
++- **`OFFSET` pagination on large, growing tables.** Prefer keyset pagination (`WHERE id > :last ORDER BY id LIMIT n`) for feeds and exports.
++
++## When not to
++
++- **Don't add indexes speculatively.** Each one slows writes and costs storage. Add an index with the query that needs it, checked with `EXPLAIN (ANALYZE)` on realistic data. FKs used for lookups are the exception.
++- Don't move business rules into triggers or stored procedures when the application owns them. Constraints yes, workflows no.
++- Don't partition, shard or add read replicas for tables that fit comfortably on one node.
++- Don't reach for `jsonb` to avoid designing columns for data you filter or join on.
++
++## Checks
++
++Schema rules are enforced by review, using this pack and the migrations area pack's brief. If the project already runs a migration linter such as squawk, keep it, through its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/sbdchd/squawk
++    rev: v2.76.0
++    hooks:
++      - id: squawk
++        files: ^migrations/.*\.sql$   # the project's migration directory
++```
++
++**Existing violations:** none; squawk has no baseline, and pre-commit runs it on changed migration files only. Applied migrations don't change, so only new ones are checked.
+diff --git a/docs/conventions/principles.md b/docs/conventions/principles.md
+new file mode 100644
+index 0000000..42fba0c
+--- /dev/null
++++ b/docs/conventions/principles.md
+@@ -0,0 +1,44 @@
++<!-- housekeeper pack principles -->
++## Principles
++
++Each line is what the principle asks of a diff. The limits are under `When not to`.
++
++- **KISS:** pick the most direct design that handles the cases that actually exist. A reader should follow the control flow without jumping across files.
++- **DRY:** one *rule* in one place. A tax rate, a status transition or a permission check lives in a single function. Similar-looking code is not a rule.
++- **YAGNI:** build for the current task. No flags, plugin hooks, config keys or parameters for callers that don't exist yet.
++- **SOLID:**
++  - **S:** a module changes for one reason. Split when two unrelated changes keep touching the same unit, not when it gets long.
++  - **O:** add a case by adding code next to the others (a dict entry, a new handler), not by editing a shared `if` chain in five places.
++  - **L:** a subclass honours the parent's contract. If it has to raise `NotImplementedError` or ignore arguments, it shouldn't be a subclass.
++  - **I:** callers depend on the few methods they use. Pass the narrow thing (a session, a function) rather than a whole service object.
++  - **D:** high-level code receives its collaborators (session, client, clock, settings) instead of constructing or importing globals. That is the test seam.
++- **Separation of concerns:** transport, business rules and persistence change for different reasons, so they live in different places. Business rules don't know about HTTP status codes or SQL.
++- **Least surprise:** names say what the code does. Functions don't mutate their arguments or hit the network unless the name says so. Follow the project's existing patterns for naming, layout, error shape and libraries over your preferred ones; a check missing from the code you model on is a bug.
++
++## When not to
++
++- **DRY:** don't merge code that looks alike but changes for different reasons, such as two validators that happen to share three lines today. Wait for three real uses before extracting a helper. A wrong abstraction costs more than duplication.
++- **SOLID (O, D):** no interface, `Protocol` or abstract base for a single implementation, unless it's a test seam you actually use or a process boundary (external API, message queue, payment provider).
++- **SRP:** don't split a 30-line cohesive function into five one-caller helpers. Extract when a piece has its own name in the domain, or a second caller.
++- **YAGNI:** it doesn't excuse skipping things the task already implies: input validation, transactions, error handling at boundaries.
++- **KISS:** simple doesn't mean flattening the project's layering. A handler that writes SQL "because it's shorter" breaks the structure the next change relies on.
++- **Least surprise:** if the project's convention for naming, layout, error shape and libraries is worse than the textbook, follow the convention and raise it separately. A check missing from the code you model on is a bug, not a convention. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
++
++## Comments
++
++- Comment *why*: a constraint, a workaround with its ticket, a non-obvious invariant. Never restate *what* the next line does.
++- No commented-out code. Delete it; git keeps history.
++- Docstrings only on public APIs (exported functions, library entry points, anything whose reference docs are generated from them). Skip them on private helpers whose name and types already say it.
++- No banner comments, section dividers or `# end of function`.
++- Don't leave notes to the reviewer or narrate the change (`# changed to use the new service`). That belongs in the commit message.
++
++```python
++# Bad
++# Get the user by id
++user = repo.get(user_id)
++
++# Good
++# Stripe retries for 3 days; dedupe on event id, not on payload.
++if events.seen(event.id):
++    return
++```
+diff --git a/docs/conventions/pydantic.md b/docs/conventions/pydantic.md
+new file mode 100644
+index 0000000..f193e5f
+--- /dev/null
++++ b/docs/conventions/pydantic.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack pydantic, versions ">=2.0 <3.0", checked 2026-12-20 -->
++## Idioms
++
++- **The v2 API.**
++  - Config goes in `model_config = ConfigDict(...)`.
++  - Validators are `@field_validator` / `@model_validator`, as `@classmethod`s for `mode="before"` and field validators.
++  - Dump with `model_dump()` / `model_dump_json()`, parse with `model_validate()` / `model_validate_json()`.
++  - For lists or unions that aren't a model, use `TypeAdapter`.
++- **Separate schemas per direction:**
++
++  ```python
++  class InvoiceBase(BaseModel):
++      customer_id: int
++      currency: Currency
++
++  class InvoiceCreate(InvoiceBase):
++      model_config = ConfigDict(extra="forbid")
++      lines: list[LineCreate]
++
++  class InvoiceUpdate(BaseModel):
++      model_config = ConfigDict(extra="forbid")
++      due_date: date | None = None
++
++  class InvoiceRead(InvoiceBase):
++      model_config = ConfigDict(from_attributes=True)
++      id: int
++      total: Decimal
++      created_at: datetime
++  ```
++
++  Server-owned fields (`id`, `total`, `status`, `owner_id`, `is_admin`) appear only on `Read`.
++- **PATCH:** apply `body.model_dump(exclude_unset=True)`, so omitted fields aren't overwritten with `None`.
++- **Constraints as types:** write `Annotated[Decimal, Field(gt=0, max_digits=..., decimal_places=...)]` or `EmailStr` instead of a validator that re-checks. Reuse the `Annotated` alias (`PositiveAmount`).
++  - `decimal_places` is an explicit project choice that matches the currencies in use (JPY 0, USD 2, KWD 3), not a reflexive 2.
++  - Unit prices and rates usually need more places.
++- **Settings come from `pydantic-settings`.** Subclass `BaseSettings` with `model_config = SettingsConfigDict(env_prefix="APP_", env_file=".env")`. Expose it through an `@lru_cache`d `get_settings()` that is injected as a dependency. Type secrets as `SecretStr`.
++
++## LLM anti-patterns
++
++- **v1 API in a v2 project:**
++  - `class Config:`, `orm_mode = True`, `@validator`, `@root_validator`.
++  - `.dict()`, `.json()`, `.parse_obj()`, `.from_orm()`, `__fields__`.
++  - Importing `BaseSettings` from `pydantic`. In v2 it lives in `pydantic-settings`.
++- **One schema reused for input and output.** Clients can then set `id`, `status` or `is_admin` (mass assignment), and responses echo write-only fields such as `password`.
++- **ORM models used as API schemas,** returned as-is or with `response_model=OrmModel`. If the project uses SQLModel, keep `table=True` models out of request and response signatures and use separate non-table models.
++- **v2 optional semantics.** `x: Optional[int]` without a default is *required* in v2, just nullable. Write `x: int | None = None` for optional fields.
++- **Validators doing I/O** (DB lookups, HTTP). Existence and uniqueness checks belong in the service and the DB.
++- **`float` for money fields.** Use `Decimal` (pydantic serialises it as a string in JSON).
++- **`model_dump()` → dict → `Model(**d)`** round-trips between layers. Use `model_validate(obj, from_attributes=True)` or `model_copy(update=...)`.
++
++## When not to
++
++- Don't use Pydantic models for internal values passed between service functions. A dataclass is enough there. Validate at the boundary only.
++- Don't write a `field_validator` for what a type or `Field` constraint already expresses.
++- Keep inheritance shallow: one `*Base` with `Create` / `Update` / `Read`. No four-level schema hierarchies or generic schema factories.
++- Don't add `extra="forbid"` to `Read` schemas or to models parsing third-party payloads (webhooks). Upstream will add fields.
++
++## Checks
++
++No dedicated check. The python pack's ruff config does not detect v1-style Pydantic calls, so reviewers check for them.
++
++If mypy is already configured, add `plugins = ["pydantic.mypy"]` to its config. The python pack's `mypy` hook then picks it up; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # the python pack's hook, unchanged
++        language: system
++        types: [python]
++```
++
++**Existing violations:** as in the python pack's mypy hook: none native; it runs on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
+diff --git a/docs/conventions/python.md b/docs/conventions/python.md
+new file mode 100644
+index 0000000..6e7ca5e
+--- /dev/null
++++ b/docs/conventions/python.md
+@@ -0,0 +1,75 @@
++<!-- housekeeper pack python, versions ">=3.10", checked 2026-12-20 -->
++## Idioms
++
++- Modern typing on 3.10+: `list[str]`, `X | None`, `collections.abc.Iterator`. Use `typing.List`, `Optional` or `Dict` only if the codebase already does.
++- Typed data at boundaries.
++  - Internal records are `@dataclass(frozen=True, slots=True)`.
++  - Validated I/O uses the project's model library (Pydantic).
++  - A fixed set of values is an `Enum` (`StrEnum` on 3.11+), not string constants.
++- `raise DomainError(...) from exc` when translating exceptions, so the cause stays in the traceback.
++- `logger = logging.getLogger(__name__)` per module. Pass args lazily: `logger.info("paid %s", invoice_id)`, or use the project's structured logger. No `print` outside CLIs.
++- Timezone-aware time: `datetime.now(UTC)` (3.11+) or `datetime.now(timezone.utc)`. `datetime.utcnow()` returns naive values and is deprecated in 3.12.
++- `Decimal("10.00")` from strings, never `Decimal(10.0)`.
++- Context managers (`with`) for anything that must be closed or released. Write a `@contextmanager` instead of try/finally repeated at call sites.
++- Module-level functions are fine. Not everything needs a class. A class with one public method and no state is a function.
++
++## LLM anti-patterns
++
++- **Docstrings and comments that restate the code.** `def get_user(user_id): """Get the user by user ID."""`, plus `# Loop over items` above a loop. Delete them. Types and names already say it.
++- **Bare `except:` or `except Exception: pass`.** Catch what you can handle. Let the rest propagate.
++- **Mutable default arguments.** `def f(items=[])` or `def f(opts={})`. Use `None` and create the value inside, or `field(default_factory=list)` in dataclasses.
++- **Untyped `dict` payloads** passed through several functions (`data["amount"]`, `payload.get("user")`). Make it a dataclass or a model at the first boundary.
++- **Re-implementing the stdlib.** Hand-written chunking or grouping loops (`itertools.batched` on 3.12+, `groupby`), `os.path` string juggling (`pathlib`), manual memo dicts (`functools.cache`), manual `try/finally` locks (`with lock:`), manual counters (`collections.Counter`).
++- **A growing `utils.py` / `helpers.py` / `common.py`.** Put a function next to its only caller, or in a module named for what it does (`money.py`, `pagination.py`).
++- `isinstance` ladders where a dict dispatch, `match` or polymorphism fits. Also `type(x) == Foo`.
++- `if len(items) > 0`, `if x == True`, `if x == None`. Use truthiness and `is None`.
++- `global` state mutated from functions, and module-level objects with side effects at import (connections, clients, reading files).
++- Wrapping every function in try/except to log and re-raise. Log once, at the edge.
++- `from module import *`, and `__init__.py` files that re-export the whole package.
++
++## When not to
++
++- Don't add `Protocol`s, ABCs or generic `TypeVar` plumbing for a single implementation.
++- Don't convert sync code to `async` unless every I/O call in the path has an async driver. Half-async is slower and blocks the loop.
++- Don't add `__all__`, `__slots__` or `@property` wrappers by reflex. Use them where there is a public API or a measured need.
++- Don't add `# type: ignore` to silence a checker. Fix the type or narrow it, and if you must ignore, name the error code and say why.
++- Scripts, notebooks and one-off migrations can skip the layering and typing rigour. They still follow the comment rules.
++
++## Checks
++
++Ruff, from its official pre-commit repo:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/astral-sh/ruff-pre-commit
++    rev: v0.17.8
++    hooks:
++      - id: ruff-check
++```
++
++**Existing violations:** none; ruff has no baseline, and pre-commit runs it on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
++
++```toml
++# pyproject.toml, for a project with no ruff config yet. In an existing config keep its selection and
++# extend-select only "B" (bug patterns), plus the framework pack's codes. No SIM/RET/C4: style families
++# the project didn't choose make agents rewrite working code to satisfy the linter.
++[tool.ruff.lint]
++select = ["E", "F", "B", "UP"]
++# If the project uses `ruff format` or black, the formatter owns line length:
++ignore = ["E501"]
++```
++
++- `UP` rewrites follow `requires-python` (or `target-version`). Check that it matches the real minimum.
++- The hook installs its own ruff. To use the project's pinned one instead, write a `repo: local` hook with `entry: uv run ruff check` (or `poetry run ruff check`) and `language: system`.
++- Type checking: add mypy or pyright **only if already present** in the project's dev dependencies or config, and only if it passes today. Run the one in use through the project's runner, so it sees the installed dependencies:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: mypy
++        name: mypy
++        entry: uv run mypy   # or: poetry run mypy, pyright
++        language: system
++        types: [python]
++```
+diff --git a/docs/conventions/react.md b/docs/conventions/react.md
+new file mode 100644
+index 0000000..2522031
+--- /dev/null
++++ b/docs/conventions/react.md
+@@ -0,0 +1,96 @@
++<!-- housekeeper pack react, versions ">=18.2 <20", checked 2026-12-20 -->
++## Idioms
++
++- **Derive during render.** Totals, filtered lists, `fullName`, "is valid": compute them in the component body. If the props or state already hold the inputs, a value is not state. Wrap it in `useMemo` only when profiling shows a cost and the project doesn't run the React Compiler.
++- **Effects synchronise with something outside React**: subscriptions, timers, DOM measurement, non-React widgets. Logic caused by a user action goes in the event handler. Use `key={user.id}` to reset a subtree's state when an identity changes, not an effect that watches the id.
++
++  ```tsx
++  // Not: const [visible, setVisible] = useState([]); useEffect(() => setVisible(items.filter(...)), [items, query]);
++  const visible = items.filter((item) => item.name.includes(query));
++  ```
++
++- **Server data:** use the hooks of the project's data library (`useQuery`, `useSWR`) or a framework loader. If a raw effect fetch can't be avoided, abort it or ignore stale results in the cleanup.
++- **Dependency arrays tell the truth.** List everything the effect reads. To read the latest value without re-running, use `useEffectEvent` (19.2+). Objects or functions that keep re-triggering an effect move inside it or out of the component.
++- **Lifting state without drilling:** before you add context, pass JSX through `children` or slot props so the middle layers don't relay props. Context fits values that change rarely and are read widely (theme, locale, session); every consumer re-renders when the value changes. A store (Zustand, Redux) with selectors fits global client state that changes often, and only if the project already has one.
++- **Compose instead of copy.** A variant is a prop, `children` or a slot (`icon`, `actions`). A family of related parts is a compound component (`<Tabs><Tabs.List/>…</Tabs>`). Don't copy a component to change one line, and don't keep adding booleans (`isPrimary`, `hasIcon`, `isCompact`).
++- **Keys are stable ids from the data** (`key={invoice.id}`). An index key reuses the wrong state and DOM once the list reorders, filters or inserts.
++- **Props aren't copied into state.** `useState(props.value)` captures only the first render. Read the prop, lift the state, or name it `initialValue` when you really mean "initial".
++- **React 19 APIs** (check `package.json`; none exist in 18):
++  - `ref` is a regular prop on function components, so new code needs no `forwardRef`.
++  - `<Context value={…}>` acts as the provider.
++  - `use(promise)` and `use(context)` can be called conditionally. In a client component the promise must be stable: passed from a Server Component, a framework loader or a cache. A promise created during render is recreated on every render, and the Suspense fallback shows again each time.
++  - Ref callbacks can return a cleanup.
++  - Forms use Actions: `<form action={fn}>`, `useActionState`, `useFormStatus`, `useOptimistic`. They replace a hand-rolled `isSubmitting`/`error` state.
++  - **19.2:** `<Activity>`, `useEffectEvent`. **19.3:** `<ViewTransition>` and Fragment refs (stable), `browser()` from `react-dom` for client-only subtrees.
++- **React Compiler** (1.0; `babel-plugin-react-compiler`, Vite plugin or Next's `reactCompiler: true`): when it's on, don't hand-write `useMemo`, `useCallback` or `memo`. The `react-hooks` compiler rules point out code it can't optimise.
++
++## LLM anti-patterns
++
++- **`useEffect` + `setState` to compute derived data** (`setTotal(items.reduce(…))`) or to mirror props. That costs an extra render, briefly shows a stale frame and invites loops. `react-hooks/set-state-in-effect` reports it.
++- **`use(fetch(url))`, `use(getData())` or `use(p.then(…))` in a client component.** Each render makes a new promise, so the component suspends forever or keeps flashing its fallback.
++- **Lying dependency arrays:** `[]` on an effect that reads props, or `// eslint-disable-next-line react-hooks/exhaustive-deps` to silence a loop instead of fixing its cause.
++- **`useMemo`/`useCallback` on everything** "for performance", including cheap expressions and callbacks passed to DOM elements.
++- **One big context object** (`{ user, theme, cart, setCart }`) that re-renders every consumer on any change. Split it by how often each value changes, or use a store with selectors.
++- **`key={index}` or `key={Math.random()}`** in lists that change. A random key remounts every row on every render.
++- **Copying `Card` into `InvoiceCard` and `UserCard`** with a few lines changed, instead of one component with slots.
++- **Components defined inside components.** They remount and lose state on every parent render (`react-hooks/static-components`).
++- **Version mix-ups:** `forwardRef`, `Context.Provider` or `defaultProps` on function components in new React 19 code. Or `use`, `useActionState` or ref-as-prop in an 18 codebase.
++
++## When not to
++
++- Effects are correct for subscriptions (`useSyncExternalStore` for external stores), focus or scroll management, measuring layout, third-party widgets and analytics. Don't contort those into render logic.
++- Index keys are fine for static lists that never reorder and whose rows hold no state.
++- Passing a prop through two levels is fine. Don't add context or a store to save one hop.
++- Manual memoization is fine where profiling shows it helps, or where a non-compiled library needs a stable reference.
++- Don't convert class components, `forwardRef` or `Context.Provider` in an unrelated change.
++- Prototypes and one-off demo pages don't need the data-library or composition rules.
++
++## Checks
++
++The typescript pack's `eslint` hook covers React, unchanged; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: eslint   # the typescript pack's hook
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++```
++
++**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the rules below, run `npx eslint --suppress-all` again so only new violations fail.
++
++Extend the typescript pack's config in place. The hooks plugin goes into the existing TS and JS objects. Client UI gets one layering object; if the backend-service pack's transport object is also loaded, keep the two objects' globs disjoint:
++
++```js
++import reactHooks from "eslint-plugin-react-hooks";   // 7.x: configs.flat.recommended is the flat preset
++
++// TS object and JS object: append to their existing `extends`, and add one rule.
++extends: [/* ...existing, */ reactHooks.configs.flat.recommended],
++rules: { /* ...existing, */ "react-hooks/exhaustive-deps": "error" },
++
++const CLIENT_FORBIDDEN = [
++  "**/server/**", "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**",
++  "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
++];
++
++{
++  // Client UI (SPA): no persistence and no server code.
++  files: ["src/components/**", "src/features/**", "src/hooks/**", "src/pages/**"],
++  rules: {
++    "no-restricted-imports": ["error", { patterns: [{
++      group: CLIENT_FORBIDDEN,
++      allowTypeImports: true,
++      message: "Client UI runs in the browser: call the API, not the server or the database.",
++    }] }],
++  },
++},
++```
++
++- `flat.recommended` (eslint-plugin-react-hooks 7.x) contains `rules-of-hooks`, `exhaustive-deps` (warn by default; set to error above) and the compiler rules (`set-state-in-effect`, `static-components`, `purity`, `refs`, `immutability`…). Use `configs.recommended` only with legacy eslintrc. It works on ESLint 9 and 10.
++- **Service files:** without the prisma pack, `*.service.ts` files under these globs (e.g. `src/features/billing/billing.service.ts`) are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
++- **Layering:** a component that imports `../server/billing`, `@/lib/db` or `@prisma/client` fails. `import type` and imports of `@/api/client` pass. Backend transport files (`src/routes/**`) keep the backend-service pack's object, so `../server/app` stays legal there. In a Next.js App Router app, components can be server code: the nextjs pack replaces this object.
++- Index keys aren't covered by `react-hooks`. `eslint-plugin-react` (`react/no-array-index-key`) and `eslint-plugin-jsx-a11y` declare peer support only up to ESLint 9 (7.37.5, 6.10.2). Add them only on ESLint 9, and only if the project doesn't already have them.
+diff --git a/docs/conventions/sqlmodel.md b/docs/conventions/sqlmodel.md
+new file mode 100644
+index 0000000..66e1bad
+--- /dev/null
++++ b/docs/conventions/sqlmodel.md
+@@ -0,0 +1,30 @@
++<!-- housekeeper pack sqlmodel, versions ">=0.0.45 <0.1", checked 2026-12-27 -->
++## Idioms
++
++Builds on `python.md`, `pydantic.md` and `fastapi.md`; their rules are not repeated here.
++
++- Only the database model has `table=True`. Create, Public and Update models are plain `SQLModel` classes. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++- Put shared fields in a `XBase(SQLModel)` and inherit from it. Inherit from data models, not from table models. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++- The Update model is its own class with every field `X | None = None`. It can't inherit from the base, which has required fields. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Apply a partial update with `model_dump(exclude_unset=True)`, then `db_obj.sqlmodel_update(data)`. Fields the client left out stay untouched, and an explicit `null` is applied. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Run queries with `session.exec(select(...))`, the form the tutorial uses. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Build the response from the model with `model_validate()`. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++
++## LLM anti-patterns
++
++- `Hero.from_orm(...)` and `hero.dict(...)`: deprecated since 0.0.14. Use `model_validate()` and `model_dump()`. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/), [update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Setting each field by hand with `setattr()` in an update route: `sqlmodel_update()` exists since 0.0.16. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- `Field(min_items=..., max_items=...)`: deprecated in 0.0.41. Use the Pydantic v2 length constraints. ([release notes 0.0.41](https://sqlmodel.tiangolo.com/release-notes/))
++- Naive `datetime` values written to a `datetime` column: since 0.0.45 the column type is `UTCDateTime`, and naive parameters raise. Pass timezone-aware values, or opt out with `NaiveDatetime` or `Field(sa_type=DateTime(timezone=False))`. ([release notes 0.0.45](https://sqlmodel.tiangolo.com/release-notes/))
++- Returning the table model from a route that has a Public model: the response leaks columns such as `hashed_password`. Declare `response_model` with the Public model. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++
++## When not to
++
++- Don't add a `table=True` model for a request or response shape that never touches the database. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++- Don't split Create, Public and Update into separate classes when an endpoint takes and returns exactly the base fields. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++
++## Checks
++
++- No SQLModel-specific lint tool exists. The project's `mypy` strict run and `ty check` cover the typing. ([release notes](https://sqlmodel.tiangolo.com/release-notes/))
++- Pre-commit entries: the existing `local-mypy` and `local-ty` hooks. No new hook.
++- **Existing violations:** none added, so no baseline.
+diff --git a/docs/conventions/typescript.md b/docs/conventions/typescript.md
+new file mode 100644
+index 0000000..4a23ff7
+--- /dev/null
++++ b/docs/conventions/typescript.md
+@@ -0,0 +1,106 @@
++<!-- housekeeper pack typescript, versions ">=5.0 <8", checked 2026-12-20 -->
++## Idioms
++
++- **Plain JS projects get the same rules** minus the types: JSDoc types only where the project already uses `checkJs`, and the promise and module rules below apply in full.
++- **Narrow, don't assert.** `typeof`, `in`, `instanceof`, discriminated unions (`kind: "card" | "bank"`) and user-defined guards (`(x): x is Invoice`) give the compiler proof. `as` gives it a promise you might break.
++- **`unknown` at every boundary.** `JSON.parse`, `res.json()`, `req.body`, message payloads, `catch (err)`. Parse once into a typed value with the schema library the project already uses (zod, valibot, class-validator, ajv). If there is none, write a small guard; don't add a library for one boundary.
++
++  ```ts
++  const InvoiceCreate = z.object({ customerId: z.string().uuid(), amountMinor: z.number().int().positive() });
++  type InvoiceCreate = z.infer<typeof InvoiceCreate>;   // one source of truth: no hand-written twin interface
++  const body = InvoiceCreate.parse(req.body);            // unknown in, typed out
++  ```
++
++- **`satisfies`** (4.9+) checks a literal against a type without widening it: `const STATUS = { ... } satisfies Record<DomainErrorCode, number>`.
++- **Union literals over `enum`.** `type Status = "draft" | "paid"` or `as const` objects with `(typeof X)[keyof typeof X]`. They erase to nothing, work with `erasableSyntaxOnly` (5.8+) and Node's built-in type stripping, and don't produce numeric reverse mappings. Keep `enum` where the codebase already standardised on it.
++- **Exhaustive switches:** a `default` that assigns to `never` (`const _exhaustive: never = s`), or the `switch-exhaustiveness-check` rule. Adding a union member then breaks the build where it matters.
++- **Every promise is awaited, returned, or explicitly handed off** (`void queue.start()` with a comment why, or `.catch(log)`). Parallel work is `await Promise.all(items.map(fn))`, or `Promise.allSettled` when one failure must not cancel the rest. Sequential work is `for (const x of items) await fn(x)`.
++- **Import from the owning module**, not through an `index.ts` that re-exports a whole folder. Package entry points (`exports` in a library's `package.json`) are the one place a barrel belongs.
++- **Reuse map before new types.** Before declaring `interface User`, look for it: the shared/contracts package in a monorepo, the generated client (Prisma, OpenAPI, GraphQL codegen), the schema's `z.infer`. Derive variants with `Pick`, `Omit`, `Partial` and indexed access instead of copy-pasting fields.
++- **`import type`** for type-only imports (`verbatimModuleSyntax` makes it mandatory and keeps ESM output honest).
++- **Errors:** throw `Error` subclasses with a `cause` (`new PaymentFailed("…", { cause: err })`). In `catch (err)`, `err` is `unknown`; narrow with `instanceof` before reading `.message`.
++
++### Version notes
++
++- **TypeScript 6.0** changed the defaults to `strict: true`, `module: esnext`, `types: []` (list `"node"` etc. explicitly) and `rootDir` = the tsconfig's directory; **7.0** (native Go compiler, July 2026) keeps them. 6.0 deprecated and 7.0 removes: `baseUrl`, `target: es5`, `downlevelIteration`, `moduleResolution: node`/`node10`/`classic`, `module: amd/umd/system/none`, and `false` for `esModuleInterop`, `allowSyntheticDefaultImports` and `alwaysStrict`. Don't write tsconfigs with them; use `moduleResolution: "nodenext"` (Node) or `"bundler"` (Vite, esbuild, Next).
++- **TS 7 ships no compiler API**, so typescript-eslint (peer `typescript <6.1` as of 8.76) can't load it. The official side-by-side setup keeps `typescript` aliased to `@typescript/typescript6` for tools and installs 7 as `@typescript/native`; `tsc` comes from 7, `tsc6` from 6. Follow whichever the project has.
++
++## LLM anti-patterns
++
++- **`any` and `as` to make red squiggles go away:** `as any`, `as unknown as T`, `(err as Error).message`, `{} as Invoice`. Each hides a real gap. Fix the type, narrow, or parse.
++- **Non-null `!` sprinkled on lookups** (`map.get(id)!`, `arr.find(...)!`). Handle the missing case or throw a domain error.
++- **Hand-written interfaces that duplicate an existing type:** the DTO, the Prisma model, the API client's response type. They drift silently. Import or derive.
++- **Floating promises:** `sendEmail(user)` without `await` in an async handler. Errors become unhandled rejections (which crash Node by default) and the caller moves on before the work is done.
++- **`async` callbacks in `forEach`, `filter`, `some`, `reduce`.** `forEach` ignores the returned promises: nothing is awaited and errors escape. `filter(async ...)` keeps everything, because a promise is truthy.
++- **`await` in a loop over independent calls** where `Promise.all` was intended, or `Promise.all` over thousands of items with no concurrency limit (use the project's limiter, e.g. `p-limit`).
++- **`new Promise` around something that already returns a promise** (the explicit-construction anti-pattern). Wrap only callback APIs, or use `util.promisify` / the `node:*/promises` modules.
++- **New `index.ts` barrels in every folder.** They create import cycles, slow test startup and type checking, and defeat tree-shaking in some bundlers.
++- **`enum` for a set of strings in a codebase that uses unions**, and numeric enums serialised over the wire.
++- **`Function`, `Object`, `{}` as types**, `@ts-ignore` without a reason (use `// @ts-expect-error <why>`, which fails once the error is gone), and `// eslint-disable` for the whole file.
++
++## When not to
++
++- Don't add a validation library to a project that has none just for one boundary. A type guard is enough.
++- `as const`, `as` on DOM lookups (`as HTMLInputElement` after a known selector) and test fixtures (`partial as Invoice` in a unit test) are fine.
++- Don't rewrite existing `enum`s to unions in an unrelated change.
++- Fire-and-forget is legitimate for telemetry and background jobs started at boot. Mark it with `void` and a `.catch`.
++- Scripts and one-off migrations can skip the layering checks. They still await their promises.
++
++## Checks
++
++ESLint (flat config with typescript-eslint) and `tsc`, as `repo: local` hooks so they use the project's installed versions and plugins:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: local
++    hooks:
++      - id: eslint
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++      - id: tsc
++        name: tsc
++        entry: npx tsc --noEmit
++        language: system
++        pass_filenames: false
++        types_or: [ts, tsx]
++```
++
++**Existing violations:** ESLint's native bulk suppressions (ESLint ≥ 9.24). Run `npx eslint --fix --suppress-all` once and commit `eslint-suppressions.json`; later runs report only new violations. `--pass-on-unpruned-suppressions` (≥ 9.28) keeps a fixed violation from failing the commit; run `npx eslint --prune-suppressions` now and then to drop them. Only rules set to `"error"` are suppressed. `tsc` has none: wire it only if it passes today.
++
++`recommendedTypeChecked` brings `no-floating-promises`, `no-misused-promises` (async in `forEach`), `no-explicit-any` and the `no-unsafe-*` family.
++
++```js
++// eslint.config.mjs (ESLint 9+/10, flat config only). Merge into the existing config.
++import js from "@eslint/js";
++import { defineConfig } from "eslint/config";
++import tseslint from "typescript-eslint";
++
++export default defineConfig(
++  { ignores: ["dist/", "coverage/", "**/generated/"] },
++  {
++    files: ["**/*.{ts,tsx,mts,cts}"],
++    extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
++    languageOptions: { parserOptions: { projectService: true } },
++    rules: {
++      "@typescript-eslint/switch-exhaustiveness-check": "error",
++      "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "as", objectLiteralTypeAssertions: "never" }],
++    },
++  },
++  {
++    // Plain JS: no type info, so only non-type-aware rules.
++    files: ["**/*.{js,mjs,cjs,jsx}"],
++    extends: [js.configs.recommended],
++    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },  // or every .jsx file is a parsing error
++    rules: { "no-promise-executor-return": "error" },
++  },
++);
++```
++
++- Use `npx tsc -b` for project references, and the project's runner (`pnpm exec`, `yarn`) instead of `npx`. `tsc` checks the whole project, so the hook passes no file names.
++- `types_or` doesn't tag `.mts`/`.cts` files. If the project has them, use `files: '\.(m|c)?[jt]sx?$'` instead.
++- **Plain JS:** the TS object's `files` doesn't match `.js`, and `no-floating-promises`/`no-misused-promises` need type information. The JS object above keeps what works without types (`no-async-promise-executor` from `recommended`, `no-promise-executor-return`). To get the promise rules in JS, enable `allowJs` + `checkJs` in tsconfig and add the JS globs to the type-checked object.
++- Rule options don't merge across config objects: if two objects match one file, the later one's options for a rule replace the earlier one's.
++- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.
+diff --git a/docs/flows/login-session.md b/docs/flows/login-session.md
+new file mode 100644
+index 0000000..bb6955e
+--- /dev/null
++++ b/docs/flows/login-session.md
+@@ -0,0 +1,44 @@
++# Flow: login session
++
++A user logs in with email and password and receives a JWT access token. Every later request sends it as a bearer token. The flow starts at `POST /login/access-token` and ends when the token expires or the user is deactivated or deleted.
++
++Code: `backend/app/api/routes/login.py`, `backend/app/api/deps.py`, `backend/app/core/security.py`, `backend/app/crud.py:authenticate`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| anonymous | token issued | `POST /login/access-token` with a valid email, password and an active user | `login.py:login_access_token`, `crud.py:authenticate` |
++| anonymous | rejected (400) | unknown email, wrong password, or inactive user | `login.py`, `crud.py:authenticate` |
++| token issued | authenticated request | request with `Authorization: Bearer <token>` that decodes, has a valid `sub`, and names an existing active user | `deps.py:get_current_user` |
++| token issued | rejected (403) | token that is invalid, expired or has a bad payload | `deps.py:get_current_user` |
++| token issued | rejected (404 or 400) | user was deleted (404) or deactivated (400) after the token was issued | `deps.py:get_current_user` |
++| authenticated request | superuser request | route depends on `get_current_active_superuser` and `is_superuser` is true | `deps.py` |
++| authenticated request | rejected (403) | route needs a superuser and the user isn't one | `deps.py` |
++| token issued | expired | `ACCESS_TOKEN_EXPIRE_MINUTES` pass (8 days) | `security.py:create_access_token` |
++
++Terminal states: expired token, deleted user. There is no refresh token and no logout on the server: a token stays valid until it expires.
++
++## Invariants
++
++- Tokens are created only by `security.create_access_token`, with an `exp` and `sub` (the user id).
++- Token verification pins `algorithms=[security.ALGORITHM]` and never reads the algorithm from the token.
++- `authenticate` takes the same time whether or not the email exists: it verifies against `DUMMY_HASH` when the user is missing.
++- Wrong password and unknown email give the same 400 message.
++- An inactive user never gets a token, and an existing token stops working once `is_active` is false.
++- If the stored hash needs updating (`verify_and_update`), `authenticate` saves the new hash.
++- Every protected route depends on `CurrentUser` or `get_current_active_superuser`.
++
++## Idempotency and retries
++
++- Steps that can run twice: login. Each call issues a new token and invalidates nothing.
++- Retried by: the user or the frontend. There is no rate limit in the backend.
++- On failure halfway: login writes only when the hash is upgraded, and that is one commit.
++
++## Money and time rules
++
++- Time: token expiry uses `datetime.now(UTC)` plus `ACCESS_TOKEN_EXPIRE_MINUTES`.
++
++## External systems
++
++- None. The frontend stores the token and sends it on each call (`frontend/src/hooks/useAuth.ts`).
+diff --git a/docs/flows/password-recovery.md b/docs/flows/password-recovery.md
+new file mode 100644
+index 0000000..40362a1
+--- /dev/null
++++ b/docs/flows/password-recovery.md
+@@ -0,0 +1,40 @@
++# Flow: password recovery
++
++A user who forgot their password asks for a reset email, follows the link, and sets a new password. The flow starts at `POST /password-recovery/{email}` and ends at `POST /reset-password/`.
++
++Code: `backend/app/api/routes/login.py`, `backend/app/utils.py`, `backend/app/crud.py:update_user`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| no request | reset email sent | `POST /password-recovery/{email}` for an existing user | `login.py:recover_password`, `utils.py:generate_password_reset_token` |
++| no request | nothing sent | same call for an unknown email (same response) | `login.py:recover_password` |
++| reset email sent | password changed | `POST /reset-password/` with a valid token and a new password for an active user | `login.py:reset_password`, `crud.py:update_user` |
++| reset email sent | rejected (400) | invalid or expired token, unknown user, or inactive user | `login.py:reset_password`, `utils.py:verify_password_reset_token` |
++| no request | reset email content shown | `POST /password-recovery-html-content/{email}` by a superuser | `login.py:recover_password_html_content` |
++
++Terminal states: password changed, rejected.
++
++## Invariants
++
++- `recover_password` returns the same message whether or not the email exists, so it can't be used to list accounts.
++- The reset token is a JWT signed with `SECRET_KEY`, holds the email and an expiry (`EMAIL_RESET_TOKEN_EXPIRE_HOURS`), and is checked with the pinned algorithm.
++- An unknown user and a bad token give the same error ("Invalid token").
++- The new password is hashed by `crud.update_user` through `get_password_hash`. A reset never stores plaintext.
++- The HTML-content route is superuser only.
++- A reset token isn't single-use: it stays valid until it expires, even after the password changed.
++
++## Idempotency and retries
++
++- Steps that can run twice: requesting a reset (sends another email) and using a token (sets the same or a new password until it expires).
++- Retried by: the user.
++- On failure halfway: the email send is outside the database write, so a failed send leaves no state to recover.
++
++## Money and time rules
++
++- Time: expiry is `EMAIL_RESET_TOKEN_EXPIRE_HOURS` (48) from creation.
++
++## External systems
++
++- SMTP server: we send the reset email through `utils.send_email`; sending is enabled only when `SMTP_HOST` and `EMAILS_FROM_EMAIL` are set.
+diff --git a/uv.lock b/uv.lock
+index fe2adf1..eb8d488 100644
+--- a/uv.lock
++++ b/uv.lock
+@@ -86,6 +86,7 @@ dependencies = [
+ [package.dev-dependencies]
+ dev = [
+     { name = "coverage" },
++    { name = "import-linter" },
+     { name = "mypy" },
+     { name = "pytest" },
+     { name = "ruff" },
+@@ -113,6 +114,7 @@ requires-dist = [
+ [package.metadata.requires-dev]
+ dev = [
+     { name = "coverage", specifier = ">=7.4.3,<8.0.0" },
++    { name = "import-linter", specifier = ">=2.18" },
+     { name = "mypy", specifier = ">=1.8.0,<3.0.0" },
+     { name = "pytest", specifier = ">=7.4.3,<10.0.0" },
+     { name = "ruff", specifier = ">=0.16.0,<1.0.0" },
+@@ -730,6 +732,60 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/37/45/f794a81c91e9942c61f9110bd1f9a38a0ea565eab57f8b08cd53d3131e48/greenlet-3.5.2-cp315-cp315t-win_arm64.whl", hash = "sha256:db548d5ab6c2a8ead82c013f875090d79b5d7d2b67fc513934ce6cf66492ad7f", size = 242062, upload-time = "2026-06-17T17:35:39.814Z" },
+ ]
+ 
++[[package]]
++name = "grimp"
++version = "3.21"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/c7/83/00c33951789de4a5ed1663e3131efb88f599e32e7d3e1af7b19308599871/grimp-3.21.tar.gz", hash = "sha256:90c00c3cd0e734395d96e28fe28998d57c47706b64983a3cdcadaab10cd2af55", size = 837739, upload-time = "2026-12-11T15:20:03.017Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/4f/bb/970e104ca2eec78fd07fd7031e3b03ef41c91647ebb2c5a928ee66728f1d/grimp-3.21-cp314-cp314-macosx_10_12_x86_64.whl", hash = "sha256:fbeda047f7fb29593eb3a8fdc55479deb24a626f5f77071758665103bfac2fb7", size = 2161474, upload-time = "2026-12-11T15:18:52.309Z" },
++    { url = "https://files.pythonhosted.org/packages/40/f7/f45dbb3d2453ab6d24c3dd3019b4316e525aaa48d777d0ea89d590f9f7a9/grimp-3.21-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:9e15e27320dae78b87b74e7f70cd26d0a573c45710498c625d790c98873d4046", size = 2109561, upload-time = "2026-12-11T15:18:54.779Z" },
++    { url = "https://files.pythonhosted.org/packages/3c/30/c7a81a289f8c3aca6b022b18bc8458cab74c9516ce8a3227480a17e45f8d/grimp-3.21-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:716e4b1126d5d875dfb078095b321f4c95912c70021ba50cffbbd9e60af3dad5", size = 2288443, upload-time = "2026-12-11T15:18:56.142Z" },
++    { url = "https://files.pythonhosted.org/packages/ef/33/9a48d49bb9d3962fbecb80ffdc5415f111dc02f4d3e1ecc437e60e240d9a/grimp-3.21-cp314-cp314-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:06a20a3d38c04903eb80a665e10562a6cd6866af83dc927f6145a410ee806d89", size = 2232491, upload-time = "2026-12-11T15:18:57.42Z" },
++    { url = "https://files.pythonhosted.org/packages/f3/19/784c21b80c73ad61490b4518e41fb32857778ab7ea29d4ff5ca13739b392/grimp-3.21-cp314-cp314-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:918318c23f3362b08fe3b7c8d3bb444f92e30bb3c5e07e8d5113ef4cd41aba43", size = 2375879, upload-time = "2026-12-11T15:18:58.755Z" },
++    { url = "https://files.pythonhosted.org/packages/15/64/06dbe1bec5864c1c69771c97f7c177d07edfe15cf414f61a51089c53d333/grimp-3.21-cp314-cp314-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:ce7f70e8b59d30f8cef7ab42d1e0432d788a4999645659e306421e9aeefcdbe7", size = 2643427, upload-time = "2026-12-11T15:19:00.1Z" },
++    { url = "https://files.pythonhosted.org/packages/58/c3/4ce7553b3583dba912f851abbafcfb7a6f14c0d8d5cc1f586784bb37f8df/grimp-3.21-cp314-cp314-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:c71aaa4242eb7086821a3a7a491b17737762947fb3bff11fe07f1658149c74fc", size = 2372502, upload-time = "2026-12-11T15:19:02.098Z" },
++    { url = "https://files.pythonhosted.org/packages/83/b7/9e0b0fed737f5a5f661321d1e6f6a2d91a573339249222f217b376307595/grimp-3.21-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:26cf16dc1f29b93a39d043251851dac021dfb6af99a3750b71d436ca45560391", size = 2298247, upload-time = "2026-12-11T15:19:03.625Z" },
++    { url = "https://files.pythonhosted.org/packages/cd/4a/524ebcb16241ab0f84317fb851a1ce993a42144af9e5a22e1878a192083e/grimp-3.21-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:32cd4e9dd8dea3a96b8fc3ff61003abb2c392a3873e81b35f6f71f854c84c254", size = 2465439, upload-time = "2026-12-11T15:19:06.191Z" },
++    { url = "https://files.pythonhosted.org/packages/6f/b4/36acc2f2e136869976333c07e4d435427e3c634d57ba247448457113f1ea/grimp-3.21-cp314-cp314-musllinux_1_2_armv7l.whl", hash = "sha256:194ca7e5533523f9312a05c2b967bbc4043af814c69397c0c11c2976a301a358", size = 2504723, upload-time = "2026-12-11T15:19:08.271Z" },
++    { url = "https://files.pythonhosted.org/packages/0a/dc/e309c2e390efb18dd07c72c2748ea3bd3889fcf53258b408f03b99960a0c/grimp-3.21-cp314-cp314-musllinux_1_2_i686.whl", hash = "sha256:0278341d28570e83ee825116de73d73b2504c5aef2eba4c67c411e3af638b991", size = 2538202, upload-time = "2026-12-11T15:19:09.7Z" },
++    { url = "https://files.pythonhosted.org/packages/dc/63/b0571b19f7d5b35ac4b907e100289a9338694c4587429a74c12ef03d6c74/grimp-3.21-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:1427eba4f954044a9f4cb1354a4e8dceeb3fbef5c863be5dedeae537071d6497", size = 2557172, upload-time = "2026-12-11T15:19:11.715Z" },
++    { url = "https://files.pythonhosted.org/packages/c4/e5/a5562fcf0473763a87a1db8882b2429c31e002084bda1d169b32049a9a25/grimp-3.21-cp314-cp314-win32.whl", hash = "sha256:65ba4f3168f2a6702b1455ee636ab9f91408674bc49c86ce5ad63ae24ce95fde", size = 1884458, upload-time = "2026-12-11T15:19:13.044Z" },
++    { url = "https://files.pythonhosted.org/packages/89/96/3414889affeb69af370e8d35477a374f3261bb029abf63ee7dbd13206b99/grimp-3.21-cp314-cp314-win_amd64.whl", hash = "sha256:175d213771f2223b35e074b895abea9fc4e270b1c83fcdf512ab3ef0e4b90835", size = 2011991, upload-time = "2026-12-11T15:19:14.317Z" },
++    { url = "https://files.pythonhosted.org/packages/6d/67/b5b2df8ce0b9a2abb6c76a204f4d0545617947caf262f9e8d98af920864e/grimp-3.21-cp314-cp314-win_arm64.whl", hash = "sha256:141a8678406a056c83112a9252806b0c6adb682d987196d68a83b585fb1efa8a", size = 1933360, upload-time = "2026-12-11T15:19:15.592Z" },
++    { url = "https://files.pythonhosted.org/packages/d2/62/6e7651d203d2d1a125c04cdc7540118d47e31aa63d2d134ae32165cade03/grimp-3.21-cp314-cp314t-macosx_10_12_x86_64.whl", hash = "sha256:eca0275174ec5f12d610241c91cecabc7acb7f6939b0e71bbe9a94905eb79d61", size = 2161261, upload-time = "2026-12-11T15:19:16.915Z" },
++    { url = "https://files.pythonhosted.org/packages/a2/5a/ad31d4576836b8f7ba3f631f9e9ef15e6a8d999cc02d230cae1027640ee0/grimp-3.21-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:a1fd5972d4b9596d6d62cb783d373de63e365f9a4dc5a0b845e1baef868e2517", size = 2110063, upload-time = "2026-12-11T15:19:18.341Z" },
++    { url = "https://files.pythonhosted.org/packages/bc/5e/99e2ad2c4622c2e81b1b7562be853795c2a9fa8c776415e9d2fb5fed945a/grimp-3.21-cp314-cp314t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:4af0448d46b56f880c8c8b839b3bf361558cd5456173dd7ebc29fed3d24459b2", size = 2287597, upload-time = "2026-12-11T15:19:19.775Z" },
++    { url = "https://files.pythonhosted.org/packages/b8/ba/9057548e3e3bfa35a095e00f0358bdfffdd90cfa4db7b246f20e7d0981a5/grimp-3.21-cp314-cp314t-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:4ee7cc549a4c4fb2c72d767c003dbaa27eba8a0494da1464965ca3d6acad23c7", size = 2230720, upload-time = "2026-12-11T15:19:20.98Z" },
++    { url = "https://files.pythonhosted.org/packages/bf/cc/5de7c3fa244493de40857913e577ea8b66436dec2c76b7902690f5151880/grimp-3.21-cp314-cp314t-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:1bbc1823bbe39308f46a0b89cc60092d86e4584fb461124dc6b325580c85979c", size = 2376817, upload-time = "2026-12-11T15:19:22.674Z" },
++    { url = "https://files.pythonhosted.org/packages/aa/a7/d9c3bcbc70ef9de30ae495a7c1a9b8bd3e6ee67c39072c8d5cf663a1a9ba/grimp-3.21-cp314-cp314t-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:957359f662bcc55b2060a401ef02e00efee65144cf0ba58f5cb9e17d6c5b9d3d", size = 2642197, upload-time = "2026-12-11T15:19:24.074Z" },
++    { url = "https://files.pythonhosted.org/packages/f8/29/ce9f6aa50548d2090b2f010fa382a448587519326b458c771280a2e62873/grimp-3.21-cp314-cp314t-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:bfb9f8d337f6eced39e076c8fc961a473cc4966d891b1aab8312907597731506", size = 2373225, upload-time = "2026-12-11T15:19:25.445Z" },
++    { url = "https://files.pythonhosted.org/packages/bd/a2/9f0264037e5af1efa16dd3bbff2da3af72ea7099626b91304d29bcc4f8f4/grimp-3.21-cp314-cp314t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1c9f8aa4a79f8108352172989a994e9d90012a75fcb2be5d9e68e81fee0dd528", size = 2300742, upload-time = "2026-12-11T15:19:26.918Z" },
++    { url = "https://files.pythonhosted.org/packages/d4/82/ac026ed4cf2840d0b9745230bd957884ac5e2fc34ab1e8b6b4b9dd663e83/grimp-3.21-cp314-cp314t-musllinux_1_2_aarch64.whl", hash = "sha256:2979826cfde06570b65f9c160d113f9a563c50c48ad1bdb20068e64204c28e55", size = 2465187, upload-time = "2026-12-11T15:19:29.285Z" },
++    { url = "https://files.pythonhosted.org/packages/8c/f0/0ef4bfd6e9de140dd4b44415f950e2ae71c908d1fc6b7e858dd211858084/grimp-3.21-cp314-cp314t-musllinux_1_2_armv7l.whl", hash = "sha256:c3e33b558b366ae91cfd398bb4fdbd828c0403b374eac9fb40ae1ff43447096c", size = 2504766, upload-time = "2026-12-11T15:19:31.913Z" },
++    { url = "https://files.pythonhosted.org/packages/57/45/7b188c08aedba8a13c0e98c5a364b0501895a6073b2e9feee7323dce89d7/grimp-3.21-cp314-cp314t-musllinux_1_2_i686.whl", hash = "sha256:34492f4665bfad5e16640b43e8c8f57fd6707662b6ec1b17544902a756579a2c", size = 2537916, upload-time = "2026-12-11T15:19:33.404Z" },
++    { url = "https://files.pythonhosted.org/packages/b3/ac/163fa303616aa4d13d517c80b86f43a9d7a2dfd9f63ff9797cfaacd9bf6f/grimp-3.21-cp314-cp314t-musllinux_1_2_x86_64.whl", hash = "sha256:7bfe43454dc044e02e154c22e648dbec0e88d6624919670445fdb2660aa2181e", size = 2558298, upload-time = "2026-12-11T15:19:34.725Z" },
++    { url = "https://files.pythonhosted.org/packages/78/4e/a47746220abbbd2215f08bbdb550c50dfd0da27d2632c741a7d854383db7/grimp-3.21-cp314-cp314t-win32.whl", hash = "sha256:68e466992face0528c2df371ae26eb56dbe92c9e227a9dbd9935fb84c4912010", size = 1881215, upload-time = "2026-12-11T15:19:36.096Z" },
++    { url = "https://files.pythonhosted.org/packages/25/b7/d364171aa77b8abb3939a302b9aa6ca245498e210414a8a186cf44870457/grimp-3.21-cp314-cp314t-win_amd64.whl", hash = "sha256:f8e0295d419bb84ca007ac3595bf183ee31e47cfbba565be678e91949be6fdc5", size = 2011156, upload-time = "2026-12-11T15:19:37.357Z" },
++    { url = "https://files.pythonhosted.org/packages/8f/38/b21e0dcd85a95c477a744c794d0013b51463aa76c8d6e6a341b890ae0660/grimp-3.21-cp314-cp314t-win_arm64.whl", hash = "sha256:d10f28dfdd561e9a06110c806be23161ba6d013a87e8ad7d2824a18859b083c5", size = 1932935, upload-time = "2026-12-11T15:19:38.819Z" },
++    { url = "https://files.pythonhosted.org/packages/b7/fb/bb7a1460b162fa8230dc897274c9b47ebc41b826f4ea7973f15a00737fae/grimp-3.21-cp315-cp315-macosx_10_12_x86_64.whl", hash = "sha256:ffd4535227058dd96ccf439f9d3f20636442d59f757fc1b1d3fbc96bd06038ad", size = 2162437, upload-time = "2026-12-11T15:19:40.201Z" },
++    { url = "https://files.pythonhosted.org/packages/7b/c7/3cd318eb0c27aeed019ba558acee434ea38e6197fdc0e41d9a46a661ffec/grimp-3.21-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:5ba80ec5267ecd1f5a3ac5f32ec8ef4639d89a9ad2220e05e42790dcf37dfd76", size = 2110215, upload-time = "2026-12-11T15:19:41.584Z" },
++    { url = "https://files.pythonhosted.org/packages/75/cc/b6bbda3677b56ed93bd8d7d08e49c57e71dbc6df3b3eb34d0b52f74d3a71/grimp-3.21-cp315-cp315-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:342a2319c91940123bf37c6e7730567b51039ca4b17ac3ecb87ef3d0fd2a6330", size = 2289991, upload-time = "2026-12-11T15:19:42.816Z" },
++    { url = "https://files.pythonhosted.org/packages/a9/5a/88ae85a9b918b990ba530b35f75bd7eeaca501f949d037781c7b68faccee/grimp-3.21-cp315-cp315-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:902f397f4ea2f8393a1147f1de1eb7f7007a640a94427822ee2af05fdd0aacea", size = 2376575, upload-time = "2026-12-11T15:19:44.228Z" },
++    { url = "https://files.pythonhosted.org/packages/a8/5d/7ccae487b75faa14daa5d386fdf5186b2adb2aedb32309b2c8d3585734c9/grimp-3.21-cp315-cp315-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:909650c06938f17108a05d95d6133748d23a83b84d26c830d873a1b5199a6ef5", size = 2298872, upload-time = "2026-12-11T15:19:45.41Z" },
++    { url = "https://files.pythonhosted.org/packages/16/ca/761e55bfbe8afcd505c050893f6f82cea078a04f3e6dbb8b396421decc33/grimp-3.21-cp315-cp315-win32.whl", hash = "sha256:e333631253d529ebe977a2b809bb1fbf27fe6527965978333e7e9fdd443dbec6", size = 1885755, upload-time = "2026-12-11T15:19:46.851Z" },
++    { url = "https://files.pythonhosted.org/packages/b7/60/cabd799e826d73313131450d53d8c15ed0b0279fee7a2a22e34f2654cf8f/grimp-3.21-cp315-cp315-win_amd64.whl", hash = "sha256:e30aafbbbc8e5d4d7f1f6de8d3a06acd9d99220cae4e9e4d085ecb508dba4a30", size = 2011952, upload-time = "2026-12-11T15:19:48.206Z" },
++    { url = "https://files.pythonhosted.org/packages/2e/b7/07ab722450e379256a3611a69f92f426667acd31e94c0c73a56111e632b3/grimp-3.21-cp315-cp315-win_arm64.whl", hash = "sha256:19b2f46ebd12a392e5fd3eeaa5a1199d0431be5535f3c549df99df3caf27f018", size = 1934006, upload-time = "2026-12-11T15:19:49.574Z" },
++    { url = "https://files.pythonhosted.org/packages/f1/87/402c1148dec0200638b863821154b24f2ec820c0726ee558a6d1f334ff96/grimp-3.21-cp315-cp315t-macosx_10_12_x86_64.whl", hash = "sha256:27d43008bbc7ad3d7d1d770ab18f9d4cd6bdf3a8b4b762ce4932157e6708ff95", size = 2161350, upload-time = "2026-12-11T15:19:50.829Z" },
++    { url = "https://files.pythonhosted.org/packages/58/c0/17a9cdc7e4be2fdc12137dc20273576cb1a072f9117e56db167d9d3ee545/grimp-3.21-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:aab8efd320096eb77aa7d821c76d6a62aaa240378c6ae510f15d6167104642fb", size = 2111236, upload-time = "2026-12-11T15:19:52.366Z" },
++    { url = "https://files.pythonhosted.org/packages/f3/91/fc163a1bb7d490ce418d3acd3cab6b88b6f46b0676c06e7dac1383af4b54/grimp-3.21-cp315-cp315t-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9989ada4ad67d22e5bb4ee37eae043818b97505f4fd151147c15a719f1358288", size = 2287782, upload-time = "2026-12-11T15:19:53.867Z" },
++    { url = "https://files.pythonhosted.org/packages/9a/a9/8811f1918543925eb276e529ecb28111c84ff9db77f8473ba20dc3c32368/grimp-3.21-cp315-cp315t-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:e2c2e8c1d62e23428e362e4ed3fc308c9a1c6995c1b94807d8ecfddca67fdc36", size = 2379090, upload-time = "2026-12-11T15:19:55.286Z" },
++    { url = "https://files.pythonhosted.org/packages/f0/e1/22460738a3e25015878b91a77626c4a8f41e2ffaef4aa8da8ce0e29c9f78/grimp-3.21-cp315-cp315t-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:bf8e26eb0609c50cb0c4d1c55a59b917f2403086cc9b5a0b0b37715ddcbf9d66", size = 2301104, upload-time = "2026-12-11T15:19:56.589Z" },
++    { url = "https://files.pythonhosted.org/packages/4f/48/e89c4a9de41226b54e17c74913162a71daecf8a2898b9b17b3ca509d4ebc/grimp-3.21-cp315-cp315t-win32.whl", hash = "sha256:8ec0c058b9f5cbbaac1bd5544deb3a9cb35474a5e4668b5cc50243e54044482f", size = 1882324, upload-time = "2026-12-11T15:19:57.919Z" },
++    { url = "https://files.pythonhosted.org/packages/c7/49/32bba1666a678cf4210d6f25e21a8fc50489a64f8b5fcd6a16d408e5e0ff/grimp-3.21-cp315-cp315t-win_amd64.whl", hash = "sha256:4504c0faf58d1fd8a73ea89e6c6fcd36ca1c151bde4366ae633ba54c91114833", size = 2010962, upload-time = "2026-12-11T15:19:59.242Z" },
++    { url = "https://files.pythonhosted.org/packages/5b/23/63a1199d8ff6eff75a861e9ae5d816e528ad359ca1a574e3e739b1119527/grimp-3.21-cp315-cp315t-win_arm64.whl", hash = "sha256:bb7170a5a773b660c6727127260773643a605d39706479d406fd6aac25f6ad10", size = 1932849, upload-time = "2026-12-11T15:20:00.67Z" },
++]
++
+ [[package]]
+ name = "h11"
+ version = "0.16.0"
+@@ -836,6 +892,20 @@ wheels = [
+     { url = "https://files.pythonhosted.org/packages/1e/5e/d4e9f1a599fb8e573b7b87160658329fbf28d19eac2718f51fc3def3aa5a/idna-3.18-py3-none-any.whl", hash = "sha256:7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2", size = 65455, upload-time = "2026-06-02T14:34:06.319Z" },
+ ]
+ 
++[[package]]
++name = "import-linter"
++version = "2.18"
++source = { registry = "https://pypi.org/simple" }
++dependencies = [
++    { name = "click" },
++    { name = "grimp" },
++    { name = "rich" },
++]
++sdist = { url = "https://files.pythonhosted.org/packages/44/07/139ada057c093cb2edd4db303a1eae2bb987fbfa4d9350ae830f770746a3/import_linter-2.18.tar.gz", hash = "sha256:679dc9c428511edbca2bd6911534b3a855f55800a4ec5997bcd22e12e1e16399", size = 1436347, upload-time = "2026-12-17T10:52:49.409Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/00/72/1dc6b7069adedc86620bd55f00a13d2c45681f61a6a1f8a3426d7ce2f0c5/import_linter-2.18-py3-none-any.whl", hash = "sha256:34977e6775593cbf33d687a89bb14416c2b64d17616fb133f960e33ea1883bac", size = 655197, upload-time = "2026-12-17T10:52:48.171Z" },
++]
++
+ [[package]]
+ name = "iniconfig"
+ version = "2.3.0"
+-- 
+2.56.1
+

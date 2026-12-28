@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 39e5c73..f53bc34 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -29,6 +29,7 @@ Critical flows have their own docs: [auth-session](../flows/auth-session.md).
+ | `auth.required`, `auth.optional` | `src/app/routes/auth/auth.ts` | Route-level JWT check. Identity is then `req.auth?.user?.id`. |
+ | `generateToken(id)` | `src/app/routes/auth/token.utils.ts` | Issue a JWT for a user id. |
+ | `articleMapper`, `authorMapper` | `src/app/routes/article/article.mapper.ts`, `author.mapper.ts` | Shape an article or author row for the response. |
++| `parsePagination` | `src/app/routes/article/pagination.utils.ts` | Validate `limit` (1-100, default 10) and `offset` (>= 0, default 0) from a query; throws a 422 `HttpException` naming the parameter. Use it for any paginated list. |
+ | `profileMapper` | `src/app/routes/profile/profile.utils.ts` | Shape a user row as a profile, including `following`. Use it instead of re-deriving `followedBy.some(...)`. |
+ | `*.model.ts` | next to each feature | Response and input types (`User`, `RegisterInput`, `Profile`, `Article`, `Comment`). Prisma's generated types come from `@prisma/client`. |
+ | `prismaMock` | `src/tests/prisma-mock.ts` | Deep mock of the Prisma client for service tests. Import it first in a test file. |

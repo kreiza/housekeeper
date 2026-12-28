@@ -70,6 +70,18 @@ detect:
 
 ## Checks
 
-No dedicated mechanical check in v1. The python pack's ruff config does not detect v1-style Pydantic calls, so reviewers check for them.
+No dedicated check. The python pack's ruff config does not detect v1-style Pydantic calls, so reviewers check for them.
 
-If mypy is already configured, add `plugins = ["pydantic.mypy"]` to its config.
+If mypy is already configured, add `plugins = ["pydantic.mypy"]` to its config. The python pack's `mypy` hook then picks it up; add no second hook:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy   # the python pack's hook, unchanged
+        language: system
+        types: [python]
+```
+
+**Existing violations:** as in the python pack's mypy hook: none native; it runs on changed files only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.

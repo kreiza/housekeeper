@@ -1,0 +1,30 @@
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 2418491..f3186d5 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -67,9 +67,9 @@ Next id: G11
+ 
+ ### G8: Repeated blocks in `article.service.ts`
+ 
+-- **Where:** `favoriteArticle` (`:562`) and `unfavoriteArticle` (`:608`); the comment mapping with `following` in `getCommentsByArticle` (`:466`) and `addComment` (`:522`); the owner check in `updateArticle` (`:310`), `deleteArticle` (`:404`) and `deleteComment` (`:549`)
+-- **What's wrong:** near-identical queries and mapping, and the ownership check copied three times, so a fix to one is easy to miss in the others.
+-- **Suggested change:** one helper for the owner check (call it from all three), and one comment mapper.
++- **Where:** `favoriteArticle` (`:562`) and `unfavoriteArticle` (`:608`); the comment mapping with `following` in `getCommentsByArticle` (`:466`) and `addComment` (`:522`); the owner check in `updateArticle` (`:310`), `deleteArticle` (`:404`) `deleteComment` (`:549`) and `updateComment`; the comment response mapping is also in `updateComment`
++- **What's wrong:** near-identical queries and mapping, and the ownership check copied four times, so a fix to one is easy to miss in the others. `deleteComment`'s query already filters by author, so its 403 can't be reached and it doesn't check the article slug.
++- **Suggested change:** one helper for the owner check (call it from all four), and one comment mapper.
+ - **Area or risk:** auth (the owner check)
+ - **Found:** 2026-12-27, setup
+ 
+diff --git a/docs/flows/auth-session.md b/docs/flows/auth-session.md
+index adce5ca..7faa538 100644
+--- a/docs/flows/auth-session.md
++++ b/docs/flows/auth-session.md
+@@ -24,7 +24,7 @@ Terminal states: none; a token simply expires (60 days) and the user logs in aga
+ - The verifying key and the signing key are the same `JWT_SECRET`, and verification pins `HS256`.
+ - Passwords are stored only as bcrypt hashes, and `select` lists keep `password` out of every response except inside `login`'s own lookup.
+ - Login does not tell an unknown email from a wrong password (both return 403 with `email or password: is invalid`).
+-- A token's `id` is the only identity services trust; resource ownership is checked in the service (`updateArticle`, `deleteArticle`, `deleteComment`).
++- A token's `id` is the only identity services trust; resource ownership is checked in the service (`updateArticle`, `deleteArticle`, `deleteComment`, `updateComment`). `updateComment` looks the comment up by id and article slug without filtering by author, so an unknown comment or one on another article is 404 and a non-author is 403.
+ - A change to `updateUser` keeps hashing a new password before it is stored.
+ 
+ ## Idempotency and retries

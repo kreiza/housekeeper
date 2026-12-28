@@ -1,0 +1,47 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 6b35358..f47b8a1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
+ - `DELETE /api/articles/:slug` - Delete article
+ - `POST /api/articles/:slug/comments` - Add comment
+ - `GET /api/articles/:slug/comments` - Get comments
++- `PUT /api/articles/:slug/comments/:id` - Update comment (author only)
+ - `DELETE /api/articles/:slug/comments/:id` - Delete comment
+ - `POST /api/articles/:slug/favorite` - Favorite article
+ - `DELETE /api/articles/:slug/favorite` - Unfavorite article
+@@ -155,7 +156,7 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
+ 
+ ### Sensitive areas
+ 
+-- `auth`: `users/middlewares.go`; functions `common/utils.go:GenToken`, `common/utils.go:JWTSecret`, `users/models.go:setPassword`, `users/models.go:checkPassword`, `users/routers.go:UsersRegistration`, `users/routers.go:UsersLogin`, `users/routers.go:UserUpdate`, and the author checks in `articles/routers.go:ArticleUpdate`, `ArticleDelete`, `ArticleCommentDelete`. Reviewer `auth-reviewer`; flow `docs/flows/login-session.md`.
++- `auth`: `users/middlewares.go`; functions `common/utils.go:GenToken`, `common/utils.go:JWTSecret`, `users/models.go:setPassword`, `users/models.go:checkPassword`, `users/routers.go:UsersRegistration`, `users/routers.go:UsersLogin`, `users/routers.go:UserUpdate`, and the author checks in `articles/routers.go:ArticleUpdate`, `ArticleDelete`, `ArticleCommentUpdate`, `ArticleCommentDelete`. Reviewer `auth-reviewer`; flow `docs/flows/login-session.md`.
+ 
+ Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to `users/middlewares.go` also asks first.
+ 
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 58d28f0..d286a06 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -51,7 +51,7 @@ Next id: G7
+ 
+ ### G6: Handlers hold business rules
+ 
+-- **Where:** `articles/routers.go:39-63` (`ArticleCreate` slug retry), `articles/routers.go:113-189` (`ArticleUpdate`: ownership check, slug regeneration and retry, tag replacement), `articles/routers.go:268-297` (`ArticleCommentDelete`)
++- **Where:** `articles/routers.go:39-63` (`ArticleCreate` slug retry), `articles/routers.go:113-189` (`ArticleUpdate`: ownership check, slug regeneration and retry, tag replacement), `articles/routers.go:270-340` (`ArticleCommentUpdate`, `ArticleCommentDelete`)
+ - **What's wrong:** rules and multi-step writes live in the transport layer, and the multi-step update is not in a transaction.
+ - **Suggested change:** move the slug retry and the update steps into functions in `articles/models.go`, and run them in `db.Transaction`.
+ - **Area or risk:** auth for the ownership checks, otherwise low risk
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 90c094d..0a19c5e 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -22,7 +22,7 @@ This is a demo RealWorld backend, but it handles passwords and bearer tokens, so
+ - Identity comes from a signed JWT (HS256, claims `id` and `exp`, 24 hours), checked in `users.AuthMiddleware`.
+ - Passwords are hashed with bcrypt (`users/models.go`, `setPassword` and `checkPassword`).
+ - Anonymous routes sit behind `AuthMiddleware(false)`; protected routes behind `AuthMiddleware(true)`, in the order set in `hello.go`.
+-- Ownership is checked in the handler: only the author may update or delete an article (`articles/routers.go`: `ArticleUpdate`, `ArticleDelete`) or delete a comment (`ArticleCommentDelete`). Everyone with a valid token may favorite, comment and follow.
++- Ownership is checked in the handler: only the author may update or delete an article (`articles/routers.go`: `ArticleUpdate`, `ArticleDelete`) or update or delete a comment (`ArticleCommentUpdate`, `ArticleCommentDelete`). Everyone with a valid token may favorite, comment and follow.
+ - There are no roles or scopes.
+ 
+ ## Rules

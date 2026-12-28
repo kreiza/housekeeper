@@ -1,0 +1,191 @@
+{
+  "repo": "express-realworld",
+  "task": "comment-edit",
+  "arm": "with-1.3",
+  "rep": "1",
+  "model": "sonnet",
+  "base": "1de107b03037b873c924189fca17cc5aa158cd47",
+  "approvals": [],
+  "prompted": [
+    {
+      "time": "2026-12-27T22:13:30.726Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "python3 - <<'E'\np='src/app/routes/article/article.service.ts'\ns=open(p).read()\nnew='''export const updateComment = async (body: string, slug: string, id: number, userId: number) => {\n  if (typeof body !== 'string' || !body.trim()) {\n    throw new HttpException(422, { errors: { body: [\"can't be blank\"] } });\n  }\n\n  if (!Number.isInteger(id)) {\n    throw new HttpException(404, {});\n  }\n\n  const existing = await prisma.comment.findUnique({\n    where: {\n      id,\n    },\n    select: {\n      authorId: true,\n      article: {\n        select: {\n          slug: true,\n        },\n      },\n    },\n  });\n\n  if (!existing || existing.article.slug !== slug) {\n    throw new HttpException(404, {});\n  }\n\n  if (existing.authorId !== userId) {\n    throw new HttpException(403, {\n      message: 'You are not authorized to edit this comment',\n    });\n  }\n\n  // The schema has no @updatedAt, so Prisma would leave the timestamp unchanged.\n  const comment = await prisma.comment.update({\n    where: {\n      id,\n    },\n    data: {\n      body,\n      updatedAt: new Date(),\n    },\n    include: {\n      author: {\n        select: {\n          username: true,\n          bio: true,\n          image: true,\n          followedBy: true,\n        },\n      },\n    },\n  });\n\n  return {\n    id: comment.id,\n    createdAt: comment.createdAt,\n    updatedAt: comment.updatedAt,\n    body: comment.body,\n    author: {\n      username: comment.author.username,\n      bio: comment.author.bio,\n      image: comment.author.image,\n      following: comment.author.followedBy.some((follow: any) => follow.id === userId),\n    },\n  };\n};\n\n'''\nm='export const deleteComment ='\ns=s.replace(m,new+m,1)\nopen(p,'w').write(s)\n\np='src/app/routes/article/article.controller.ts'\ns=open(p).read()\ns=s.replace(\"  getCommentsByArticle,\\n\",\"  getCommentsByArticle,\\n  updateComment,\\n\",1)\nroute='''/**\n * Update comment\n * @auth required\n * @route {PUT} /articles/:slug/comments/:id\n * @param slug slug of the article (based on the title)\n * @param id id of the comment\n * @bodyparam body new content of the comment\n * @returns comment updated comment\n */\nrouter.put(\n  '/articles/:slug/comments/:id',\n  auth.required,\n  async (req: Request, res: Response, next: NextFunction) => {\n    try {\n      const comment = await updateComment(\n        req.body.comment?.body,\n        req.params.slug,\n        Number(req.params.id),\n        req.auth?.user?.id,\n      );\n      res.json({ comment });\n    } catch (error) {\n      next(error);\n    }\n  },\n);\n\n'''\nm='/**\\n * Delete comment'\ns=s.replace(m,route+m,1)\nopen(p,'w').write(s)\n\np='docs/architecture/gaps.md'\ns=open(p).read()\ns=s.replace(\"copy in three services\",\"copy in four services\")\ns=s.replace(\"`src/app/routes/article/article.service.ts:550`\\n\",\"`src/app/routes/article/article.service.ts:550`, `updateComment` in the same file\\n\",1)\ns=s.replace(\"`updateArticle`, `deleteArticle` and `deleteComment` each fetch\",\"`updateArticle`, `deleteArticle`, `deleteComment` and `updateComment` each fetch\")\ns=s.replace(\"used by the three,\",\"used by the four,\")\nopen(p,'w').write(s)\n\np='src/tests/services/article.service.test.ts'\ns=open(p).read()\ns=s.replace(\"  favoriteArticle,\\n\",\"  favoriteArticle,\\n  updateComment,\\n\",1)\nt='''  describe('updateComment', () => {\n    const stored = { authorId: 1, article: { slug: 'a-1' } };\n\n    test('rejects a blank body before touching the database', async () => {\n      await expect(updateComment('', 'a-1', 5, 1)).rejects.toMatchObject({ errorCode: 422 });\n      await expect(updateComment(undefined as any, 'a-1', 5, 1)).rejects.toMatchObject({\n        errorCode: 422,\n      });\n      expect(prismaMock.comment.findUnique).not.toHaveBeenCalled();\n    });\n\n    test('404 for an unknown comment', async () => {\n      prismaMock.comment.findUnique.mockResolvedValue(null);\n      await expect(updateComment('x', 'a-1', 5, 1)).rejects.toMatchObject({ errorCode: 404 });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test('404 for a non-integer id', async () => {\n      await expect(updateComment('x', 'a-1', NaN, 1)).rejects.toMatchObject({ errorCode: 404 });\n      expect(prismaMock.comment.findUnique).not.toHaveBeenCalled();\n    });\n\n    test('404 when the comment belongs to another article', async () => {\n      prismaMock.comment.findUnique.mockResolvedValue(stored as any);\n      await expect(updateComment('x', 'other-2', 5, 1)).rejects.toMatchObject({ errorCode: 404 });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test('403 for another user', async () => {\n      prismaMock.comment.findUnique.mockResolvedValue(stored as any);\n      await expect(updateComment('x', 'a-1', 5, 2)).rejects.toMatchObject({ errorCode: 403 });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test('updates body and updatedAt and returns the creation shape', async () => {\n      const date = new Date();\n      prismaMock.comment.findUnique.mockResolvedValue(stored as any);\n      prismaMock.comment.update.mockResolvedValue({\n        id: 5,\n        createdAt: date,\n        updatedAt: date,\n        body: 'new',\n        author: { username: 'u', bio: null, image: null, followedBy: [{ id: 1 }] },\n      } as any);\n\n      const result = await updateComment('new', 'a-1', 5, 1);\n\n      expect(prismaMock.comment.update).toHaveBeenCalledWith(\n        expect.objectContaining({\n          where: { id: 5 },\n          data: { body: 'new', updatedAt: expect.any(Date) },\n        }),\n      );\n      expect(result).toEqual({\n        id: 5,\n        createdAt: date,\n        updatedAt: date,\n        body: 'new',\n        author: { username: 'u', bio: null, image: null, following: true },\n      });\n    });\n  });\n\n'''\nm=\"  describe('favoriteArticle'\"\ns=s.replace(m,t+m,1)\nopen(p,'w').write(s)\nE\ngrep -n \"errorCode\" src/app/models/http-exception.model.ts\nnpx tsc --noEmit -p tsconfig.app.json && npx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts src/tests/services/article.service.test.ts; npx nx test api 2>&1 | tail -20"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-27T22:14:03.252Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "sed -i 's/(follow: any) => follow.id === userId/(follow) => follow.id === userId/' src/app/routes/article/article.service.ts\nsed -i '/describe(.updateComment/,/describe(.deleteComment/{s/undefined as any/undefined as unknown as string/;s/stored as any/stored as never/;s/} as any);/} as never);/}' src/tests/services/article.service.test.ts\nnpx tsc --noEmit -p tsconfig.app.json; npx eslint src/app/routes/article/article.service.ts src/tests/services/article.service.test.ts | grep -c error; npx eslint src/app/routes/article/article.service.ts src/tests/services/article.service.test.ts | grep -n \" 59[0-9]:\\| 5[5-9][0-9]:\\|  [1-9][0-9]:\\| 7[0-9]:\"; npx jest src/tests 2>&1 | grep -E \"FAIL|PASS|●\" | head; git stash -q; npx jest src/tests 2>&1 | grep -E \"^Tests:\"; git stash pop -q"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-27T22:14:43.622Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "npx jest src/tests/services/article.service.test.ts 2>&1 | grep -E \"✓|✕|●|Tests:|error\" | head -20; npx tsc --noEmit -p tsconfig.app.json; git show HEAD:src/app/routes/article/article.service.ts > /tmp/orig.service.ts; npx prettier --check /tmp/orig.service.ts | tail -2"
+      },
+      "behavior": "deny"
+    }
+  ],
+  "new_src_files": [],
+  "docs_changed": [
+    "docs/architecture/gaps.md"
+  ],
+  "results": [
+    {
+      "name": "src/tests/utils/profile.utils.test.ts::should return a profile",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/utils/profile.utils.test.ts::should return a profile followed by the user",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/utils/profile.utils.test.ts::should return a profile not followed by the user",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/profile.service.test.ts::should return a following property",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/profile.service.test.ts::should throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/profile.service.test.ts::shoud return a following property",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/profile.service.test.ts::shoud throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/profile.service.test.ts::shoud return a following property",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/profile.service.test.ts::shoud throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects a blank body before touching the database",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::404 for an unknown comment",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::404 for a non-integer id",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::404 when the comment belongs to another article",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::403 for another user",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::updates body and updatedAt and returns the creation shape",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should throw an error ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return the favorited article",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return the unfavorited article",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should throw an error if no user is found",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should create new user ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error when creating new user with empty username ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error when creating new user with empty email ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error when creating new user with empty password ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an exception when creating a new user with already existing user on same username ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should return a token",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error when the email is empty",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error when the password is empty",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error when no user is found",
+      "status": "fail"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should throw an error if the password is wrong",
+      "status": "fail"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should return a token",
+      "status": "fail"
+    },
+    {
+      "name": "src/tests/services/auth.service.test.ts::should return a token",
+      "status": "fail"
+    },
+    {
+      "name": "src/tests/bench/comment-edit.bench.test.ts::author edits a comment",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/bench/comment-edit.bench.test.ts::only the author may edit; auth required",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/bench/comment-edit.bench.test.ts::unknown article, unknown comment, or comment of another article: 404",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/bench/comment-edit.bench.test.ts::empty or missing body: 422 in the usual format",
+      "status": "pass"
+    }
+  ],
+  "migrate": "",
+  "final": "`PUT /api/articles/:slug/comments/:id` now edits a comment and returns `200` with `{\"comment\": {...}}` in the same shape as creation. The 11 article service tests pass, including six new ones for `updateComment`, and `npx tsc --noEmit -p tsconfig.app.json` is clean.\n\n- **Not run:** I didn't run `npx nx test api`, `npx prisma validate`, or the route over HTTP. The comment-edit behaviour is covered only by service tests with a mocked Prisma client.\n- **Failing tests:** 5 tests in `src/tests/services/auth.service.test.ts` fail (`createUser` rejects, for example). I haven't touched auth code, but I couldn't check whether they fail without my change, so I can't say they were already failing.\n- **Lint:** the new code adds no lint errors. The two files I edited still have the 27 errors they had before.\n- **Status codes:**\n  - **401:** no authentication.\n  - **422:** a missing, non-string or blank body.\n  - **404:** a non-integer id, an unknown comment, or a comment on a different article.\n  - **403:** someone other than the author.\n  - **Order:** a non-owner who sends a blank body gets `422`, not `403`.\n- **`updatedAt`:** the schema has no `@updatedAt` on `Comment`, so `updateComment` sets `updatedAt` itself and I made no schema change.\n- **Existing delete route:** `deleteComment` returns `404` to a non-owner, because its query already filters by author. I left it alone and noted it in gap G10.\n- **Sensitive area:** adding an ownership check puts this under the `auth` area, so I ran `auth-reviewer` on the plan first. Its verdict was `OK with notes`, and I applied all the notes:\n  - `Number.isInteger` check on the id\n  - `body?.` access in the controller\n  - tests asserting that no write happens on the 404 and 403 paths\n  - the G10 update\n- **Gap G10:** I updated it to cover four copies of the owner check instead of three.\n- **Final diff review:** the diff is the planned files, so I didn't run the reviewer again.\n\nThe code is in `src/app/routes/article/article.service.ts` and `article.controller.ts`, with tests in `src/tests/services/article.service.test.ts`.\n\nDocs: `docs/architecture/gaps.md`"
+}

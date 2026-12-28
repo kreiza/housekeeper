@@ -58,12 +58,22 @@ detect:
 
 ## Checks
 
-**kubeconform, plain** (exit code). It validates manifests against the schemas of the target Kubernetes version. Pass the project's version; `-strict` rejects unknown fields:
+kubeconform has no official pre-commit hook; run it as a `repo: local` hook. It validates manifests against the schemas of the target Kubernetes version. Pass the project's version; `-strict` rejects unknown fields:
 
-```json
-{ "name": "kubeconform", "cmd": ["kubeconform", "-strict", "-summary", "-kubernetes-version", "1.33.0", "-ignore-missing-schemas", "k8s/"] }
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: kubeconform
+        name: kubeconform
+        entry: kubeconform -strict -summary -kubernetes-version 1.33.0 -ignore-missing-schemas
+        language: system
+        files: ^k8s/.*\.ya?ml$
 ```
 
-- For Kustomize, validate the rendered overlay: `["sh", "-c", "kubectl kustomize overlays/prod | kubeconform -strict -kubernetes-version 1.33.0 -"]`, one entry per overlay that ships.
+**Existing violations:** none; kubeconform has no baseline, and pre-commit passes it the changed manifests only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed.
+
+- Point `files` at the manifest directory. For Kustomize, validate the rendered overlay instead: `entry: sh -c 'kubectl kustomize overlays/prod | kubeconform -strict -kubernetes-version 1.33.0 -'` with `pass_filenames: false`, one hook per overlay that ships.
 - CRDs (cert-manager, Argo, Prometheus) need schemas: add `-schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'` instead of skipping them.
 - kubeconform checks structure, not policy. Security rules (probes, security contexts) are enforced by the cluster's Pod Security admission or a policy engine the project already runs.

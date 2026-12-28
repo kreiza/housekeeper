@@ -1,0 +1,79 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 67a4307..157f391 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
+ - `DELETE /api/articles/:slug` - Delete article
+ - `POST /api/articles/:slug/comments` - Add comment
+ - `GET /api/articles/:slug/comments` - Get comments
++- `PUT /api/articles/:slug/comments/:id` - Update comment
+ - `DELETE /api/articles/:slug/comments/:id` - Delete comment
+ - `POST /api/articles/:slug/favorite` - Favorite article
+ - `DELETE /api/articles/:slug/favorite` - Unfavorite article
+@@ -158,7 +159,7 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
+ - `articles.FindOneArticle`, `FindOneComment`, `FindManyArticle`, `GetArticleFeed` (`articles/models.go`): article and comment lookups and lists.
+ - `articles.BatchGetFavoriteCounts`, `BatchGetFavoriteStatus` (`articles/models.go`): favorite data for a list, without a query per row.
+ - `articles.GetArticleUserModel` (`articles/models.go`): convert a `users.UserModel` for author and favorite checks.
+-- Ownership check (`articles/routers.go:121`, `ArticleUpdate`): the best inline copy. It is repeated in three handlers (gap G4); extract it rather than copy it a fourth time.
++- `isAuthor` (`articles/routers.go`): the ownership check for article and comment handlers; the handler writes its own 403.
+ - `common.TestDBInit`, `TestDBFree`, `HeaderTokenMock` (`common/`): test database and auth header.
+ 
+ Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
+diff --git a/docs/architecture/api.md b/docs/architecture/api.md
+index bc7d36b..26903c6 100644
+--- a/docs/architecture/api.md
++++ b/docs/architecture/api.md
+@@ -28,7 +28,7 @@ Enforced by: nothing. The depguard layering rule in the pack separates layers by
+ - Handlers read the current user with `c.MustGet("my_user_model").(users.UserModel)`.
+ - Errors use `common.NewError*` and the RealWorld body. Codes: 401 bad or missing credentials, 403 not the owner, 404 not found, 409 duplicate, 422 validation or database error.
+ - Request bodies are bound by a validator struct. `Nullable` fields carry "absent vs null" for updates. Use `errs.MarkInvalidFields` for wrong-typed values.
+-- Ownership checks (`AuthorID != ArticleUserModel.ID` then 403) are written inline in each handler. A new handler that changes an article or comment repeats the check until it is extracted (gap G4).
++- Ownership checks call `isAuthor(c, authorID)` (`articles/routers.go`), then the handler writes its own 403. A new handler that changes an article or comment uses it.
+ - Persistence is active-record style: model methods call `common.GetDB()`. Nothing is injected, and there is no repository or service layer. New code puts queries in `models.go`, never in a handler, and does not add a third place for them.
+ - A handler that only calls one model function with no rules may do so directly (the thin-CRUD relax). `UsersRegistration`, `UserUpdate` and `ArticleUpdate` hold rules and are known placement debt (G1).
+ - Naming follows the codebase: `GetX` getters and `my_user_id` locals exist. Don't rename them as a drive-by (consistency debt, G7).
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 0126302..3557ab0 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -33,14 +33,6 @@ Next id: G11
+ - **Area or risk:** low risk
+ - **Found:** 2026-12-27, setup
+ 
+-### G4: Ownership check copied in each handler
+-
+-- **Where:** `articles/routers.go:121-126` (`ArticleUpdate`), `:201-206` (`ArticleDelete`), `:286-291` (`ArticleCommentDelete`)
+-- **What's wrong:** the same "load my user, convert, compare `AuthorID`, 403" block is written three times. A new handler can forget it.
+-- **Suggested change:** one helper, such as `isAuthor(c, authorID)`, in `articles/`, used by all three. Review it with the auth reviewer.
+-- **Area or risk:** auth
+-- **Found:** 2026-12-27, setup
+-
+ ### G5: Persistence is global and has no unit of work
+ 
+ - **Where:** `users/models.go`, `articles/models.go` (every function calls `common.GetDB()`), `common/database.go:116`
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 97a4a3e..c949c76 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -19,7 +19,7 @@
+ ## Who may do what
+ 
+ - Identity comes from the JWT (`id` claim, HS256), checked in `users/middlewares.go`. It sets `my_user_id` and `my_user_model` on the context.
+-- Permissions are checked in the handlers: only the author may change or delete an article (`ArticleUpdate`, `ArticleDelete`) or a comment (`ArticleCommentDelete`); any authenticated user may follow, favorite and comment.
++- Permissions are checked in the handlers: only the author may change or delete an article (`ArticleUpdate`, `ArticleDelete`) or a comment (`ArticleCommentUpdate`, `ArticleCommentDelete`), all through `isAuthor`; any authenticated user may follow, favorite and comment.
+ - There are no roles. Routes are open or need a user, set by their group in `hello.go`.
+ 
+ ## Rules
+diff --git a/docs/flows/authentication.md b/docs/flows/authentication.md
+index fe20372..41a3cd2 100644
+--- a/docs/flows/authentication.md
++++ b/docs/flows/authentication.md
+@@ -26,7 +26,7 @@ Terminal states: rejected (401), token expired.
+ - Routes that need a user sit after `AuthMiddleware(true)` in `hello.go`. Group order matters.
+ - Registration conflicts return 409 for a taken username or email, including the race the unique index catches (`gorm.ErrDuplicatedKey`).
+ - `my_user_model` is a zero user (ID 0) when no valid token was sent on an `AuthMiddleware(false)` route. Handlers behind `(false)` must not treat that as a real user.
+-- Only the owner changes or deletes an article or comment (checked in each handler, G4).
++- Only the owner changes or deletes an article or comment (checked with `isAuthor`).
+ 
+ ## Idempotency and retries
+ 

@@ -68,21 +68,30 @@ detect:
 
 - If the project already has repositories (e.g. per-aggregate interfaces in a clean-architecture layout), follow them: add methods that return materialised results or DTOs, not `IQueryable`. Don't rip them out as a drive-by.
 - Tracking queries are right when the same unit of work modifies the entities. `AsNoTracking` there makes `SaveChanges` do nothing.
-- Runtime `MigrateAsync()` at startup is acceptable for single-instance apps, demos and tests (9+ takes a database lock). Record the decision in the project profile. `EnsureCreated` is fine for throwaway test databases and SQLite in-memory tests.
+- Runtime `MigrateAsync()` at startup is acceptable for single-instance apps, demos and tests (9+ takes a database lock). If the human chooses it, record that in a decision record (`docs/decisions/`). `EnsureCreated` is fine for throwaway test databases and SQLite in-memory tests.
 - Dapper alongside EF is fine for heavy read queries if the project already uses it. Same layering rule, same parameterisation rule.
 
 ## Checks
 
-**Layering:** the csharp pack's ArchUnitNET rule already forbids `Microsoft.EntityFrameworkCore`, every `DbContext` subclass (by type, whatever its name), `*Repository` types (generic ones included) and the project's `Data`/`Persistence`/`Repositories` namespaces (entities included) in transport. Don't add a second rule.
+**Pending model changes** (EF 8+), as a `repo: local` hook. It fails when the model has changed but no migration was added. It needs the `dotnet-ef` local tool (`dotnet new tool-manifest && dotnet tool install dotnet-ef`, then commit `dotnet-tools.json`). The startup project needs `Microsoft.EntityFrameworkCore.Design`.
 
-**Pending model changes, plain** (EF 8+). Fails when the model has changed but no migration was added. It needs the `dotnet-ef` local tool (`dotnet new tool-manifest && dotnet tool install dotnet-ef`, then commit `dotnet-tools.json`). The startup project needs `Microsoft.EntityFrameworkCore.Design`.
-
-```json
-{ "name": "ef-pending-model-changes", "cmd": ["dotnet", "ef", "migrations", "has-pending-model-changes", "--project", "src/MyApp.Api"] }
+```yaml
+  - repo: local
+    hooks:
+      - id: ef-pending-model-changes
+        name: EF pending model changes
+        entry: dotnet ef migrations has-pending-model-changes --project src/MyApp.Api
+        language: system
+        pass_filenames: false
+        types: [c#]
 ```
+
+**Existing violations:** none; the hook checks the whole model, so it must pass today. If it doesn't, add the missing migration first. `EF1002` follows the csharp pack's `.editorconfig` severities.
 
 - Exits 0 with "No changes have been made to the model since the last migration." Otherwise it exits 1 with "Changes have been made to the model since the last migration. Add a new migration."
 - Add `--startup-project src/MyApp.Api` when the `DbContext` lives in another project (`--project src/MyApp.Infrastructure`). CI runs `dotnet tool restore` first.
 - It builds the project and compares the model with the snapshot; it doesn't open a database connection, unless the provider configuration itself connects (e.g. Pomelo's `ServerVersion.AutoDetect(connectionString)`).
 
-**Raw-SQL injection:** `EF1002` comes with the EF Core package and lands in the csharp pack's Roslyn SARIF ratchet. Fix new hits with `FromSql`/`ExecuteSql`. Suppress one only with a comment naming the trusted fragment.
+**Layering:** the backend-service pack's ArchUnitNET rule already forbids `Microsoft.EntityFrameworkCore`, every `DbContext` subclass (by type, whatever its name), `*Repository` types (generic ones included) and the project's `Data`/`Persistence`/`Repositories` namespaces (entities included) in transport. Don't add a second rule.
+
+**Raw-SQL injection:** `EF1002` comes with the EF Core package and fails the csharp pack's `dotnet-build` hook. Fix new hits with `FromSql`/`ExecuteSql`. Suppress one only with a comment naming the trusted fragment.

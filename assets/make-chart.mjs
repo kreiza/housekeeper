@@ -1,5 +1,5 @@
-// Renders assets/benchmark-{light,dark}.svg from the blind-judge totals in bench/results/REPORT.md.
-// Run after a new benchmark round: node assets/make-chart.mjs
+// Renders assets/benchmark-{light,dark}.svg from the blind-judge totals in a benchmark REPORT.md
+// (default bench/results-1.3/REPORT.md). Run after a new benchmark round: node assets/make-chart.mjs [report-url]
 import { readFileSync, writeFileSync } from "node:fs";
 
 const ROWS = [
@@ -20,7 +20,8 @@ const THEMES = {
 function totals(report) {
   const t = {};
   for (const line of report.split("\n")) {
-    const m = line.match(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/);
+    // 1.2 format "| k | w | l | t |", or 1.3 format "| k | w / l / t | ... |" (first column: this version vs without)
+    const m = line.match(/^\| (\w+) \| (\d+) \| (\d+) \| (\d+) \|$/) ?? line.match(/^\| (\w+) \| (\d+) \/ (\d+) \/ (\d+) \|/);
     if (!m || !ROWS.some(([k]) => k === m[1])) continue;
     const r = (t[m[1]] ??= [0, 0, 0]);
     for (let i = 0; i < 3; i++) r[i] += Number(m[i + 2]);
@@ -58,7 +59,7 @@ function svg(t, c) {
   return out.join("\n") + "\n";
 }
 
-const t = totals(readFileSync(new URL("../bench/results/REPORT.md", import.meta.url), "utf8"));
+const t = totals(readFileSync(new URL(process.argv[2] ?? "../bench/results-1.3/REPORT.md", import.meta.url), "utf8"));
 for (const [name, c] of Object.entries(THEMES)) {
   writeFileSync(new URL(`./benchmark-${name}.svg`, import.meta.url), svg(t, c));
 }

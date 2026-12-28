@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { loadPacks, detectPacks } from "../plugins/housekeeper/skills/clean-init/scripts/packs.mjs";
+import { loadPacks, detectPacks } from "../scripts/packs.mjs";
 import { detect, detectIds } from "./helpers/temp-repo.mjs";
 
 const packsDir = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));

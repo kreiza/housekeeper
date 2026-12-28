@@ -81,16 +81,31 @@ detect:
 ## When not to
 
 - Small internal APIs may keep handlers as lambdas in `Program.cs`, as long as each lambda only calls a service.
-- Thin CRUD endpoints that call a repository directly (backend-service "Relax"): record each one in the project profile (`.housekeeper/`). Accept exactly that type by adding its full name to the store's `Violations` in the same PR (see the csharp pack), and review the store diff. Don't loosen the rule for it.
+- Thin CRUD endpoints that call one repository method directly (backend-service "Relax"; never the `DbContext` or LINQ queries in the endpoint): list each one in the component doc's Conventions. Accept exactly that type by adding its full name to the store's `Violations` in the same PR (see the backend-service pack), and review the store diff. Don't loosen the rule for it.
 - If clients already depend on an error envelope, keep it in the exception handler instead of switching to `ProblemDetails`.
 - `IOptions<T>` is fine everywhere when the settings never reload. Reading a single value straight from `IConfiguration` in `Program.cs` during wiring is fine too.
 - Long-lived `HttpClient` with `SocketsHttpHandler { PooledConnectionLifetime = ... }` is the documented alternative to the factory, and the right choice when the app needs cookies.
 
 ## Checks
 
-**Layering:** the csharp pack's ArchUnitNET rule already treats `*Controller`/`*Endpoints` types and `Controllers`/`Endpoints` namespaces as transport. Don't add a second rule.
+The csharp pack's hooks cover ASP.NET Core; add no second hook. Its `dotnet-build` hook fails on the `ASP` analyzers (`ASP0000` and the rest), which ship with the Web SDK, and its `dotnet-test` hook runs the service-graph smoke test below:
 
-**Service-graph smoke test, plain** (`dotnet test`, in the csharp pack's single `archunit` entry). `WebApplicationFactory` runs the app in Development, so building its services runs scope and graph validation and fails on a captive dependency.
+```yaml
+  - repo: local
+    hooks:
+      - id: dotnet-test   # the csharp pack's hook
+        name: dotnet test
+        entry: dotnet test --project tests/MyApp.ArchTests
+        language: system
+        pass_filenames: false
+        types: [c#]
+```
+
+**Existing violations:** `ASP` rules follow the csharp pack's `.editorconfig` severities. The smoke test has none: it must pass today.
+
+**Layering:** the backend-service pack's ArchUnitNET rule already treats `*Controller`/`*Endpoints` types and `Controllers`/`Endpoints` namespaces as transport. Don't add a second rule.
+
+**Service-graph smoke test.** `WebApplicationFactory` runs the app in Development, so building its services runs scope and graph validation and fails on a captive dependency.
 
 ```csharp
 // tests/MyApp.ArchTests (package Microsoft.AspNetCore.Mvc.Testing)
@@ -105,13 +120,7 @@ public class StartupTests
 }
 ```
 
-```json
-{ "name": "archunit", "cmd": ["dotnet", "test", "--project", "tests/MyApp.ArchTests"] }
-```
-
-- This is the csharp pack's entry: keep `StartupTests` in the arch-test project so the one `dotnet test --project` run covers both.
+- Keep `StartupTests` in the project the `dotnet-test` hook runs, so one `dotnet test --project` run covers it.
 - On .NET 10+ the Web SDK makes the top-level `Program` class public for tests. On .NET 8–9, add `public partial class Program;` at the end of `Program.cs`.
 - Replace infrastructure the host can't reach in tests (database, broker) with `WithWebHostBuilder(b => b.ConfigureServices(...))`. Graph validation still runs.
 - Validation only sees constructor-injected registrations. A factory lambda (`sp => new Cache(sp.GetRequiredService<AppDbContext>())`) hides the dependency from it.
-
-**ASP.NET Core analyzers** (`ASP0000` and the rest of the `ASP` series) ship with the Web SDK and land in the csharp pack's Roslyn SARIF ratchet. No extra entry is needed.

@@ -1,0 +1,41 @@
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index ce594d1..be7ebcd 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -7,11 +7,19 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
+ 
+-Next id: G3
++Next id: G4
++
++### G3: Tag length is checked only in the API
++
++- **Where:** `backend/app/models.py` (`normalize_tags`), `item.tags` column
++- **What's wrong:** the 10-tag limit has a database CHECK (`ck_item_tags_max`), but the 1-30 character rule per tag is only in the Pydantic validator, because Postgres doesn't allow a subquery in a CHECK.
++- **Suggested change:** if tags are ever written outside the API, add an immutable SQL function that checks element lengths and use it in a CHECK.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, work
+ 
+ ### G1: Route handlers run queries inline
+ 
+-- **Where:** `backend/app/api/routes/items.py` (`read_items`, `read_item`, `update_item`, `delete_item`), `backend/app/api/routes/users.py` (`read_users`, `update_user`, `delete_user`, `register_user`, and others), `backend/app/api/routes/login.py`, `backend/app/api/routes/private.py`. About 35 call sites in total.
++- **Where:** `backend/app/api/routes/items.py` (`read_item`, `update_item`, `delete_item`), `backend/app/api/routes/users.py` (`read_users`, `update_user`, `delete_user`, `register_user`, and others), `backend/app/api/routes/login.py`, `backend/app/api/routes/private.py`. About 35 call sites in total.
+ - **What's wrong:** handlers call `session.exec`, `session.get`, `session.add`, `session.commit` and `select(...)` themselves. The backend-service pack says transport code never touches the session or the query API; `crud.py` is the data-access module. The Relax line for thin CRUD doesn't apply, because these are inline queries, not one repository call.
+ - **Suggested change:** move each query into a `crud.py` function, one route at a time, and keep the handler to the permission check and the response. `clean-audit` can plan the order. New code goes in `crud` and doesn't follow the existing handlers.
+ - **Area or risk:** auth (the item ownership checks sit in these handlers)
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 094dfa8..8da7620 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -29,8 +29,9 @@ Critical flows have their own docs: [login-session](../flows/login-session.md) a
+ | What | Path | Use it for |
+ |---|---|---|
+ | `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Session and auth in every route. Never build a `Session` in a handler. |
+-| `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | Data access. Add new queries here, with keyword-only arguments. |
++| `crud.create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item`, `get_items` | `backend/app/crud.py` | Data access. Add new queries here, with keyword-only arguments. `get_items` lists items by owner and tag, with the count. |
+ | Table and schema models | `backend/app/models.py` | `*Base`, `*Create`, `*Update`, `*Public` for each table. One file, on purpose. |
++| `Tags`, `normalize_tag` | `backend/app/models.py` | The validated tag list (trimmed, lowercased, de-duplicated, sorted, 1-30 characters, at most 10) and the single-tag normalizer used for the `tag` filter. |
+ | `settings` | `backend/app/core/config.py` | All configuration. Add new env vars here; don't read `os.environ`. |
+ | `get_password_hash`, `verify_password`, `create_access_token`, `ALGORITHM` | `backend/app/core/security.py` | All password and JWT work. |
+ | `engine`, `init_db` | `backend/app/core/db.py` | The engine and first-superuser seeding. Used by `deps.py` and the scripts only. |

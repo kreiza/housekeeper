@@ -1,0 +1,1191 @@
+From 66f5ee53e32199819292d7ef1c06c6e2013364a4 Mon Sep 17 00:00:00 2001
+From: bench <bench@example.invalid>
+Date: Sun, 27 Dec 2026 18:05:01 -0500
+Subject: [PATCH] housekeeper 1.3 setup
+
+---
+ .claude/agents/architecture-reviewer.md |  42 +++++++
+ .claude/agents/auth-reviewer.md         |  50 +++++++++
+ .claude/agents/migrations-reviewer.md   |  46 ++++++++
+ .claude/settings.json                   |  15 +++
+ .eslintrc.json                          |  16 +++
+ AGENTS.md                               |  78 +++++++++++++
+ CLAUDE.md                               |   1 +
+ GEMINI.md                               |   1 +
+ docs/architecture/api.md                |  41 +++++++
+ docs/architecture/gaps.md               |  90 +++++++++++++++
+ docs/architecture/overview.md           |  40 +++++++
+ docs/architecture/security.md           |  32 ++++++
+ docs/architecture/testing.md            |  31 ++++++
+ docs/conventions/backend-service.md     | 141 ++++++++++++++++++++++++
+ docs/conventions/docker.md              |  74 +++++++++++++
+ docs/conventions/express.md             |  87 +++++++++++++++
+ docs/conventions/principles.md          |  44 ++++++++
+ docs/conventions/prisma.md              |  37 +++++++
+ docs/conventions/typescript.md          | 106 ++++++++++++++++++
+ docs/flows/auth-session.md              |  44 ++++++++
+ 20 files changed, 1016 insertions(+)
+ create mode 100644 .claude/agents/architecture-reviewer.md
+ create mode 100644 .claude/agents/auth-reviewer.md
+ create mode 100644 .claude/agents/migrations-reviewer.md
+ create mode 100644 .claude/settings.json
+ create mode 100644 AGENTS.md
+ create mode 100644 CLAUDE.md
+ create mode 100644 GEMINI.md
+ create mode 100644 docs/architecture/api.md
+ create mode 100644 docs/architecture/gaps.md
+ create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/security.md
+ create mode 100644 docs/architecture/testing.md
+ create mode 100644 docs/conventions/backend-service.md
+ create mode 100644 docs/conventions/docker.md
+ create mode 100644 docs/conventions/express.md
+ create mode 100644 docs/conventions/principles.md
+ create mode 100644 docs/conventions/prisma.md
+ create mode 100644 docs/conventions/typescript.md
+ create mode 100644 docs/flows/auth-session.md
+
+diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
+new file mode 100644
+index 0000000..9e59a0f
+--- /dev/null
++++ b/.claude/agents/architecture-reviewer.md
+@@ -0,0 +1,42 @@
++---
++name: architecture-reviewer
++description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review whether a change fits this repository's structure. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
++3. The component doc for each component the change touches: `docs/architecture/api.md` (everything under `src/`). `e2e/` has no component doc; see `docs/architecture/testing.md`.
++4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
++5. `docs/decisions/`: choices made on purpose. A change that follows a decision is not a finding.
++
++## Checklist
++
++- **Placement:** is new code in the layer or module its component doc says (controllers parse and call one service, services hold rules and Prisma calls, mappers shape responses, `src/prisma/` holds the schema)? Does each new dependency point in an allowed direction? Does a controller import Prisma or run a query?
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has (`prisma-client`, `HttpException`, `auth.*`, `generateToken`, the mappers, `profileMapper`, `prismaMock`)? Search by name and by concept before reporting.
++- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it (a repository layer for one feature, a `BaseController`)?
++- **Duplication:** is a rule (the user `select`, an ownership check, the `following` mapping, a status code mapping) now in two places? Does a sibling's inline copy get copied again rather than extracted (G8)?
++- **Express 4:** does every new async handler forward errors with `try/catch` → `next(error)`?
++- **Errors:** do services throw `HttpException` (never set a status or take `req`/`res`), and does the one error middleware stay the only place that maps them?
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry? Does it copy a pattern that `gaps.md` lists as debt (`any` payloads, no validation, a default secret)?
++- **Docs:** if the change adds a component, layer, shared module, route or flow step, does it update the matching doc?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches (`express.md`, `typescript.md`, `prisma.md`, `docker.md`), and the project's existing patterns where they differ?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks a component doc's dependency rule, duplicates a rule, or contradicts a decision. Everything else is non-blocking. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: src/app/routes/tag/tag.controller.ts:12: the controller calls prisma.tag.findMany directly; controllers call services only. Move the query into tag.service.ts and call it.
++2. non-blocking: docs/architecture/overview.md: the new src/app/routes/comment/ folder is missing from "Where things live".
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
+new file mode 100644
+index 0000000..2c8975c
+--- /dev/null
++++ b/.claude/agents/auth-reviewer.md
+@@ -0,0 +1,50 @@
++---
++name: auth-reviewer
++description: Reviews a plan or diff that touches auth (src/app/routes/auth/auth.ts, auth.service.ts, token.utils.ts, and the ownership checks in article.service.ts and profile.service.ts). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **auth** in this repository: `src/app/routes/auth/auth.ts`, `src/app/routes/auth/auth.service.ts` and `src/app/routes/auth/token.utils.ts`, plus the named functions in mixed files: `updateArticle`, `deleteArticle`, `deleteComment` in `src/app/routes/article/article.service.ts`, `followUser` and `unfollowUser` in `src/app/routes/profile/profile.service.ts`, and the `UnauthorizedError` branch of the error middleware in `src/main.ts`. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/auth-session.md`: the states, transitions and invariants this area must keep.
++3. `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++4. `docs/architecture/gaps.md`: G1 (secret fallback), G3 (no validation), G8 (repeated ownership check) and G9 (token lifetime) are known. Say whether the change makes one worse or fixes it; don't report it again.
++5. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed code and the code that calls it.
++
++## Checklist
++
++- Are passwords hashed with bcrypt (or argon2id) before they are stored, and does no response, log line or error message contain a password, a hash, a token or `JWT_SECRET`? Note that bcrypt reads at most 72 bytes of input.
++- Does every new or changed route that returns or changes private data use `auth.required`, and does it take the user id from `req.auth?.user?.id` and never from the body, query or params?
++- Does every write on an article, comment, profile or user check that the caller owns the row (compare to the author or user id, 403 on mismatch), and is the row looked up by an id the caller can't spoof? Look for IDOR: a route that takes a slug or id and changes it with no owner check.
++- Does a new `auth.optional` route grant a signed-in caller nothing a public reader couldn't already read, except their own flags (`favorited`, `following`)?
++- Is the JWT algorithm still pinned (`algorithms: ['HS256']`), signed and verified with the same secret, with `expiresIn` set? Is no algorithm read from the token header?
++- Does the change add or keep a default for `JWT_SECRET` or any other secret? A new default is blocking. The existing `'superSecret'` fallback is G1.
++- Is any token, key or hash compared with `===` where a constant-time comparison is needed? (bcrypt's `compare` and `jsonwebtoken` already are.)
++- Are random values (reset codes, ids) from a cryptographic source, not `Math.random`?
++- Do login and registration errors avoid revealing whether an email or username exists beyond what the RealWorld spec requires (login says `email or password is invalid` for both cases)?
++- Is a new login, reset or verification endpoint rate-limited, or is the missing limit named in `gaps.md`?
++- Does the change add another ownership check of the same kind inline instead of using one shared helper (G8)?
++- Does the change keep Prisma calls in services, not in controllers, and `select` only the fields returned (never `password`)?
++- Does every invariant in `docs/flows/auth-session.md` still hold after the change?
++- Is each new transition listed in the flow doc, or does the change update the doc?
++- Do the tests cover the new behaviour: the forbidden path (another user's resource gives 403), expired and tampered tokens, a missing token on `auth.required` (401), and the failure paths of login and registration?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: src/app/routes/article/article.service.ts:410: deleteComment removes the comment by id without checking that the caller wrote it, so any signed-in user can delete any comment. Compare the comment's author id to the caller before deleting and return 403.
++2. non-blocking: src/app/routes/auth/auth.service.ts:120: the same user select appears a fifth time; reuse the shared projection (G8).
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
+new file mode 100644
+index 0000000..c858da6
+--- /dev/null
++++ b/.claude/agents/migrations-reviewer.md
+@@ -0,0 +1,46 @@
++---
++name: migrations-reviewer
++description: Reviews a plan or diff that touches migrations (src/prisma/migrations/** and src/prisma/schema.prisma). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **migrations** in this repository: `src/prisma/migrations/**` (Prisma Migrate SQL files and `migration_lock.toml`) and `src/prisma/schema.prisma`. A change to the schema needs a matching migration. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/conventions/prisma.md`: the Prisma 4.16 rules for migrations (`migrate dev` locally, `migrate deploy` in production, never edit an applied migration).
++3. `docs/architecture/gaps.md`: G5 (Prisma 4.16) is known.
++4. `docs/decisions/`: an exception recorded there is not a finding.
++
++Then read the changed SQL and the models that changed with it.
++
++## Checklist
++
++- Does every change to `schema.prisma` come with a new directory under `src/prisma/migrations/`, and does the SQL match the schema change? Prisma Migrate has no down step, so does the PR say how a bad migration is reversed (a forward fix, or a restore)?
++- Is no applied migration edited, renamed or deleted? A fix is a new migration after the latest one.
++- Is the history linear: the new directory sorts after the current latest, and `migration_lock.toml` still names `postgresql`?
++- Was the generated SQL reviewed, not committed raw? Look for spurious `DROP`s, a rename generated as drop plus add (data loss), missing defaults, and unnamed constraints.
++- Does dropping or renaming a column or table, narrowing a type, or adding `NOT NULL` to a populated column come with a backfill and a plan for existing rows (`users`, `articles`, `comments` all hold production data)?
++- On a large table, is a new index built without blocking writes (`CREATE INDEX CONCURRENTLY`, outside a transaction), and are `NOT NULL` and foreign keys staged (nullable, backfill, then constrain) rather than done in one lock?
++- Is a data backfill separate from the schema change, batched, safe to re-run, and written in plain SQL rather than through the application's models?
++- Does the change state which ships first: the schema (expand) before code that uses it, or code first, then a contract step (drop) after no running code reads the old shape? Mid-rollout, do old and new code both work against the new schema?
++- Do defaults and constraints live in the database (`@unique`, `@default`, foreign keys, named constraints), not only in the services? Unique fields like `email`, `username` and `slug` stay unique.
++- Does the deploy path use `prisma migrate deploy`, and does no script, Dockerfile or CI step run `db push`, `migrate dev` or `migrate reset` against a shared database?
++- Does the seed (`src/prisma/seed.ts`) still run against the changed schema?
++- Do the tests and mocks that use the changed models still match the new fields?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: src/prisma/migrations/20261201120000_rename_bio/migration.sql:3: the rename is generated as DROP COLUMN "bio" plus ADD COLUMN "about", so every user's bio is lost. Use ALTER TABLE ... RENAME COLUMN, and update the services in a second step.
++2. non-blocking: src/prisma/migrations/20261201120000_rename_bio/migration.sql:1: no note on deploy order. State that this ships after the code that reads both names.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..9592ae9
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,15 @@
++{
++  "permissions": {
++    "ask": [
++      "Edit(/src/app/routes/auth/auth.ts)",
++      "Edit(/src/app/routes/auth/auth.service.ts)",
++      "Edit(/src/app/routes/auth/token.utils.ts)",
++      "Edit(/src/prisma/migrations/**)",
++      "Edit(/src/prisma/schema.prisma)"
++    ],
++    "deny": [
++      "Read(/.env*)",
++      "Edit(/.env*)"
++    ]
++  }
++}
+diff --git a/.eslintrc.json b/.eslintrc.json
+index 04e28f7..e1aefcc 100644
+--- a/.eslintrc.json
++++ b/.eslintrc.json
+@@ -8,6 +8,22 @@
+       "extends": ["plugin:@nx/typescript"],
+       "rules": {}
+     },
++    {
++      "files": ["src/app/routes/routes.ts", "src/app/routes/**/*.controller.ts"],
++      "rules": {
++        "no-restricted-imports": [
++          "error",
++          {
++            "patterns": [
++              {
++                "group": ["@prisma/client", "@prisma/client/*", "**/prisma/**", "**/prisma-client"],
++                "message": "Controllers call services; only services use Prisma."
++              }
++            ]
++          }
++        ]
++      }
++    },
+     {
+       "files": ["*.js", "*.jsx"],
+       "extends": ["plugin:@nx/javascript"],
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..3f791c7
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,78 @@
++<!-- housekeeper:start -->
++## housekeeper
++
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++
++### Rules
++
++- Search before adding: name the existing code you reuse, or say why there's none.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows.
++- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
++- Keep one rule in one place, but don't merge code that only looks alike.
++- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
++- Before editing a sensitive area, run its reviewer on the plan.
++- Run the checks before saying a change is done.
++- Update the docs in the same change when structure, shared code or flows change.
++- Comments say why, not what. No commented-out code.
++
++### Map
++
++- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
++- `docs/architecture/api.md`: layers, allowed dependencies and conventions of the `api` component (`src/`).
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
++- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
++- `docs/flows/auth-session.md`: states, transitions and invariants of register, login and the token.
++- `docs/decisions/`: deliberate choices that look wrong. Read before "fixing" one (none yet).
++- `docs/conventions/`: the idioms for each technology in the stack.
++- `README.md`: how to run the project and the RealWorld spec it implements.
++- `.claude/agents/auth-reviewer.md`, `.claude/agents/migrations-reviewer.md`: review plans and diffs that touch those areas.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
++
++### Reuse map
++
++- `prisma` (`src/prisma/prisma-client.ts`): the one `PrismaClient`. Import it in services; never `new PrismaClient()`.
++- `HttpException` (`src/app/models/http-exception.model.ts`): the error services throw. Use it for every 4xx.
++- `auth.required`, `auth.optional` (`src/app/routes/auth/auth.ts`): route-level JWT checks. Identity is `req.auth?.user?.id`.
++- `generateToken` (`src/app/routes/auth/token.utils.ts`): issues a JWT for a user id.
++- `articleMapper`, `authorMapper` (`src/app/routes/article/`): shape article and author rows for responses.
++- `profileMapper` (`src/app/routes/profile/profile.utils.ts`): shapes a user as a profile with `following`. Use it instead of repeating `followedBy.some(...)`.
++- `prismaMock` (`src/tests/prisma-mock.ts`): deep mock of the Prisma client for service tests.
++- Block to extract: the user `select: { id, email, username, bio, image }` in `auth.service.ts` and the find-article-and-check-owner block in `updateArticle`/`deleteArticle` (`article.service.ts`). Move it into one helper rather than copying it again (gap G8).
++
++Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
++
++### Stack
++
++- `TypeScript 5.2`: `docs/conventions/typescript.md`
++- `Express 4.18`: `docs/conventions/express.md`
++- `Prisma 4.16` (PostgreSQL): `docs/conventions/prisma.md` (researched for 4.x)
++- `Docker` (Nx-generated Dockerfile): `docs/conventions/docker.md`
++- `Backend service` layering: `docs/conventions/backend-service.md`
++- Principles for all code: `docs/conventions/principles.md`
++- Also in use, no conventions file: Nx 17.2, Jest 29 with `jest-mock-extended`, esbuild, `bcryptjs`, `express-jwt`, `jsonwebtoken`.
++
++### Sensitive areas
++
++- `auth`: `src/app/routes/auth/auth.ts`, `auth.service.ts`, `token.utils.ts`; functions `src/app/routes/article/article.service.ts:updateArticle`, `deleteArticle`, `deleteComment`, `src/app/routes/profile/profile.service.ts:followUser`, `unfollowUser`, and the `UnauthorizedError` branch in `src/main.ts`. Reviewer `auth-reviewer`; flow `docs/flows/auth-session.md`.
++- `migrations`: `src/prisma/migrations/**`, `src/prisma/schema.prisma`. Reviewer `migrations-reviewer`.
++
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
++
++### Checks
++
++Run from the repo root. Nothing runs on commit: no pre-commit config, git hook or CI step. Run these before saying a change is done.
++- `npx eslint <changed .ts files>`: existing errors are tracked as G6 (33 today), so fix none out of scope but add none. It includes the rule that keeps controllers away from Prisma.
++- `npx tsc --noEmit -p tsconfig.app.json`: passes today; keep it passing.
++- `npx prisma validate`: passes today; run it after any `schema.prisma` change.
++- `npx jest -c jest.config.ts` (or `npm test`): `auth.service.test.ts` fails 7 tests today (G7); everything else passes.
++
++### Skills
++
++- Planning, writing or changing code: load `clean-work`.
++- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
++- Reviewing or cleaning up existing code: load `clean-audit`.
++- A technology or version with no conventions file: load `clean-research`.
++- The stack or structure changed, or setup needs re-running: load `clean-init`.
++<!-- housekeeper:end -->
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/docs/architecture/api.md b/docs/architecture/api.md
+new file mode 100644
+index 0000000..9e7c84c
+--- /dev/null
++++ b/docs/architecture/api.md
+@@ -0,0 +1,41 @@
++# api
++
++The Express HTTP API in `src/`: routes, services and data access for users, articles, comments, tags and profiles. It is one Nx project (`project.json`, name `api`). It does not render anything, and it holds no state outside PostgreSQL.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| Entry and edge | `src/main.ts` | App creation, `cors`, body parsers, static assets, the single error middleware, `listen` | routes, `HttpException` |
++| Transport | `src/app/routes/routes.ts`, `src/app/routes/*/*.controller.ts` | Express routers: parse the request, run `auth.*`, call one service function, send JSON | services, `auth.ts`, models (types only) |
++| Services | `src/app/routes/*/*.service.ts` | Business rules, ownership checks and Prisma queries | `prisma-client`, mappers, models, `HttpException`, `token.utils` |
++| Mappers and models | `*.mapper.ts`, `profile.utils.ts`, `*.model.ts`, `user-request.d.ts` | Response shaping and types | models |
++| Data | `src/prisma/` | `schema.prisma`, `migrations/`, `prisma-client.ts`, `seed.ts` | nothing in `src/app` |
++
++Services own data access. The project has no repository layer, and its services consistently call Prisma, which the backend-service `Relax` rule allows. Don't add a repository module for one feature.
++
++Never:
++- A controller imports `@prisma/client` or `src/prisma/**`, or runs a query.
++- A service takes `req`/`res` or sets an HTTP status itself. It throws `HttpException`.
++- Anything under `src/app` is imported by `src/prisma/` (except `seed.ts`, a script).
++
++Enforced by: the `no-restricted-imports` override for `src/app/routes/routes.ts` and `*.controller.ts` in `.eslintrc.json` (run `npx eslint <files>`). Nothing enforces the other two rules.
++
++## Conventions
++
++- **Express 4:** handlers are `async` with `try { ... } catch (error) { next(error); }`. This is required on 4.x, not noise: a throw would hang the request.
++- **Errors:** `throw new HttpException(<status>, { errors: { <field>: ['<message>'] } })` for validation (422), `403` for not-the-owner and for bad credentials, `404` for a missing row. The error middleware sends `err.message` as the body.
++- **Auth identity** is `req.auth?.user?.id` (`user-request.d.ts` types it). Services take the id as a plain number and treat `undefined` as anonymous on `auth.optional` routes.
++- **Ownership checks are inline in services** (`existingArticle.author.id !== id` → 403 in `updateArticle`, `deleteArticle`; the same for comments). A new write on user-owned data needs the same check.
++- **Controllers carry a JSDoc block** with `@auth`, `@route`, `@param` and `@returns` (`@auth none | required | optional`). Keep it when you add a route.
++- **Passwords:** `bcryptjs` with cost 10. Tokens: HS256 JWT, payload `{ user: { id } }`, 60-day expiry.
++- **Style:** Prettier with single quotes; ESLint `plugin:@nx/typescript`. Existing violations are tracked in [gaps.md](gaps.md); new code adds none.
++- **Debt is not a pattern:** `any` payloads, missing input validation and the `'superSecret'` fallback exist today (see gaps.md). New code validates input and gets secrets without a default.
++
++## Idioms
++
++- Express 4 async handling, thin handlers, one error middleware: see [express.md](../conventions/express.md#idioms)
++- Transport → service layering: see [backend-service.md](../conventions/backend-service.md#priorities)
++- Prisma 4 client, selects and raw SQL: see [prisma.md](../conventions/prisma.md#idioms)
++- No `any` or `as` shortcuts, awaited promises: see [typescript.md](../conventions/typescript.md#llm-anti-patterns)
++- The Dockerfile: see [docker.md](../conventions/docker.md#idioms)
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+new file mode 100644
+index 0000000..503ffa3
+--- /dev/null
++++ b/docs/architecture/gaps.md
+@@ -0,0 +1,90 @@
++# Gaps
++
++Known debt and planned changes. One entry per gap.
++
++- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
++- Delete the entry in the change that fixes it.
++- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
++- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
++
++Next id: G11
++
++### G1: JWT secret has a hard-coded fallback
++
++- **Where:** `src/app/routes/auth/auth.ts:15`, `src/app/routes/auth/auth.ts:22`, `src/app/routes/auth/token.utils.ts:4`
++- **What's wrong:** `process.env.JWT_SECRET || 'superSecret'` is read in three places. A deployment that forgets the variable signs and accepts tokens with a public secret, so anyone can forge a token for any user id.
++- **Suggested change:** read `JWT_SECRET` once at startup, fail fast when it is missing, and pass the value to `auth.ts` and `token.utils.ts`.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G2: The error middleware is untyped and leaks messages
++
++- **Where:** `src/main.ts:27-48`
++- **What's wrong:** four `@ts-ignore`s and a blanket `eslint-disable`; the 500 branch sends `err.message` of any unknown error to the client; a request whose error is falsy gets no response.
++- **Suggested change:** move it to its own module, type `HttpException` with a type guard, return a generic body on 5xx and log the error.
++- **Area or risk:** low risk (touches auth's 401 branch)
++- **Found:** 2026-12-27, setup
++
++### G3: No validation at the edge; payloads are `any`
++
++- **Where:** `src/app/routes/auth/auth.service.ts:84,151` (`userPayload: any`), `src/app/routes/article/article.service.ts` (`article: any`, `query: any`, many `(x: any)` callbacks), `src/app/routes/auth/user.model.ts:10`
++- **What's wrong:** controllers pass `req.body.*` straight to services. `login` throws a TypeError (500) when `user` is missing from the body, `updateUser` accepts any shape, and `Number(req.query.offset)` can be `NaN`.
++- **Suggested change:** add a schema library, validate body, params and query in the controllers, and give the services typed inputs.
++- **Area or risk:** auth (login, register, update) and low risk elsewhere
++- **Found:** 2026-12-27, setup
++
++### G4: No app factory; `main.ts` listens on import
++
++- **Where:** `src/main.ts:55-59`
++- **What's wrong:** the app is built and bound to a port in one module, so a test can't import the app without opening a port. HTTP behaviour has no unit-level test.
++- **Suggested change:** split `createApp()` from `listen`, then add supertest-style route tests.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G5: Prisma 4.16 is outside the maintained pack range
++
++- **Where:** `package.json` (`@prisma/client`, `prisma` `^4.16.1`), `src/prisma/schema.prisma`
++- **What's wrong:** housekeeper's Prisma pack covers 6 and 7. `docs/conventions/prisma.md` is a short researched file for 4.x and doesn't cover transactions or pool settings.
++- **Suggested change:** plan an upgrade to a supported Prisma major (the 5.0 breaking changes are listed in the conventions file), then replace the conventions file with the plugin pack.
++- **Area or risk:** migrations
++- **Found:** 2026-12-27, setup
++
++### G6: ESLint has 33 existing errors and no baseline
++
++- **Where:** `npx eslint src --ext .ts`: 33 errors, mostly `no-explicit-any`, `ban-ts-comment` and `no-unused-vars` in `src/app/routes/**` and `src/tests/**`
++- **What's wrong:** ESLint 8.48 has no bulk suppressions, so the check can't run on all files and still pass. It runs on changed files only. The config has no type-aware rules, so floating promises and misused promises aren't caught.
++- **Suggested change:** fix the 33 errors, then run ESLint on all files. Move to ESLint 9 for bulk suppressions and `recommendedTypeChecked`.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G7: Tests: `auth.service.test.ts` fails and the e2e spec is stale
++
++- **Where:** `src/tests/services/auth.service.test.ts` (7 failing tests), `e2e/src/server/server.spec.ts`
++- **What's wrong:** the failing tests expect `'[object Object]'` messages and a resolved `createUser`/`login` that now rejects. The e2e spec expects `{ message: 'Hello API' }` but `GET /` returns `{ status: 'API is running on /api' }`.
++- **Suggested change:** fix the auth tests against the current `HttpException` shape, and update or replace the e2e spec.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G8: Repeated blocks in services
++
++- **Where:** `src/app/routes/auth/auth.service.ts` (the `select: { id, email, username, bio, image }` projection five times), `src/app/routes/article/article.service.ts:466,522,601,645` (`followedBy.some(...)` instead of `profileMapper`), `src/app/routes/article/article.service.ts:292,386` (`await await`, and the same find-article-and-check-owner block in `updateArticle` and `deleteArticle`)
++- **What's wrong:** one rule (what a user response contains, who owns an article, what "following" means) is written several times and can drift.
++- **Suggested change:** one `userSelect` constant, one owner-check helper, and `profileMapper` wherever `following` is derived.
++- **Area or risk:** auth (ownership check)
++- **Found:** 2026-12-27, setup
++
++### G9: Token lifetime and login hardening
++
++- **Where:** `src/app/routes/auth/token.utils.ts:5` (`expiresIn: '60d'`), `src/app/routes/auth/auth.service.ts` (`login`, `updateUser`)
++- **What's wrong:** tokens last 60 days with no refresh or revocation, so a password change doesn't end old sessions. Login has no rate limit. `updateUser` doesn't check email or username uniqueness the way `createUser` does, so a clash surfaces as a 500. Login returns 403 for bad credentials where 401 or 422 is usual for the RealWorld spec.
++- **Suggested change:** a shorter expiry (or refresh tokens), a rate limit on `/users/login`, the uniqueness check in `updateUser`, and an agreed status for bad credentials.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G10: Dockerfile doesn't follow the docker conventions
++
++- **Where:** `Dockerfile`
++- **What's wrong:** the base is the floating `node:lts-alpine`; the image installs with `npm install -f` and copies `dist/api` without a build stage; there is no `# syntax=` line and no `.dockerignore`. It creates an `api` user and runs `chown -R` (an extra layer), but never sets `USER`, so the process runs as root.
++- **Suggested change:** pin the base tag, add a multi-stage build, set `USER api`, use `COPY --chown`, and add a `.dockerignore`.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+new file mode 100644
+index 0000000..39e5c73
+--- /dev/null
++++ b/docs/architecture/overview.md
+@@ -0,0 +1,40 @@
++# Conduit API: architecture overview
++
++An Express 4 / TypeScript / Prisma / PostgreSQL REST API implementing the RealWorld ("Conduit") spec: users, articles, comments, tags, profiles and follows. It runs as one Node process, built and served with Nx (`nx serve`, `nx build`) and shipped as a Docker image.
++
++## Components
++
++| Component | Path | What it does | Doc |
++|---|---|---|---|
++| `api` | `src/` | HTTP API, services, Prisma data access, schema and migrations | [api.md](api.md) |
++| `e2e` | `e2e/` | Jest project that starts the server and checks it answers | not documented separately; see [testing.md](testing.md) |
++
++`e2e` talks to `api` over HTTP only. `api` never depends on `e2e`.
++
++## Main data flow
++
++1. A request arrives at the Express app (`src/main.ts`), passes `cors` and the body parsers, and reaches the router mounted at `/api` (`src/app/routes/routes.ts`).
++2. A feature controller (`src/app/routes/<feature>/<feature>.controller.ts`) runs `auth.required` or `auth.optional` where the route needs identity, then calls one service function with `req.body`, `req.query` or `req.params` and `req.auth?.user?.id`.
++3. The service (`<feature>.service.ts`) applies the rules, calls Prisma through `src/prisma/prisma-client.ts`, and maps rows to the response shape with the mappers.
++4. The controller sends JSON. A thrown `HttpException` or any other error goes through `next(error)` to the one error middleware at the bottom of `src/main.ts`.
++
++Critical flows have their own docs: [auth-session](../flows/auth-session.md).
++
++## Where things live
++
++| What | Path | Use it for |
++|---|---|---|
++| `prisma` (default export) | `src/prisma/prisma-client.ts` | The one `PrismaClient`. Import it in services; never `new PrismaClient()`. |
++| `HttpException(errorCode, message)` | `src/app/models/http-exception.model.ts` | Every error a service raises. The error middleware in `main.ts` maps `errorCode` to the status. |
++| `auth.required`, `auth.optional` | `src/app/routes/auth/auth.ts` | Route-level JWT check. Identity is then `req.auth?.user?.id`. |
++| `generateToken(id)` | `src/app/routes/auth/token.utils.ts` | Issue a JWT for a user id. |
++| `articleMapper`, `authorMapper` | `src/app/routes/article/article.mapper.ts`, `author.mapper.ts` | Shape an article or author row for the response. |
++| `profileMapper` | `src/app/routes/profile/profile.utils.ts` | Shape a user row as a profile, including `following`. Use it instead of re-deriving `followedBy.some(...)`. |
++| `*.model.ts` | next to each feature | Response and input types (`User`, `RegisterInput`, `Profile`, `Article`, `Comment`). Prisma's generated types come from `@prisma/client`. |
++| `prismaMock` | `src/tests/prisma-mock.ts` | Deep mock of the Prisma client for service tests. Import it first in a test file. |
++| `src/prisma/seed.ts` | `src/prisma/` | Demo data (`@ngneat/falso`) for `prisma db seed`. |
++
++## Terms
++
++- **slug:** the URL id of an article, `slugify(title)-<authorId>`. It changes when the title changes, so it is not a stable key.
++- **demo user:** a user created with `demo: true` by the seed. The `/users` route always sets `demo: false`.
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+new file mode 100644
+index 0000000..920f4b6
+--- /dev/null
++++ b/docs/architecture/security.md
+@@ -0,0 +1,32 @@
++# Security
++
++## Trust boundaries
++
++| Boundary | Where it enters | Validated in |
++|---|---|---|
++| HTTP request body, query and params | `src/main.ts` (parsers), controllers | Only partly: `createUser` and `login` check required fields in `auth.service.ts`; other services take `any` (see gaps.md) |
++| `Authorization: Token <jwt>` or `Bearer <jwt>` | `src/app/routes/auth/auth.ts` | `express-jwt` with `algorithms: ['HS256']` and the shared secret |
++| Static files | `src/assets/` served from `main.ts` | Public by design (demo images) |
++| `DATABASE_URL`, `JWT_SECRET`, `PORT` | process environment | Not validated at startup; `JWT_SECRET` falls back to `'superSecret'` (G1) |
++
++## Secrets
++
++- Stored in: environment variables (`JWT_SECRET`, `DATABASE_URL`) and a local `.env` that `.gitignore` excludes. Never in the repo.
++- Loaded by: `process.env` reads in `src/app/routes/auth/auth.ts` and `token.utils.ts` (`JWT_SECRET`), and by Prisma (`DATABASE_URL`, `schema.prisma`). Other code receives values, not the loader.
++- Never logged, printed or sent in error reports: passwords, hashes, tokens, `JWT_SECRET`, `DATABASE_URL`. The error middleware sends `err.message` to clients, so a service must not put a secret in a thrown message.
++- Agents never read or change: `.env` and `.env.*` (denied in `.claude/settings.json`), production credentials.
++
++## Who may do what
++
++- Identity comes from: a JWT signed with `JWT_SECRET`, checked by `auth.required` / `auth.optional` in `src/app/routes/auth/auth.ts`. The handler reads `req.auth.user.id`.
++- Permissions are checked in: the services. Ownership is compared inline (`author.id !== id` → 403) in `article.service.ts` (`updateArticle`, `deleteArticle`, `deleteComment`). Never in the controllers.
++- Roles or scopes: none. A user may edit only their own profile (`/user` uses the token's id), articles and comments. Reads are public except `/user` and `/articles/feed`.
++
++## Rules
++
++- Every route that writes or reads private data uses `auth.required` and takes the user id from the token, never from the request body.
++- Every write on an article, comment or user checks the owner before changing it, with a 403 on mismatch.
++- Passwords are stored only as bcrypt hashes. A response never contains `password`; services `select` the fields they return.
++- The JWT algorithm stays pinned (`algorithms: ['HS256']`). Don't read the algorithm from the token.
++- No secret has a default in code. `JWT_SECRET` is required in production (G1 tracks the existing fallback).
++- Login errors don't reveal whether the email exists: one message for both cases.
+diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
+new file mode 100644
+index 0000000..41db099
+--- /dev/null
++++ b/docs/architecture/testing.md
+@@ -0,0 +1,31 @@
++# Testing
++
++## Running tests
++
++- All unit tests: `npx nx test api` (or `npm test`). Without Nx: `npx jest -c jest.config.ts`.
++- One file: `npx jest -c jest.config.ts src/tests/services/profile.service.test.ts`.
++- End to end: `e2e/` (`npx nx e2e e2e`) builds and starts the server through its global setup and calls it over HTTP with `axios`. It needs a free port. Today it has one spec, and it is stale (G7).
++
++Today `src/tests/services/auth.service.test.ts` fails 7 tests on a clean checkout (G7). The other four suites pass.
++
++## What to test where
++
++| Kind | Path | Covers | Uses |
++|---|---|---|---|
++| Unit (services) | `src/tests/services/*.service.test.ts` | Service rules, error cases, ownership checks | `prismaMock`, plain values |
++| Unit (utils) | `src/tests/utils/*.test.ts` | Mappers and helpers such as `profileMapper` | plain values |
++| E2E | `e2e/src/server/server.spec.ts` | The running server answers | the built server, `axios` |
++
++- A new rule gets a unit test next to the others in `src/tests/`, named after the service.
++- A bug fix starts with a test that fails without the fix.
++- Cover the forbidden path for anything owner-scoped: another user gets 403, a missing row gets 404.
++
++## Fixtures and helpers
++
++- `prismaMock` (`src/tests/prisma-mock.ts`): `jest.mock`s `src/prisma/prisma-client` with `jest-mock-extended`'s `mockDeep<PrismaClient>()` and resets it before each test. Import it before the service under test.
++
++## What not to mock
++
++- Pure code (mappers, `generateToken`, `bcrypt`) runs for real.
++- Mock only the edge the project owns: the Prisma client (through `prismaMock`). There is no external HTTP client, clock or queue to mock.
++- A mocked Prisma doesn't prove a query's shape: for query changes, run the app against a real database (`DATABASE_URL`) before saying it works.
+diff --git a/docs/conventions/backend-service.md b/docs/conventions/backend-service.md
+new file mode 100644
+index 0000000..37e0886
+--- /dev/null
++++ b/docs/conventions/backend-service.md
+@@ -0,0 +1,141 @@
++<!-- housekeeper pack backend-service -->
++## Priorities
++
++- **Transport → service → repository.**
++  - The transport layer (router, controller, handler) parses input, calls one service function and serialises the result. It holds no business rules and no queries.
++  - The service holds business rules and orchestrates repositories and clients.
++  - The repository is the only layer that builds queries. It returns domain objects or rows, not HTTP responses.
++- **Inject collaborators.** Sessions, settings, HTTP clients and the current user come in through the framework's DI or constructor arguments. Nothing below the transport layer imports a global session or reads the environment.
++- **One unit of work per request or command.** The transaction opens and commits (or rolls back) in one place: the service or a unit-of-work wrapper. Repositories never commit. A request that fails halfway leaves no partial writes.
++- **Idempotent handlers.** Anything a client, queue or webhook can retry (create, charge, send) takes an idempotency key or a natural unique key, and the DB enforces it. Retrying returns the original result instead of repeating the side effect.
++- **Domain errors, mapped at the edge.** Services raise domain exceptions (`InvoiceNotFound`, `Overpayment`). One exception-handler table at the transport edge maps them to status codes. Services never raise HTTP errors.
++- **Long-lived clients.** HTTP, DB and cache clients are created once at startup (lifespan or app factory), reused, and closed on shutdown. Every outbound call has a timeout.
++- **Structured logging.** Log events with fields (`invoice_id`, `user_id`, `request_id`), not interpolated sentences. Never log secrets, tokens, passwords, full card or bank numbers, or whole request bodies.
++- **Config in one typed object.** Load and validate it once at startup, then inject it. Fail fast on missing values.
++
++## Structure
++
++- **Transport:** routers, controllers, handlers, RPC servicers, message consumers. Parses input, calls the application layer, shapes the response.
++- **Application/service:** use cases and business rules. Orchestrates persistence and integrations and owns the transaction.
++- **Domain:** entities, value objects and domain errors. Plain code with no framework or I/O imports.
++- **Persistence:** repositories, ORM models, queries and migrations. The only code that talks to the database.
++- **Integrations:** clients for other services, queues and third-party providers. Each wraps one external system behind the project's own types.
++- **Jobs:** scheduled tasks, workers and queue handlers. A job is another kind of transport: it calls the same application functions.
++
++Dependencies point inward. Transport and jobs call the application layer, which calls domain, persistence and integrations. Domain imports none of them; persistence and integrations never call back up.
++
++Finding them:
++- Start at the entry point (app factory, `main`, `Program.cs`) and follow one request from transport to the database.
++- Folder names vary (`api/`, `routes/`, `handlers/`, `services/`, `usecases/`, `repositories/`, `dal/`, `workers/`). Some projects group by feature, each feature folder holding its own layers.
++
++The code wins: if the project is organised differently, describe what it does. Lint and test rules that hold transport to this are in Enforcing the structure, below.
++
++## Enforcing the structure
++
++One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and Spring (spring-boot) packs carry their own rule.
++
++**C#: ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in an xUnit test class run by the csharp pack's `dotnet-test` hook. `FreezingArchRule` writes existing violations to `FrozenRules.json` on the first run; commit it, because a missing store accepts everything.
++
++```csharp
++static readonly Architecture Arch = new ArchLoader().LoadAssemblies(typeof(Program).Assembly).Build();
++static readonly IObjectProvider<IType> Transport = Types().That().HaveNameEndingWith("Controller")
++    .Or().HaveNameEndingWith("Endpoints").Or().ResideInNamespaceMatching(@"\.(Controllers|Endpoints)(\.|$)").As("transport");
++static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: true).That()
++    .ResideInNamespaceOrBelow("Microsoft.EntityFrameworkCore").Or().ResideInNamespaceOrBelow("Dapper")
++    .Or().ResideInNamespaceOrBelow("System.Data") // add your driver's root namespace
++    .Or().ResideInNamespaceMatching(@"\.(Data|Persistence|Repositories)(\.|$)")
++    .Or().HaveNameMatching(@"(DbContext|Repository)(`\d+)?$")
++    .Or().AreAssignableTo(Types(true).That().HaveFullName("Microsoft.EntityFrameworkCore.DbContext")).As("persistence");
++
++[Fact] public void Transport_does_not_touch_persistence() => FreezingArchRule.Freeze(
++    Types().That().Are(Transport).Should().NotDependOnAny(Persistence),
++    "../../../ArchUnitNET/Storage/FrozenRules.json").Check(Arch);
++```
++
++- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form. To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
++- Keep `Program.cs` to wiring: a minimal-API lambda there belongs to `Program`, which no rule covers.
++
++**JVM without Spring: ArchUnit**, in the java pack's `ArchitectureTest` class and `archunit` hook, next to its core rule. `..persistence..` also matches `jakarta.persistence` (`EntityManager`). `..mapper..` is for MyBatis mappers: if it holds MapStruct DTO mappers, which transport may use, remove it and rely on `org.apache.ibatis..`.
++
++```java
++static final String[] TRANSPORT = {"..web..", "..controller..", "..rest.."};
++static final String[] PERSISTENCE = {"..repository..", "..persistence..", "org.hibernate..", "java.sql..", "javax.sql..",
++    "org.jooq..", "org.jdbi..", "org.mybatis..", "org.apache.ibatis..", "..mapper..", "org.springframework.jdbc.."};
++@ArchTest static final ArchRule transport_does_not_touch_persistence = FreezingArchRule.freeze(
++    noClasses().that().resideInAnyPackage(TRANSPORT).should().dependOnClassesThat().resideInAnyPackage(PERSISTENCE)
++        .because("transport calls services; only repositories touch persistence"));
++```
++
++**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues. Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
++
++```yaml
++linters:
++  settings:
++    depguard:
++      rules:
++        transport: # the only rule whose files cover handler packages
++          list-mode: lax
++          files: ["**/internal/handler/**", "**/internal/handlers/**", "**/internal/grpc/**", "!$test"]
++          deny:
++            - { pkg: "database/sql", desc: &p "transport calls services; only stores reach persistence" }
++            - { pkg: "github.com/jackc/pgx", desc: *p }
++            - { pkg: "github.com/lib/pq", desc: *p }
++            - { pkg: "github.com/go-sql-driver/mysql", desc: *p }
++            - { pkg: "github.com/jmoiron/sqlx", desc: *p }
++            - { pkg: "gorm.io/", desc: *p }
++            - { pkg: "entgo.io/", desc: *p }
++            - { pkg: "go.mongodb.org/mongo-driver", desc: *p }   # add the project's other drivers
++            - { pkg: "example.com/app/internal/store$", desc: *p }
++            - { pkg: "example.com/app/internal/store/", desc: *p }
++```
++
++**TypeScript: `no-restricted-imports`**, one more object in the typescript pack's ESLint config. Framework packs add to `TRANSPORT_FORBIDDEN` and `files` rather than adding an object: options don't merge, so a second object for the same files replaces this one. Existing violations go in `eslint-suppressions.json`.
++
++```js
++const TRANSPORT_FORBIDDEN = [
++  "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**", "pg", "mysql2", "mongoose", "typeorm", "knex",
++];
++{ files: ["src/routes/**", "src/controllers/**", "src/**/*.controller.{ts,js}"],
++  rules: { "no-restricted-imports": ["error", { patterns: [{ group: TRANSPORT_FORBIDDEN, allowTypeImports: true,
++    message: "Transport calls services; only repositories touch persistence." }] }] } },
++```
++
++- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.
++
++## Relax
++
++- **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call that repository function directly. The handler still never calls the session, the ORM's query API or SQL itself: a query written inline in a handler is placement debt, not thin CRUD. Record this in the component doc so reviewers don't flag it, and add the service when the first rule shows up.
++- **Services may own data access** when the project has no repository layer and its services consistently query the ORM. Keep the queries in the service (never in transport), and don't add a repository module for one feature: a single repository next to services that don't use one is less consistent, not cleaner. Introduce the layer project-wide, through `clean-audit`, if it's wanted.
++- **No ports and adapters for a single database.** The repository *is* the abstraction. Don't add a `Repository` interface plus `SqlRepository` implementation, or a hexagonal `ports/` tree, unless there are really two backends.
++- **No generic `BaseRepository[T]`** with ten methods when each repository needs two. Write the queries the service calls.
++- **No CQRS, event bus or mediator** in a service with one database and one deployable.
++- **Internal helpers** called only by validated code don't re-validate their inputs.
++
++## LLM anti-patterns
++
++- **Business logic and SQL in handlers.** The route function fetches rows, checks balances, computes totals, writes and commits. Every rule becomes untestable without HTTP, and the next endpoint copies it.
++
++  ```python
++  # Before: everything in the route
++  @router.post("/invoices/{id}/pay")
++  def pay(id: int, amount: float):
++      row = session.execute(text(f"SELECT ... WHERE id = {id}")).fetchone()
++      if row is None: raise HTTPException(404)
++      ...
++      session.commit()
++
++  # After: the route is transport only
++  @router.post("/invoices/{invoice_id}/payments", response_model=PaymentRead)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)  # body carries amount, currency, idempotency_key
++  ```
++
++- **A new client per call.** `httpx.Client()`, `create_engine()` or `boto3.client()` inside a function body throws away connection pooling. They also leak sockets under load.
++- **Catch-all swallowing.** `except Exception: log; return {"ok": False}` (or a 200) hides bugs and breaks transactions. Catch the specific error you can handle. Let the rest reach the global handler, which logs it and returns 500.
++- **Scattered `os.environ` / `os.getenv`.** Config reads with ad-hoc defaults inside services and repositories. Missing values surface at 3 a.m. instead of at startup, and tests can't override them.
++- **Commit-per-repository-call.** Each `repo.save()` commits, so a multi-step operation can't roll back.
++- **Returning ORM rows or dicts straight from handlers.** This leaks internal columns and couples the API contract to the table layout. Return explicit response schemas.
++- **Retry loops with no idempotency.** The model wraps a charge or an email send in `for attempt in range(3)`.
++- **Validation duplicated in every layer** instead of once at the boundary, plus invariants enforced in the DB.
+diff --git a/docs/conventions/docker.md b/docs/conventions/docker.md
+new file mode 100644
+index 0000000..145f73e
+--- /dev/null
++++ b/docs/conventions/docker.md
+@@ -0,0 +1,74 @@
++<!-- housekeeper pack docker, versions ">=27", checked 2026-12-21 -->
++## Idioms
++
++**Dockerfile**
++
++- **Start with `# syntax=docker/dockerfile:1`.** It pins the frontend to the stable 1.x line and enables `RUN --mount`, heredocs and `COPY --link`. BuildKit is the default builder on every supported Engine.
++- **Multi-stage builds.** Build tools, compilers and dev dependencies live in a `build` stage. The final stage copies only the artefact (`COPY --from=build /app/dist ./dist`) onto a small runtime base (`-slim`, distroless, or `scratch` for static binaries). Name stages (`AS build`) and target them in CI (`--target test`).
++- **Pin the base image.** A specific tag (`python:3.12-slim-bookworm`, not `python:3` or `latest`), plus a digest (`@sha256:…`) where builds must be reproducible. Renovate or Dependabot updates both.
++- **Order layers for the cache.** Copy the dependency manifests first, install, *then* copy the source, so a code change doesn't reinstall dependencies:
++  ```dockerfile
++  COPY pyproject.toml uv.lock ./
++  RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-install-project
++  COPY . .
++  ```
++  Use `RUN --mount=type=cache` for package-manager caches instead of deleting them in the same layer.
++- **Secrets never enter a layer.** Build-time secrets use `RUN --mount=type=secret,id=npmrc,target=/root/.npmrc` and `docker build --secret id=npmrc,src=…`. `ARG` and `ENV` values are stored in the image history; `COPY`ing a `.npmrc` and deleting it later still leaves it in a lower layer.
++- **Run as a non-root user.** Create one (or use the base image's, such as `node`, `nonroot`) and switch with `USER` before `CMD`. Use `COPY --chown=app:app` instead of a recursive `chown` layer.
++- **Exec form for `CMD` and `ENTRYPOINT`:** `CMD ["gunicorn", "app:app"]`. Shell form wraps the process in `/bin/sh -c`, which doesn't forward `SIGTERM`, so containers get killed after the grace period instead of shutting down cleanly.
++- **One concern per container.** No process supervisors running the app plus a cron plus nginx. Separate containers, or sidecars in the orchestrator.
++- **Keep the context small.** A `.dockerignore` with `.git`, `node_modules`, build output, local env files and secrets. Without it, `COPY . .` ships them into the image and busts the cache on every change.
++- **apt in one layer:** `apt-get update && apt-get install -y --no-install-recommends <pkgs> && rm -rf /var/lib/apt/lists/*`. A separate `apt-get update` layer gets cached and installs stale indexes.
++- **OCI labels** for provenance: `org.opencontainers.image.source`, `.revision`, `.version`, set from build args in CI.
++
++**Compose**
++
++- **No top-level `version:` key.** It's obsolete in the Compose Specification and only produces a warning. The file is `compose.yaml`; the command is `docker compose`, not the retired `docker-compose` binary.
++- **Readiness, not start order:** `depends_on: { db: { condition: service_healthy } }` with a `healthcheck` on `db`. Plain `depends_on` only orders container starts.
++- **Configuration from the environment:** `${VAR:?message}` for required values, `env_file` for local defaults, a committed `.env.example` and an ignored `.env`. Secrets through `secrets:` files, not literal `environment:` values.
++- **Split by purpose:** `include:` for shared stacks, `profiles:` for optional services (debug tools, workers), `compose.override.yaml` for local-only tweaks. `develop.watch` for live sync in development instead of bind-mounting everything.
++- Compose v5 delegates builds to BuildKit through Bake, the same builder `docker build` uses, so `build:` options behave like `docker buildx bake`.
++
++## LLM anti-patterns
++
++- `FROM node:latest`, `FROM ubuntu` plus installing the runtime by hand, or a full SDK image as the runtime stage.
++- `COPY . .` before installing dependencies, so every code change reinstalls them.
++- `ARG NPM_TOKEN` / `ENV AWS_SECRET_ACCESS_KEY=…` for build secrets; `.env` files copied into the image.
++- No `USER`, so the app runs as root. `chmod -R 777` to fix a permission error.
++- Shell-form `CMD npm start` behind `npm`, which swallows signals; `ENTRYPOINT ["sh", "-c", "…"]` for no reason.
++- `RUN apt-get update` in its own layer, `apt-get upgrade` in the image, no `--no-install-recommends`.
++- `version: "3.8"` at the top of a new Compose file; `docker-compose` (v1) in scripts; `depends_on` used as a readiness check, papered over with `sleep 10`.
++- `restart: always` and `privileged: true` added to make a local problem go away.
++
++## When not to
++
++- **Local-only Compose** for development may bind-mount source, run as root and skip digests. Don't apply production hardening to a laptop stack, but keep secrets out of git.
++- **Images built by a tool** (Jib, ko, Cloud Native Buildpacks, `nix`) don't need a hand-written Dockerfile. Follow the tool's configuration.
++- **Distroless or `scratch`** runtimes have no shell; don't add one back for a `HEALTHCHECK` when the orchestrator has its own probes.
++
++## Checks
++
++hadolint, from its official pre-commit repo. It lints Dockerfiles, and runs ShellCheck on `RUN` lines. Compose validation is a `repo: local` hook:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/hadolint/hadolint
++    rev: v2.17.0
++    hooks:
++      - id: hadolint-docker   # or `hadolint`, which uses the binary on PATH
++  - repo: local
++    hooks:
++      - id: compose-config
++        name: docker compose config
++        entry: docker compose -f compose.yaml config --quiet
++        language: system
++        pass_filenames: false
++        files: '(^|/)(docker-)?compose[^/]*\.ya?ml$'
++```
++
++**Existing violations:** none; hadolint has no baseline, and pre-commit runs it on changed Dockerfiles only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed. `compose config` has none: it must pass today.
++
++- Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
++- Use the same hadolint version in CI as in `rev` (v2.17 or later).
++- `compose config` fails on schema errors and undefined required variables. It needs Docker on the machine; leave the hook out where some contributors have no Docker.
+diff --git a/docs/conventions/express.md b/docs/conventions/express.md
+new file mode 100644
+index 0000000..064ba31
+--- /dev/null
++++ b/docs/conventions/express.md
+@@ -0,0 +1,87 @@
++<!-- housekeeper pack express, versions ">=4.17 <6", checked 2026-12-20 -->
++## Idioms
++
++- **Express 5 is current** (5.x active, Node 18+; 4.x is maintenance-only until December 2027). Check `package.json` before writing handlers: async error handling differs.
++  - **5.x:** a rejected promise or a throw in an `async` handler or middleware is forwarded to the error middleware. No wrapper needed.
++  - **4.x:** it is **not**. An `async` handler that throws leaves the request hanging and logs an unhandled rejection. Use the project's `asyncHandler` wrapper (or `express-async-errors`) or `try/catch` → `next(err)`.
++- **Thin handlers:** parse → call one service function → send. Business rules and queries live in services and repositories, plain modules with injected collaborators.
++
++  ```ts
++  // routes/invoices.ts
++  export function invoicesRouter(billing: BillingService): Router {
++    const router = Router();
++    router.post("/:invoiceId/payments", async (req, res) => {        // Express 5: rejections reach errorHandler
++      const body = PaymentCreate.parse(req.body);                      // validation at the edge
++      const payment = await billing.pay(req.params.invoiceId, body, res.locals.user);
++      res.status(201).json(toPaymentRead(payment));
++    });
++    return router;
++  }
++  ```
++
++- **Validate at the edge** with the project's schema library (zod, valibot, joi, celebrate, express-validator): body, params and query, once, before the service. Services receive typed values, never `req`.
++- **One error-handling middleware**, registered last, with four parameters (`(err, req, res, next)`; Express detects it by arity). It maps domain errors and validation errors to statuses with one table, and hides internals on 5xx:
++
++  ```ts
++  const STATUS = new Map<new (...args: never[]) => DomainError, number>([[InvoiceNotFound, 404], [Overpayment, 409]]);
++  export const errorHandler: ErrorRequestHandler = (err: unknown, req, res, next) => {
++    if (res.headersSent) return next(err);                             // let Express close the connection
++    if (err instanceof ZodError) return res.status(422).json({ errors: err.issues });
++    if (err instanceof DomainError) {
++      const status = [...STATUS].find(([type]) => err instanceof type)?.[1] ?? 400;
++      return res.status(status).json({ detail: err.message });
++    }
++    logger.error({ err }, "unhandled");                                // internals stay in the log
++    res.status(500).json({ detail: "Internal error" });
++  };
++  ```
++
++- **App factory separate from `listen`.** `createApp(deps)` builds and returns the app; `server.ts` creates the clients, calls it and listens. Tests call `createApp(fakes)` with supertest and never bind a port.
++- **Wire dependencies in the factory** (composition root): create the pool/Prisma client, repositories and services once and pass them to router factories. No module-level singletons imported by handlers.
++- **Express 5 route syntax** (path-to-regexp 8): wildcards are named (`/*splat`, `/{*splat}` to include the root), optional segments use braces (`/:file{.:ext}`), no inline regexes. `req.body` is `undefined` without a body parser, and `req.query` is read-only.
++
++## LLM anti-patterns
++
++- **Queries and rules in route handlers:** `await prisma.invoice.update(...)`, balance checks, status transitions inside `router.post`.
++- **Express 4 assumptions in Express 5 code:** `asyncHandler(...)` wrappers on every route, `express-async-errors` imports, `res.send(404)`, `res.json(obj, status)`, `app.del`, `/*` and `/:id?` paths. They are noise or crash under 5.
++- **Express 5 assumptions in Express 4 code:** bare `async` handlers with no wrapper, so a rejection hangs the request.
++- **`try/catch` in every handler** that builds its own error JSON (or returns 200 with `{ success: false }`). Throw or `next(err)`; the error middleware maps it.
++- **Several error handlers** with different response shapes, or an error handler with three parameters (it is then an ordinary middleware and never runs for errors).
++- **Services that take `req`/`res`** or throw `createHttpError(404)`. Services raise domain errors; HTTP stays in the transport layer.
++- **`app.listen()` inside `app.ts`**, so importing the app in tests opens a port.
++- **Trusting `req.body` without validation**, or `req.body as InvoiceCreate`.
++- **Stack traces or `err.message` of unknown errors sent to clients** in production.
++
++## When not to
++
++- A small service (a few routes, one feature) can keep its routes in `app.ts`. Split into router modules when a second feature arrives.
++- Don't build controller classes, decorators or a DI container on top of Express. If the project wants that structure, it uses NestJS.
++- Don't add a generic `BaseController` or `BaseRepository<T>`. Functions taking their collaborators are enough.
++- Don't upgrade 4 → 5 inside an unrelated change. Follow the installed major.
++- Thin CRUD read endpoints may call one repository function directly (never the ORM client or SQL in the handler) if the backend-service `Relax` rule's condition holds; list it in the component doc's Conventions and record the exception in the layering check.
++
++## Checks
++
++The typescript pack's `eslint` hook covers Express, unchanged; add no second hook:
++
++```yaml
++  - repo: local
++    hooks:
++      - id: eslint   # the typescript pack's hook
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++```
++
++**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After extending the layering rule, run `npx eslint --suppress-all` again so only new violations fail.
++
++Extend the backend-service pack's transport object `files` to the router folders, with **no second layering object** (it would override or be overridden by the first, depending on order). Its `TRANSPORT_FORBIDDEN` list already forbids the client module (`**/db`, `**/prisma`, `**/lib/prisma*`, each with `.js`/`.ts`), repositories and drivers; add the project's own client module path if it is named differently:
++
++```js
++// The backend-service pack's transport object:
++files: [/* ...existing, */ "src/routers/**", "src/middleware/**"],
++```
++
++- `import { prisma } from "../db.js"` in a route is the most common Express layering leak, because the app factory makes the client easy to reach. It fails this rule.
++- On Express 4 (`@types/express` 4), `@typescript-eslint/no-misused-promises` (in `recommendedTypeChecked`) flags `async` handlers passed where Express expects a `void` callback. That is the real hanging-request bug: wrap the handler, don't disable the rule. With `@types/express` 5, handlers may return a promise and the rule stays quiet.
+diff --git a/docs/conventions/principles.md b/docs/conventions/principles.md
+new file mode 100644
+index 0000000..42fba0c
+--- /dev/null
++++ b/docs/conventions/principles.md
+@@ -0,0 +1,44 @@
++<!-- housekeeper pack principles -->
++## Principles
++
++Each line is what the principle asks of a diff. The limits are under `When not to`.
++
++- **KISS:** pick the most direct design that handles the cases that actually exist. A reader should follow the control flow without jumping across files.
++- **DRY:** one *rule* in one place. A tax rate, a status transition or a permission check lives in a single function. Similar-looking code is not a rule.
++- **YAGNI:** build for the current task. No flags, plugin hooks, config keys or parameters for callers that don't exist yet.
++- **SOLID:**
++  - **S:** a module changes for one reason. Split when two unrelated changes keep touching the same unit, not when it gets long.
++  - **O:** add a case by adding code next to the others (a dict entry, a new handler), not by editing a shared `if` chain in five places.
++  - **L:** a subclass honours the parent's contract. If it has to raise `NotImplementedError` or ignore arguments, it shouldn't be a subclass.
++  - **I:** callers depend on the few methods they use. Pass the narrow thing (a session, a function) rather than a whole service object.
++  - **D:** high-level code receives its collaborators (session, client, clock, settings) instead of constructing or importing globals. That is the test seam.
++- **Separation of concerns:** transport, business rules and persistence change for different reasons, so they live in different places. Business rules don't know about HTTP status codes or SQL.
++- **Least surprise:** names say what the code does. Functions don't mutate their arguments or hit the network unless the name says so. Follow the project's existing patterns for naming, layout, error shape and libraries over your preferred ones; a check missing from the code you model on is a bug.
++
++## When not to
++
++- **DRY:** don't merge code that looks alike but changes for different reasons, such as two validators that happen to share three lines today. Wait for three real uses before extracting a helper. A wrong abstraction costs more than duplication.
++- **SOLID (O, D):** no interface, `Protocol` or abstract base for a single implementation, unless it's a test seam you actually use or a process boundary (external API, message queue, payment provider).
++- **SRP:** don't split a 30-line cohesive function into five one-caller helpers. Extract when a piece has its own name in the domain, or a second caller.
++- **YAGNI:** it doesn't excuse skipping things the task already implies: input validation, transactions, error handling at boundaries.
++- **KISS:** simple doesn't mean flattening the project's layering. A handler that writes SQL "because it's shorter" breaks the structure the next change relies on.
++- **Least surprise:** if the project's convention for naming, layout, error shape and libraries is worse than the textbook, follow the convention and raise it separately. A check missing from the code you model on is a bug, not a convention. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
++
++## Comments
++
++- Comment *why*: a constraint, a workaround with its ticket, a non-obvious invariant. Never restate *what* the next line does.
++- No commented-out code. Delete it; git keeps history.
++- Docstrings only on public APIs (exported functions, library entry points, anything whose reference docs are generated from them). Skip them on private helpers whose name and types already say it.
++- No banner comments, section dividers or `# end of function`.
++- Don't leave notes to the reviewer or narrate the change (`# changed to use the new service`). That belongs in the commit message.
++
++```python
++# Bad
++# Get the user by id
++user = repo.get(user_id)
++
++# Good
++# Stripe retries for 3 days; dedupe on event id, not on payload.
++if events.seen(event.id):
++    return
++```
+diff --git a/docs/conventions/prisma.md b/docs/conventions/prisma.md
+new file mode 100644
+index 0000000..35c0ce7
+--- /dev/null
++++ b/docs/conventions/prisma.md
+@@ -0,0 +1,37 @@
++<!-- housekeeper pack prisma-4-16, versions ">=4.0 <5", checked 2026-12-27 -->
++## Idioms
++
++Builds on the typescript conventions file. The plugin's Prisma pack covers 6/7, so this file records only what the 4.x line (`@prisma/client` 4.16, `prisma` CLI 4.16) needs. The Prisma docs prefixed "current docs" describe a newer major; the claim is a long-standing concept the project already relies on, and was not re-verified against 4.16 text.
++
++- **Stay on the 4.x API; don't write 5+ code.** 5.0 removes `rejectOnNotFound` (use `findUniqueOrThrow` / `findFirstOrThrow`), the array shortcuts for `OR`, `in` and `notIn`, `@prisma/client/runtime` imports (use `Prisma.Decimal`, `Prisma.NotFoundError`), `experimentalFeatures` (use `previewFeatures`) and `db push --force` (becomes `--accept-data-loss`). ([Upgrading to Prisma 5](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-5))
++- **`jsonProtocol` is a preview feature in 4.x** (`previewFeatures` in the generator block) and GA in 5. Don't add or remove it as part of an unrelated change. ([Upgrading to Prisma 5](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-5))
++- **One `PrismaClient` per process,** created in one module and reused; in development, cache it on `globalThis` against hot reload. This project does it in `src/prisma/prisma-client.ts`; import that default export, never `new PrismaClient()`. ([current docs: connections](https://www.prisma.io/docs/orm/prisma-client/setup-and-configuration/databases-connections))
++- **No `$disconnect()` per request** in a long-running server. ([current docs: connections](https://www.prisma.io/docs/orm/prisma-client/setup-and-configuration/databases-connections))
++- **Raw SQL only through tagged templates** (`` $queryRaw`... ${id}` `` / `$executeRaw`), where values are sent as bound parameters. Template variables are data only: never identifiers or keywords. `$queryRawUnsafe` / `$executeRawUnsafe` take positional `$1` parameters, and building SQL by concatenation or wrapping user input in `Prisma.raw` is injection. ([current docs: raw queries](https://www.prisma.io/docs/orm/prisma-client/using-raw-sql/raw-queries))
++- **`select` returns only the listed fields; `include` adds relations.** By default all scalar fields come back, so a user lookup that is returned to a client uses `select` to leave out `password`. ([current docs: select fields](https://www.prisma.io/docs/orm/prisma-client/queries/select-fields))
++- **Migrations:** `migrate dev` is for development only (shadow database, may reset); `migrate deploy` applies pending migrations in production and CI and doesn't detect drift. Never run `migrate dev` or `migrate reset` against a production database, and never edit an applied migration: add a new one. ([current docs: development and production](https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production))
++
++## LLM anti-patterns
++
++- **Prisma 5+ or 7 syntax in this project:** `prisma-client` generator with an `output` path, driver adapters, `prisma.config.ts`, `omit`, `db.transaction(...)`, TypedSQL. None exist in 4.16. ([Upgrading to Prisma 5](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-5))
++- **`rejectOnNotFound`** on a query, or a `findUnique` followed by a manual not-found check that the `...OrThrow` variants replace. ([Upgrading to Prisma 5](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-5))
++- **`new PrismaClient()` in a service, test or script** instead of the shared module. ([current docs: connections](https://www.prisma.io/docs/orm/prisma-client/setup-and-configuration/databases-connections))
++- **`$queryRawUnsafe` with an interpolated string.** ([current docs: raw queries](https://www.prisma.io/docs/orm/prisma-client/using-raw-sql/raw-queries))
++- **`db push` or `migrate dev` in a deploy script or Dockerfile.** ([current docs: development and production](https://www.prisma.io/docs/orm/prisma-migrate/workflows/development-and-production))
++- **Returning a full user row** (with the password hash) from a service because no `select` was given. ([current docs: select fields](https://www.prisma.io/docs/orm/prisma-client/queries/select-fields))
++
++## When not to
++
++- Don't upgrade to Prisma 5+ inside an unrelated change; the 5.0 breaking changes above touch every query that uses `rejectOnNotFound` or array filters. ([Upgrading to Prisma 5](https://www.prisma.io/docs/orm/more/upgrade-guides/upgrading-versions/upgrading-to-prisma-5))
++- Seeds and one-off scripts (`src/prisma/seed.ts`) may use the client directly.
++- Not researched for 4.16 because no official 4.x page was fetched: transaction defaults (`$transaction` timeouts) and `connection_limit`. Read the 4.x docs before relying on them.
++
++## Checks
++
++The project's ESLint (`.eslintrc.json`) already carries the layering rule: controllers and `routes.ts` may not import `@prisma/client` or `src/prisma/**`. Add no second ESLint object for those files. Schema validation:
++
++```sh
++npx prisma validate
++```
++
++**Existing violations:** none. `prisma validate` passes today, and the layering rule has no violations. ESLint 8 has no baseline: see `docs/architecture/gaps.md` for the rest of the lint violations.
+diff --git a/docs/conventions/typescript.md b/docs/conventions/typescript.md
+new file mode 100644
+index 0000000..4a23ff7
+--- /dev/null
++++ b/docs/conventions/typescript.md
+@@ -0,0 +1,106 @@
++<!-- housekeeper pack typescript, versions ">=5.0 <8", checked 2026-12-20 -->
++## Idioms
++
++- **Plain JS projects get the same rules** minus the types: JSDoc types only where the project already uses `checkJs`, and the promise and module rules below apply in full.
++- **Narrow, don't assert.** `typeof`, `in`, `instanceof`, discriminated unions (`kind: "card" | "bank"`) and user-defined guards (`(x): x is Invoice`) give the compiler proof. `as` gives it a promise you might break.
++- **`unknown` at every boundary.** `JSON.parse`, `res.json()`, `req.body`, message payloads, `catch (err)`. Parse once into a typed value with the schema library the project already uses (zod, valibot, class-validator, ajv). If there is none, write a small guard; don't add a library for one boundary.
++
++  ```ts
++  const InvoiceCreate = z.object({ customerId: z.string().uuid(), amountMinor: z.number().int().positive() });
++  type InvoiceCreate = z.infer<typeof InvoiceCreate>;   // one source of truth: no hand-written twin interface
++  const body = InvoiceCreate.parse(req.body);            // unknown in, typed out
++  ```
++
++- **`satisfies`** (4.9+) checks a literal against a type without widening it: `const STATUS = { ... } satisfies Record<DomainErrorCode, number>`.
++- **Union literals over `enum`.** `type Status = "draft" | "paid"` or `as const` objects with `(typeof X)[keyof typeof X]`. They erase to nothing, work with `erasableSyntaxOnly` (5.8+) and Node's built-in type stripping, and don't produce numeric reverse mappings. Keep `enum` where the codebase already standardised on it.
++- **Exhaustive switches:** a `default` that assigns to `never` (`const _exhaustive: never = s`), or the `switch-exhaustiveness-check` rule. Adding a union member then breaks the build where it matters.
++- **Every promise is awaited, returned, or explicitly handed off** (`void queue.start()` with a comment why, or `.catch(log)`). Parallel work is `await Promise.all(items.map(fn))`, or `Promise.allSettled` when one failure must not cancel the rest. Sequential work is `for (const x of items) await fn(x)`.
++- **Import from the owning module**, not through an `index.ts` that re-exports a whole folder. Package entry points (`exports` in a library's `package.json`) are the one place a barrel belongs.
++- **Reuse map before new types.** Before declaring `interface User`, look for it: the shared/contracts package in a monorepo, the generated client (Prisma, OpenAPI, GraphQL codegen), the schema's `z.infer`. Derive variants with `Pick`, `Omit`, `Partial` and indexed access instead of copy-pasting fields.
++- **`import type`** for type-only imports (`verbatimModuleSyntax` makes it mandatory and keeps ESM output honest).
++- **Errors:** throw `Error` subclasses with a `cause` (`new PaymentFailed("…", { cause: err })`). In `catch (err)`, `err` is `unknown`; narrow with `instanceof` before reading `.message`.
++
++### Version notes
++
++- **TypeScript 6.0** changed the defaults to `strict: true`, `module: esnext`, `types: []` (list `"node"` etc. explicitly) and `rootDir` = the tsconfig's directory; **7.0** (native Go compiler, July 2026) keeps them. 6.0 deprecated and 7.0 removes: `baseUrl`, `target: es5`, `downlevelIteration`, `moduleResolution: node`/`node10`/`classic`, `module: amd/umd/system/none`, and `false` for `esModuleInterop`, `allowSyntheticDefaultImports` and `alwaysStrict`. Don't write tsconfigs with them; use `moduleResolution: "nodenext"` (Node) or `"bundler"` (Vite, esbuild, Next).
++- **TS 7 ships no compiler API**, so typescript-eslint (peer `typescript <6.1` as of 8.76) can't load it. The official side-by-side setup keeps `typescript` aliased to `@typescript/typescript6` for tools and installs 7 as `@typescript/native`; `tsc` comes from 7, `tsc6` from 6. Follow whichever the project has.
++
++## LLM anti-patterns
++
++- **`any` and `as` to make red squiggles go away:** `as any`, `as unknown as T`, `(err as Error).message`, `{} as Invoice`. Each hides a real gap. Fix the type, narrow, or parse.
++- **Non-null `!` sprinkled on lookups** (`map.get(id)!`, `arr.find(...)!`). Handle the missing case or throw a domain error.
++- **Hand-written interfaces that duplicate an existing type:** the DTO, the Prisma model, the API client's response type. They drift silently. Import or derive.
++- **Floating promises:** `sendEmail(user)` without `await` in an async handler. Errors become unhandled rejections (which crash Node by default) and the caller moves on before the work is done.
++- **`async` callbacks in `forEach`, `filter`, `some`, `reduce`.** `forEach` ignores the returned promises: nothing is awaited and errors escape. `filter(async ...)` keeps everything, because a promise is truthy.
++- **`await` in a loop over independent calls** where `Promise.all` was intended, or `Promise.all` over thousands of items with no concurrency limit (use the project's limiter, e.g. `p-limit`).
++- **`new Promise` around something that already returns a promise** (the explicit-construction anti-pattern). Wrap only callback APIs, or use `util.promisify` / the `node:*/promises` modules.
++- **New `index.ts` barrels in every folder.** They create import cycles, slow test startup and type checking, and defeat tree-shaking in some bundlers.
++- **`enum` for a set of strings in a codebase that uses unions**, and numeric enums serialised over the wire.
++- **`Function`, `Object`, `{}` as types**, `@ts-ignore` without a reason (use `// @ts-expect-error <why>`, which fails once the error is gone), and `// eslint-disable` for the whole file.
++
++## When not to
++
++- Don't add a validation library to a project that has none just for one boundary. A type guard is enough.
++- `as const`, `as` on DOM lookups (`as HTMLInputElement` after a known selector) and test fixtures (`partial as Invoice` in a unit test) are fine.
++- Don't rewrite existing `enum`s to unions in an unrelated change.
++- Fire-and-forget is legitimate for telemetry and background jobs started at boot. Mark it with `void` and a `.catch`.
++- Scripts and one-off migrations can skip the layering checks. They still await their promises.
++
++## Checks
++
++ESLint (flat config with typescript-eslint) and `tsc`, as `repo: local` hooks so they use the project's installed versions and plugins:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: local
++    hooks:
++      - id: eslint
++        name: eslint
++        entry: npx eslint --pass-on-unpruned-suppressions
++        language: system
++        types_or: [javascript, jsx, ts, tsx]
++      - id: tsc
++        name: tsc
++        entry: npx tsc --noEmit
++        language: system
++        pass_filenames: false
++        types_or: [ts, tsx]
++```
++
++**Existing violations:** ESLint's native bulk suppressions (ESLint ≥ 9.24). Run `npx eslint --fix --suppress-all` once and commit `eslint-suppressions.json`; later runs report only new violations. `--pass-on-unpruned-suppressions` (≥ 9.28) keeps a fixed violation from failing the commit; run `npx eslint --prune-suppressions` now and then to drop them. Only rules set to `"error"` are suppressed. `tsc` has none: wire it only if it passes today.
++
++`recommendedTypeChecked` brings `no-floating-promises`, `no-misused-promises` (async in `forEach`), `no-explicit-any` and the `no-unsafe-*` family.
++
++```js
++// eslint.config.mjs (ESLint 9+/10, flat config only). Merge into the existing config.
++import js from "@eslint/js";
++import { defineConfig } from "eslint/config";
++import tseslint from "typescript-eslint";
++
++export default defineConfig(
++  { ignores: ["dist/", "coverage/", "**/generated/"] },
++  {
++    files: ["**/*.{ts,tsx,mts,cts}"],
++    extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],
++    languageOptions: { parserOptions: { projectService: true } },
++    rules: {
++      "@typescript-eslint/switch-exhaustiveness-check": "error",
++      "@typescript-eslint/consistent-type-assertions": ["error", { assertionStyle: "as", objectLiteralTypeAssertions: "never" }],
++    },
++  },
++  {
++    // Plain JS: no type info, so only non-type-aware rules.
++    files: ["**/*.{js,mjs,cjs,jsx}"],
++    extends: [js.configs.recommended],
++    languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },  // or every .jsx file is a parsing error
++    rules: { "no-promise-executor-return": "error" },
++  },
++);
++```
++
++- Use `npx tsc -b` for project references, and the project's runner (`pnpm exec`, `yarn`) instead of `npx`. `tsc` checks the whole project, so the hook passes no file names.
++- `types_or` doesn't tag `.mts`/`.cts` files. If the project has them, use `files: '\.(m|c)?[jt]sx?$'` instead.
++- **Plain JS:** the TS object's `files` doesn't match `.js`, and `no-floating-promises`/`no-misused-promises` need type information. The JS object above keeps what works without types (`no-async-promise-executor` from `recommended`, `no-promise-executor-return`). To get the promise rules in JS, enable `allowJs` + `checkJs` in tsconfig and add the JS globs to the type-checked object.
++- Rule options don't merge across config objects: if two objects match one file, the later one's options for a rule replace the earlier one's.
++- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.
+diff --git a/docs/flows/auth-session.md b/docs/flows/auth-session.md
+new file mode 100644
+index 0000000..74c4eaa
+--- /dev/null
++++ b/docs/flows/auth-session.md
+@@ -0,0 +1,44 @@
++# Flow: auth session
++
++A user registers or logs in, receives a JWT, and presents it on later requests. The flow starts at `POST /api/users` or `POST /api/users/login` and ends when `auth.required` or `auth.optional` turns the token into `req.auth.user.id` for a handler.
++
++Code: `src/app/routes/auth/auth.controller.ts`, `auth.service.ts`, `auth.ts`, `token.utils.ts`, and the 401 branch of the error middleware in `src/main.ts`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++There is no server-side session: the token is the session. A caller is in one of these states.
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| anonymous | registered, with token | `POST /users` with email, username and password | `auth.service.ts:createUser` |
++| anonymous | authenticated, with token | `POST /users/login` with a matching email and password | `auth.service.ts:login` |
++| authenticated | authenticated, token refreshed | `GET /user`, `PUT /user` (each returns a new token) | `auth.service.ts:getCurrentUser`, `updateUser` |
++| authenticated | anonymous | the token expires (60 days) or the client drops it | `token.utils.ts` |
++| any request | 401 | missing, malformed, expired or wrongly signed token on an `auth.required` route | `auth.ts`, `main.ts` error middleware |
++| any request | treated as anonymous | missing token on an `auth.optional` route (`credentialsRequired: false`) | `auth.ts` |
++
++Terminal states: none. There is no logout, revocation or password-reset transition.
++
++## Invariants
++
++- The password is hashed with bcrypt (cost 10) before it is stored, and it is never returned in a response.
++- Every token comes from `generateToken(user.id)`: HS256, payload `{ user: { id } }`, signed with `JWT_SECRET`.
++- `express-jwt` pins `algorithms: ['HS256']`. No route reads the algorithm from the token.
++- A route that needs identity uses `auth.required` and reads the id from `req.auth`, never from the body. `auth.optional` routes treat a missing id as anonymous and never grant more than a public reader gets.
++- Registration rejects a blank email, username or password (422) and an email or username that is already taken (422).
++- A failed login returns the same 403 `email or password is invalid` whether the email exists or not.
++- `/users` always creates `demo: false`, whatever the body says.
++
++## Idempotency and retries
++
++- Steps that can run twice: `POST /users/login` and `GET /user` (each just issues a token). `POST /users` is guarded by the `findUnique` checks and by the unique indexes on `email` and `username` in `schema.prisma`: a retry gets 422, and two concurrent calls can race the check, in which case the database error reaches the error middleware as a 500.
++- Retried by: the client. There is no queue or provider.
++- On failure halfway: `createUser` is one `prisma.user.create`, so no partial user is left.
++
++## Money and time rules
++
++- Time: tokens expire after 60 days (`expiresIn: '60d'`). There is no refresh or revocation (G9).
++
++## External systems
++
++- None. The database is the only dependency.
+-- 
+2.56.1
+

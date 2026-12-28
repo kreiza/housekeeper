@@ -48,12 +48,34 @@ detect:
 
 ## When not to
 
-- **Third-party charts** are consumed through values, not forked. Fork only when upstream can't be configured, and record why in the profile.
+- **Third-party charts** are consumed through values, not forked. Fork only when upstream can't be configured and the human agrees; record why in a decision record (`docs/decisions/`).
 - **One small app with one environment** can use plain manifests or Kustomize; a chart adds templating for no reuse.
 - **Helm 3 repositories** keep Helm 3 flags until the project migrates; don't switch flag names in a pipeline that still runs Helm 3.
 
 ## Checks
 
-**`helm lint`, plain:** `{ "name": "helm-lint", "cmd": ["helm", "lint", "--strict", "charts/app", "-f", "charts/app/values-prod.yaml"] }`. `--strict` fails on warnings too. One entry per chart and values file that ships.
+`helm lint` and the rendered manifests through kubeconform, as `repo: local` hooks. One pair per chart and values file that ships:
 
-**Rendered manifests through kubeconform, plain:** `{ "name": "helm-kubeconform", "cmd": ["sh", "-c", "helm template app charts/app -f charts/app/values-prod.yaml | kubeconform -strict -kubernetes-version 1.33.0 -"] }`, with the CRD schema options from the kubernetes pack when the chart renders custom resources.
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: helm-lint
+        name: helm lint
+        entry: helm lint --strict charts/app -f charts/app/values-prod.yaml
+        language: system
+        pass_filenames: false
+        files: ^charts/app/
+      - id: helm-kubeconform
+        name: helm template | kubeconform
+        entry: sh -c 'helm template app charts/app -f charts/app/values-prod.yaml | kubeconform -strict -kubernetes-version 1.33.0 -'
+        language: system
+        pass_filenames: false
+        files: ^charts/app/
+```
+
+**Existing violations:** none; both hooks check the whole chart, so add them only once they pass today.
+
+- `--strict` fails on warnings too.
+- Add the CRD schema options from the kubernetes pack when the chart renders custom resources.

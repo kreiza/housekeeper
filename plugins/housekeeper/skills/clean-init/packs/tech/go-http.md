@@ -50,13 +50,23 @@ detect:
 
 - A health check or a static redirect may live inside `routes.go` with no service behind it.
 - `ServeMux` lacks route groups and per-group middleware. If the service already uses chi, gin or echo, follow it; don't migrate as a drive-by.
-- A thin CRUD endpoint may call the store directly if the project records that choice (see backend-service's Relax). Then add its handler directory to the go pack's `transport` rule `files` as a negated glob, in the same PR.
+- A thin CRUD endpoint may call one store method directly if it is listed in the component doc's Conventions (see backend-service's Relax), but never `database/sql`, GORM or other query calls in the handler. Then add its handler directory to the backend-service pack's `transport` rule `files` as a negated glob, in the same PR.
 - Services without HTTP (consumers, CLIs) skip this pack's rules but keep the go pack's.
 
 ## Checks
 
-**Layering, in the go pack's golangci-lint ratchet:**
-- **Transport → persistence:** the go pack's `transport` rule already covers handler packages. Don't add a second rule for them.
+Layering runs in the go pack's `golangci-lint` hook; add no second hook:
+
+```yaml
+  - repo: https://github.com/golangci/golangci-lint
+    rev: v2.16.0
+    hooks:
+      - id: golangci-lint   # the go pack's hook
+```
+
+**Existing violations:** the hook's `--new-from-rev HEAD`, as in the go pack: only new imports that break the rule fail.
+
+- **Transport → persistence:** the backend-service pack's depguard `transport` rule already covers handler packages. Don't add a second rule for them.
 - **Services and stores → transport:** this pack adds one rule over a disjoint file set. It keeps routers and handler packages out of services and stores, so dependencies point inward. `net/http` isn't denied, because services may call other APIs with `http.Client`.
 
 ```yaml
@@ -78,7 +88,5 @@ detect:
 
 - `transport` lists handler directories (`handler`, `handlers`, `grpc`), and `core` lists service and store directories. Keep them disjoint: depguard checks a file against every rule whose globs match it, so a file in both would also be held to the other layer's deny list. Use directory globs only; a suffix glob such as `**/*_handler.go` would also match files inside `internal/service/`.
 - Rename the directories and `example.com/app` to the project's. A project that groups by feature (`internal/invoice/handler.go`, `internal/invoice/store.go`) can't separate layers by directory. Split each feature into `handler`/`store` subpackages first, or skip the rule and rely on review.
-
-No extra checks.json entry: this rule runs in the go pack's `golangci-lint` ratchet.
 
 Freshness tracks chi only (`upstream: go:github.com/go-chi/chi/v5`, `versions` is chi's range). Re-check the gin and echo idioms by hand when you bump `checked`.

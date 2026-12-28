@@ -18,10 +18,29 @@ detect:
   - **Focus management:** move focus into a dialog, trap it there, and return it to the trigger on close; move focus to new content after a route change or an error.
   - Errors are announced (`aria-describedby`, `aria-live`), not only colored. Images have `alt` (`alt=""` if decorative).
   - *When not to:* never relaxed. Internal tools still need keyboard access and labelled inputs.
-- **Design-system reuse map.** Before writing UI, find what exists: the component library (`components/ui/`, a shared package, shadcn/Radix/Headless UI/MUI/Vuetify/PrimeVue), the design tokens (CSS custom properties, the Tailwind theme, a tokens file) and layout primitives. Record the map in the project profile. New UI composes these. A new primitive is added to the shared library, once, with its variants.
+- **Design-system reuse map.** Before writing UI, find what exists: the component library (`components/ui/`, a shared package, shadcn/Radix/Headless UI/MUI/Vuetify/PrimeVue), the design tokens (CSS custom properties, the Tailwind theme, a tokens file) and layout primitives. Record the map in the component doc. New UI composes these. A new primitive is added to the shared library, once, with its variants.
   - *When not to:* if no design system exists yet, don't invent a token layer for a first screen. Reuse whatever the second screen would copy, and extract it then.
 - **Forms:** validate with the same schema the server uses where possible. Show errors next to the field, keep user input on failure, and never trust client validation alone.
   - *When not to:* if the server isn't TypeScript, don't hand-port its schema. Mirror the few rules that improve UX and let the server's 422 response drive the rest.
+
+## Structure
+
+- **Routes/pages:** one module per URL or screen. Reads route params, loads data through the data layer and composes components. Little logic of its own.
+- **Components:** feature components that know the domain, and presentational ones (props in, events out).
+- **State:** local component state first. Shared stores (Redux, Zustand, Pinia, signals, context) only for state that unrelated screens need.
+- **Data fetching:** the API client, query hooks or loaders. Owns requests, caching and invalidation. Components call it, not `fetch` directly.
+- **Design system:** primitives, tokens and layout components, in a local folder, a shared package or a third-party library. Knows nothing about features.
+
+What may depend on what:
+- Pages use feature components, which use the design system. Pages and feature components use state and data fetching.
+- The design system imports nothing from features, stores or the API layer. Data fetching imports no components.
+
+Finding them:
+- The router config or file-based routes folder (`app/`, `pages/`, `routes/`, `src/router/`).
+- The store setup, the API client module, and the component library folder or package.
+- The manifest (`package.json`) shows which routing, state and fetching libraries are in use.
+
+The code wins: if the project is organised differently, describe what it does.
 
 ## Relax
 

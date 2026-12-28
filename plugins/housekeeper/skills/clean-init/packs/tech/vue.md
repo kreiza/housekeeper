@@ -58,7 +58,27 @@ detect:
 
 ## Checks
 
-checks.json: the typescript pack's `eslint` entry (ratchet, `eslint-json`) covers Vue; add no second entry. Extend the typescript pack's TS object to `.vue` files. Client UI gets one layering object, whose globs must not overlap the transport object's:
+The typescript pack's `eslint` hook covers Vue once it also matches `.vue` files. `tsc` can't read `.vue` files, so replace the typescript pack's `tsc` hook with vue-tsc. Wire vue-tsc only if it passes today:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: eslint   # the typescript pack's hook, plus vue
+        name: eslint
+        entry: npx eslint --pass-on-unpruned-suppressions
+        language: system
+        types_or: [javascript, jsx, ts, tsx, vue]
+      - id: vue-tsc   # replaces the tsc hook
+        name: vue-tsc
+        entry: npx vue-tsc --noEmit
+        language: system
+        pass_filenames: false
+        types_or: [ts, tsx, vue]
+```
+
+**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After adding the rules below, run `npx eslint --suppress-all` again so only new violations fail. vue-tsc has none.
+
+Extend the typescript pack's TS object to `.vue` files. Client UI gets one layering object; if the backend-service pack's transport object is also loaded, keep the two objects' globs disjoint:
 
 ```js
 import pluginVue from "eslint-plugin-vue";
@@ -72,14 +92,19 @@ extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked,
 languageOptions: { parserOptions: { projectService: true, parser: tseslint.parser, extraFileExtensions: [".vue"] } },
 rules: { /* ...the typescript pack's rules, */ "vue/no-setup-props-reactivity-loss": "error" },
 
-const TRANSPORT_FORBIDDEN = [/* ...the typescript pack's entries, */ "drizzle-orm", "drizzle-orm/*"];
+const CLIENT_FORBIDDEN = [
+  "**/server/**", "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
+  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
+  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**",
+  "pg", "mysql2", "mongoose", "typeorm", "knex", "drizzle-orm", "drizzle-orm/*",
+];
 
 {
-  // Client UI: no persistence and no server code. Globs disjoint from the transport object's.
+  // Client UI: no persistence and no server code.
   files: ["src/components/**", "src/views/**", "src/pages/**", "src/composables/**", "src/stores/**"],
   rules: {
     "no-restricted-imports": ["error", { patterns: [{
-      group: [...TRANSPORT_FORBIDDEN, "**/server/**"],
+      group: CLIENT_FORBIDDEN,
       allowTypeImports: true,
       message: "Client UI runs in the browser: call the API, not the server or the database.",
     }] }],
@@ -91,8 +116,3 @@ const TRANSPORT_FORBIDDEN = [/* ...the typescript pack's entries, */ "drizzle-or
 - tsconfig `include` must list `src/**/*.vue` for `projectService` to type-check SFCs.
 - **Service files:** without the prisma pack, `*.service.ts` files under these globs are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
 - **Layering:** a component, store or composable that imports `@/server/…`, a DB client or an ORM fails; `import type` passes.
-- `tsc` can't read `.vue` files, so replace the typescript pack's `tsc` entry with vue-tsc. It is **plain** (wire it only if it passes today):
-
-```json
-{ "name": "vue-tsc", "cmd": ["npx", "vue-tsc", "--noEmit"] }
-```

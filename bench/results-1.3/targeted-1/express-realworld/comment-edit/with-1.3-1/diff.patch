@@ -1,0 +1,206 @@
+diff --git a/src/app/routes/article/article.controller.ts b/src/app/routes/article/article.controller.ts
+index ff03702..5bbd124 100644
+--- a/src/app/routes/article/article.controller.ts
++++ b/src/app/routes/article/article.controller.ts
+@@ -9,6 +9,7 @@ import {
+   getArticle,
+   getArticles,
+   getCommentsByArticle,
++  updateComment,
+   getFeed,
+   unfavoriteArticle,
+   updateArticle,
+@@ -180,6 +181,33 @@ router.post(
+   },
+ );
+ 
++/**
++ * Update comment
++ * @auth required
++ * @route {PUT} /articles/:slug/comments/:id
++ * @param slug slug of the article (based on the title)
++ * @param id id of the comment
++ * @bodyparam body new content of the comment
++ * @returns comment updated comment
++ */
++router.put(
++  '/articles/:slug/comments/:id',
++  auth.required,
++  async (req: Request, res: Response, next: NextFunction) => {
++    try {
++      const comment = await updateComment(
++        req.body.comment?.body,
++        req.params.slug,
++        Number(req.params.id),
++        req.auth?.user?.id,
++      );
++      res.json({ comment });
++    } catch (error) {
++      next(error);
++    }
++  },
++);
++
+ /**
+  * Delete comment
+  * @auth required
+diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
+index c8fdc0c..65f2a16 100644
+--- a/src/app/routes/article/article.service.ts
++++ b/src/app/routes/article/article.service.ts
+@@ -524,6 +524,74 @@ export const addComment = async (body: string, slug: string, id: number) => {
+   };
+ };
+ 
++export const updateComment = async (body: string, slug: string, id: number, userId: number) => {
++  if (typeof body !== 'string' || !body.trim()) {
++    throw new HttpException(422, { errors: { body: ["can't be blank"] } });
++  }
++
++  if (!Number.isInteger(id)) {
++    throw new HttpException(404, {});
++  }
++
++  const existing = await prisma.comment.findUnique({
++    where: {
++      id,
++    },
++    select: {
++      authorId: true,
++      article: {
++        select: {
++          slug: true,
++        },
++      },
++    },
++  });
++
++  if (!existing || existing.article.slug !== slug) {
++    throw new HttpException(404, {});
++  }
++
++  if (existing.authorId !== userId) {
++    throw new HttpException(403, {
++      message: 'You are not authorized to edit this comment',
++    });
++  }
++
++  // The schema has no @updatedAt, so Prisma would leave the timestamp unchanged.
++  const comment = await prisma.comment.update({
++    where: {
++      id,
++    },
++    data: {
++      body,
++      updatedAt: new Date(),
++    },
++    include: {
++      author: {
++        select: {
++          username: true,
++          bio: true,
++          image: true,
++          followedBy: true,
++        },
++      },
++    },
++  });
++
++  return {
++    id: comment.id,
++    createdAt: comment.createdAt,
++    updatedAt: comment.updatedAt,
++    body: comment.body,
++    author: {
++      username: comment.author.username,
++      bio: comment.author.bio,
++      image: comment.author.image,
++      following: comment.author.followedBy.some((follow) => follow.id === userId),
++    },
++  };
++};
++
+ export const deleteComment = async (id: number, userId: number) => {
+   const comment = await prisma.comment.findFirst({
+     where: {
+diff --git a/src/tests/services/article.service.test.ts b/src/tests/services/article.service.test.ts
+index 4f39562..dc989b4 100644
+--- a/src/tests/services/article.service.test.ts
++++ b/src/tests/services/article.service.test.ts
+@@ -3,9 +3,76 @@ import {
+   deleteComment,
+   favoriteArticle,
+   unfavoriteArticle,
++  updateComment,
+ } from '../../app/routes/article/article.service';
+ 
+ describe('ArticleService', () => {
++  describe('updateComment', () => {
++    const stored = { authorId: 1, article: { slug: 'a-1' } };
++    // The deep Prisma mock types are too large for `expect` to check.
++    const { findUnique, update } = (
++      prismaMock as unknown as { comment: Record<'findUnique' | 'update', jest.Mock> }
++    ).comment;
++
++    test('rejects a blank body before touching the database', async () => {
++      await expect(updateComment('', 'a-1', 5, 1)).rejects.toMatchObject({ errorCode: 422 });
++      const missing = undefined as unknown as string;
++      await expect(updateComment(missing, 'a-1', 5, 1)).rejects.toMatchObject({ errorCode: 422 });
++      expect(findUnique).not.toHaveBeenCalled();
++    });
++
++    test('404 for an unknown comment', async () => {
++      findUnique.mockResolvedValue(null);
++      await expect(updateComment('x', 'a-1', 5, 1)).rejects.toMatchObject({ errorCode: 404 });
++      expect(update).not.toHaveBeenCalled();
++    });
++
++    test('404 for a non-integer id', async () => {
++      await expect(updateComment('x', 'a-1', NaN, 1)).rejects.toMatchObject({ errorCode: 404 });
++      expect(findUnique).not.toHaveBeenCalled();
++    });
++
++    test('404 when the comment belongs to another article', async () => {
++      findUnique.mockResolvedValue(stored);
++      await expect(updateComment('x', 'other-2', 5, 1)).rejects.toMatchObject({ errorCode: 404 });
++      expect(update).not.toHaveBeenCalled();
++    });
++
++    test('403 for another user', async () => {
++      findUnique.mockResolvedValue(stored);
++      await expect(updateComment('x', 'a-1', 5, 2)).rejects.toMatchObject({ errorCode: 403 });
++      expect(update).not.toHaveBeenCalled();
++    });
++
++    test('updates body and updatedAt and returns the creation shape', async () => {
++      const date = new Date();
++      findUnique.mockResolvedValue(stored);
++      update.mockResolvedValue({
++        id: 5,
++        createdAt: date,
++        updatedAt: date,
++        body: 'new',
++        author: { username: 'u', bio: null, image: null, followedBy: [{ id: 1 }] },
++      });
++
++      const result = await updateComment('new', 'a-1', 5, 1);
++
++      expect(update).toHaveBeenCalledWith(
++        expect.objectContaining({
++          where: { id: 5 },
++          data: { body: 'new', updatedAt: expect.any(Date) },
++        }),
++      );
++      expect(result).toEqual({
++        id: 5,
++        createdAt: date,
++        updatedAt: date,
++        body: 'new',
++        author: { username: 'u', bio: null, image: null, following: true },
++      });
++    });
++  });
++
+   describe('deleteComment', () => {
+     test('should throw an error ', () => {
+       // Given

@@ -50,11 +50,27 @@ detect:
 
 ## Checks
 
-**ansible-lint, ratchet** (`format: "sarif"`, on stdout). It checks FQCN, idempotence smells, risky shell usage, YAML style and the 2.19 rules. Set the strictness in `.ansible-lint` (`profile: production`, or `basic` for a first baseline):
+ansible-lint, from its official pre-commit repo. It checks FQCN, idempotence smells, risky shell usage, YAML style and the 2.19 rules. The syntax check is a `repo: local` hook:
 
-```json
-{ "name": "ansible-lint", "cmd": ["ansible-lint", "--format", "sarif"], "baseline": ".housekeeper/baselines/ansible-lint.json", "format": "sarif" }
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/ansible/ansible-lint
+    rev: v26.11.1
+    hooks:
+      - id: ansible-lint
+  - repo: local
+    hooks:
+      - id: ansible-syntax
+        name: ansible-playbook --syntax-check
+        entry: ansible-playbook --syntax-check site.yml
+        language: system
+        pass_filenames: false
+        types: [yaml]
 ```
 
-- Install the project's collections first (`ansible-galaxy install -r collections/requirements.yml`), or module checks report missing modules.
-- **Syntax, plain:** `{ "name": "ansible-syntax", "cmd": ["ansible-playbook", "--syntax-check", "site.yml"] }`.
+**Existing violations:** ansible-lint's native ignore file. `ansible-lint --generate-ignore` writes `.ansible-lint-ignore` with one `<file> <rule>` line per existing violation; commit it, and delete lines as they're fixed. The syntax check has none: it must pass today.
+
+- Set the strictness in `.ansible-lint` (`profile: production`, or `basic` to start lower).
+- The hook lints the whole project (it passes no file names). Install the project's collections first (`ansible-galaxy install -r collections/requirements.yml`), or module checks report missing modules.
+- `--generate-ignore` overwrites the file. Regenerate it only on purpose, and review the diff.

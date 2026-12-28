@@ -1,0 +1,46 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 3b83094..15afcb6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -42,7 +42,7 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
+ 
+ ### Sensitive areas
+ 
+-- `auth`: `src/app/routes/auth/**`; functions `src/app/routes/article/article.service.ts:updateArticle`, `deleteArticle` and `src/app/routes/article/article.service.ts:deleteComment` (owner checks). Reviewer `auth-reviewer`; flow `docs/flows/authentication.md`.
++- `auth`: `src/app/routes/auth/**`; functions `src/app/routes/article/article.service.ts:updateArticle`, `deleteArticle`, `updateComment` and `src/app/routes/article/article.service.ts:deleteComment` (owner checks). Reviewer `auth-reviewer`; flow `docs/flows/authentication.md`.
+ - `migrations`: `src/prisma/migrations/**`, `src/prisma/schema.prisma`. Reviewer `migrations-reviewer`.
+ 
+ Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index d4352ff..8967ea4 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -81,11 +81,11 @@ Next id: G12
+ - **Area or risk:** low risk
+ - **Found:** 2026-12-27, setup
+ 
+-### G10: Authorisation is checked by copy in three services
++### G10: Authorisation is checked by copy in four services
+ 
+-- **Where:** `src/app/routes/article/article.service.ts:311`, `src/app/routes/article/article.service.ts:405`, `src/app/routes/article/article.service.ts:550`
+-- **What's wrong:** `updateArticle`, `deleteArticle` and `deleteComment` each fetch the record and compare `author.id` with the caller. A new write path can forget the check, and there is no test that every write route is owner-scoped.
+-- **Suggested change:** one helper for "load, then require owner", used by the three, with a test per route for the 403 case.
++- **Where:** `src/app/routes/article/article.service.ts:311`, `src/app/routes/article/article.service.ts:405`, `src/app/routes/article/article.service.ts:updateComment`, `src/app/routes/article/article.service.ts:deleteComment`
++- **What's wrong:** `updateArticle`, `deleteArticle`, `updateComment` and `deleteComment` each fetch the record and compare the author with the caller. A new write path can forget the check, and there is no test that every write route is owner-scoped. In `deleteComment` the query already filters by author, so its 403 branch never runs and a non-owner gets 404.
++- **Suggested change:** one helper for "load, then require owner", used by the four, with a test per route for the 403 case.
+ - **Area or risk:** auth
+ - **Found:** 2026-12-27, setup
+ 
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 0c43b2a..cd96ae4 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -19,7 +19,7 @@
+ 
+ - Identity comes from a JWT signed with `JWT_SECRET` (HS256, 60 days, payload `{ user: { id } }`), checked in `src/app/routes/auth/auth.ts` and issued by `token.utils.ts`.
+ - Passwords are hashed with `bcryptjs` (cost 10) in `auth.service.ts`.
+-- Ownership is checked inside services, by comparing the author id with the caller's id: `updateArticle`, `deleteArticle` and `deleteComment` in `article.service.ts` (403 on mismatch). Never in controllers.
++- Ownership is checked inside services, by comparing the author id with the caller's id: `updateArticle`, `deleteArticle`, `updateComment` and `deleteComment` in `article.service.ts` (403 on mismatch). Never in controllers.
+ - There are no roles. A user may change only their own user record, articles and comments; profiles and articles are public to read, and `auth.optional` routes serve anonymous users.
+ 
+ ## Rules

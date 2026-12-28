@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
+index e5718d6..8afde18 100644
+--- a/docs/architecture/backend.md
++++ b/docs/architecture/backend.md
+@@ -29,6 +29,7 @@ Enforced by: `import-linter` contracts in `backend/pyproject.toml` (`[tool.impor
+ - Item routes check ownership in the handler (`item.owner_id != current_user.id`), with superusers exempt. A new item route needs the same check.
+ - Settings validate that `changethis` secrets are replaced outside development. Never weaken that check.
+ - The OpenAPI schema drives the frontend SDK. After changing a route or a model, run `scripts/generate-client.sh`; the pre-commit hook does it too.
++- Item tags are a Postgres `ARRAY` column on `item`, stored normalized (trimmed, lowercase, deduplicated, sorted) by the `Tags` type and `normalize_tag` in `models.py`. `crud.get_items` lists and counts items with the optional `tag` filter and normalizes the query tag with the same function. An explicit `tags: null` on update means no change.
+ - Query code in handlers is tracked debt, not a pattern to copy: see `gaps.md` G1.
+ 
+ ## Idioms

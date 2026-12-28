@@ -53,7 +53,23 @@ The pack's `versions` track the GitLab instance (self-managed) or GitLab.com. Re
 
 ## Checks
 
-GitLab validates pipeline configuration server-side, so there's no reliable offline linter for the full syntax (includes and components resolve against the instance).
+GitLab validates pipeline configuration server-side, so there's no reliable offline linter for the full syntax (includes and components resolve against the instance). Where the team has `glab` authenticated, add `glab ci lint` as a manual-stage hook:
 
-- **`glab ci lint`, plain**, where the team has `glab` authenticated: `{ "name": "gitlab-ci-lint", "cmd": ["glab", "ci", "lint", ".gitlab-ci.yml"] }`. It calls the instance's CI Lint API, so it needs network access and a token; leave it out of offline pre-commit runs.
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: gitlab-ci-lint
+        name: glab ci lint
+        entry: glab ci lint .gitlab-ci.yml
+        language: system
+        pass_filenames: false
+        files: ^\.gitlab-ci\.yml$
+        stages: [manual]   # run with: pre-commit run --hook-stage manual gitlab-ci-lint
+```
+
+**Existing violations:** none; GitLab checks the whole configuration, which must be valid today.
+
+- `glab ci lint` calls the instance's CI Lint API, so it needs network access and a token. That's why it runs in the manual stage, not on every commit.
 - Otherwise, rely on the merge request pipeline's own validation, and keep YAML well-formed with the project's YAML linter if it has one.

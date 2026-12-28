@@ -6,7 +6,7 @@ versions: ">=8 <12"
 upstream: endoflife:dotnet
 checked: 2026-12-20
 applies: ["**/*.cs"]
-summary: Nullable reference types, async all the way, disposal, records for DTOs and primary constructors for current C#/.NET, with an ArchUnitNET layering test and Roslyn analyzers in SARIF
+summary: Nullable reference types, async all the way, disposal, records for DTOs and primary constructors for current C#/.NET, with Roslyn analyzers failing the build and a dotnet test hook
 detect:
   files: ["**/*.csproj", "**/*.sln", "**/*.slnx"]
 ---
@@ -36,7 +36,7 @@ detect:
 
 ## LLM anti-patterns
 
-- **Sync over async:** `.Result`, `.Wait()` or `.GetAwaiter().GetResult()` on a `Task` in request or library code. In ASP.NET Core it starves the thread pool under load; with a `SynchronizationContext` (WPF, WinForms, old ASP.NET) it deadlocks. `Task.Run(() => SyncIo())` in a request handler to "make it async" is the same waste.
+- **Sync over async:** `.Result`, `.Wait()` or `.GetAwaiter().GetResult()` on a `Task` in request or library code. In ASP.NET Core it starves the thread pool under load; with a `SynchronizationContext` (WPF, WinForms, old ASP.NET) it deadlocks. `Task.Run(() => SyncIo())` in an async method to "make it async" is the same waste.
 - **`async void`** anywhere except UI event handlers. Exceptions escape to the process and callers can't await it. Return `Task`. A fire-and-forget `_ = DoAsync();` in a web app needs a hosted service or a queue instead.
 - **Dropped `CancellationToken`:** accepting `ct` and then calling `SaveChangesAsync()`, `GetAsync(url)` or `Task.Delay(ms)` without it (CA2016).
 - **Nullable warnings silenced instead of fixed:**
@@ -60,69 +60,34 @@ detect:
 - `ConfigureAwait(false)` is right in reusable libraries. `.GetAwaiter().GetResult()` is acceptable in `Main` of a tool with no async entry point, or in a test helper that can't be async.
 - Keep a class with an explicit constructor when it validates arguments, has several constructors or needs `readonly` fields; primary constructors save nothing there.
 - `!` is fine after a check the compiler can't see (for example after `TryGetValue` on a custom API without `[NotNullWhen]`). Add the attribute when you own the API.
-- Libraries, CLIs and workers with no transport layer skip the layering test.
+- Libraries, CLIs and workers with no transport layer skip the domain pack's layering test.
 
 ## Checks
 
-**ArchUnitNET layering test, plain** (`dotnet test`), **native baseline**: `FreezingArchRule` stores existing violations in `ArchUnitNET/Storage/FrozenRules.json` in the test project (commit it). Later runs fail only on new ones, and fixed ones drop out of the store. This is the only layering rule for .NET. The aspnet-core and ef-core packs add nothing to it: their transport and persistence types are already in the lists below.
+Roslyn analyzers run in the compiler, so the check is a build with warnings as errors. Tests (including any architecture tests) get a second `repo: local` hook:
 
-```csharp
-// tests/MyApp.ArchTests: packages TngTech.ArchUnitNET.xUnitV3, xunit.v3; reference the app projects
-using ArchUnitNET.Domain; using ArchUnitNET.Fluent; using ArchUnitNET.Fluent.Freeze;
-using ArchUnitNET.Loader; using ArchUnitNET.xUnitV3; using Xunit;
-using static ArchUnitNET.Fluent.ArchRuleDefinition;
-
-public class ArchitectureTests
-{
-    static readonly Architecture Architecture = new ArchLoader().LoadAssemblies(typeof(Program).Assembly).Build();
-
-    static readonly IObjectProvider<IType> Transport = Types().That()
-        .HaveNameEndingWith("Controller").Or().HaveNameEndingWith("Endpoints")
-        .Or().ResideInNamespaceMatching(@"\.(Controllers|Endpoints)(\.|$)")
-        .As("transport");
-
-    static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: true).That()
-        .ResideInNamespaceOrBelow("Microsoft.EntityFrameworkCore").Or().ResideInNamespaceOrBelow("Dapper")
-        .Or().ResideInNamespaceOrBelow("Npgsql").Or().ResideInNamespaceOrBelow("Microsoft.Data.SqlClient")
-        .Or().ResideInNamespaceOrBelow("Microsoft.Data.Sqlite").Or().ResideInNamespaceOrBelow("MySqlConnector")
-        .Or().ResideInNamespaceOrBelow("Oracle.ManagedDataAccess").Or().ResideInNamespaceOrBelow("MongoDB.Driver")
-        .Or().ResideInNamespaceOrBelow("System.Data") // add your driver's root namespace here
-        .Or().ResideInNamespaceMatching(@"\.(Data|Persistence|Repositories)(\.|$)")
-        .Or().HaveNameMatching(@"(DbContext|Repository)(`\d+)?$")
-        .Or().AreAssignableTo(Types(true).That().HaveFullName("Microsoft.EntityFrameworkCore.DbContext"))
-        .As("persistence");
-
-    const string Store = "../../../ArchUnitNET/Storage/FrozenRules.json"; // test project dir, from bin/<config>/<tfm>/
-
-    [Fact]
-    public void Transport_does_not_touch_persistence()
-    {
-        Assert.True(File.Exists(Store) || Environment.GetEnvironmentVariable("ARCHUNIT_FREEZE") == "1",
-            "missing ArchUnitNET store: create it once with ARCHUNIT_FREEZE=1 dotnet test, then commit it");
-        FreezingArchRule.Freeze(Types().That().Are(Transport).Should().NotDependOnAny(Persistence)
-            .Because("transport calls services; only repositories touch persistence"), Store).Check(Architecture);
-    }
-}
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: dotnet-build
+        name: dotnet build (analyzers)
+        entry: dotnet build -warnaserror
+        language: system
+        pass_filenames: false
+        types: [c#]
+      - id: dotnet-test
+        name: dotnet test
+        entry: dotnet test --project tests/MyApp.ArchTests   # or the whole suite, if it is fast
+        language: system
+        pass_filenames: false
+        types: [c#]
 ```
 
-```json
-{ "name": "archunit", "cmd": ["dotnet", "test", "--project", "tests/MyApp.ArchTests"] }
-```
+**Existing violations:** severities in `.editorconfig` are the native baseline. A rule with a backlog goes to `suggestion` (shown in the IDE, not failing the build) with a comment giving the count, plus a gap in `docs/architecture/gaps.md`; set it back to `warning` when the backlog is fixed. Compiler warnings such as nullable `CS8602` take the same `dotnet_diagnostic.<id>.severity` setting.
 
-- `tests/MyApp.ArchTests` is a placeholder: point `--project` at your arch-test project (the MTP form of `dotnet test`).
-- `Types(includeReferenced: true)` is required: without it, NuGet types (`DbUpdateConcurrencyException`, `Dapper.SqlMapper`, `NpgsqlDataSource`, `SqlConnection`) are not in the architecture, and depending on them passes silently. List every app assembly in `LoadAssemblies`.
-- Namespace matching: `ResideInNamespace` is exact, `ResideInNamespaceOrBelow` respects segment boundaries, and `ResideInNamespaceMatching` is an **unanchored regex**. `"MyApp.Data"` there also matches `MyApp.DataContracts`, which flags every controller returning a DTO. Keep the `\.(...)(\.|$)` form.
-- Names: ArchUnitNET names keep the generic arity (``IRepository`1``), so `HaveNameMatching` allows an optional `` `N `` suffix; a plain `HaveNameEndingWith("Repository")` misses every generic repository. The name match also hits a domain type ending in `Repository` (e.g. `GitRepository`): rename it or narrow the pattern. `AreAssignableTo(... DbContext)` catches contexts with any name in any namespace (`BillingContext` in `MyApp.Infrastructure`); other repositories outside the persistence namespaces are caught only by their name.
-- `System.Data` is there because Dapper extends `IDbConnection`; the accepted false positive is a controller that builds a `DataTable` (e.g. for an export). Move that into a service.
-- The `Data|Persistence|Repositories` namespaces include EF entities, so returning an entity from a controller fails too. Rename the regex to your project's persistence namespaces (`Infrastructure` is often mixed, so list its sub-namespaces instead).
-- Minimal-API handlers count as transport only inside `*Endpoints` classes or `Endpoints` namespaces. A lambda in `Program.cs` is attributed to `Program`, the composition root, which must reference the `DbContext`, so keep `Program.cs` to wiring.
-- **Freeze semantics (ArchUnitNET 0.13):**
-  - The store keys a rule by its description; the `.As(...)` names keep it stable when you edit the lists. Without a store, a freezing rule silently accepts everything, which the `Assert` guards against.
-  - Violations are recorded per type, so a frozen controller may gain more persistence dependencies without failing. Review it.
-  - To accept exactly one type, add its full name to the rule's `Violations` array in the store, in the same PR, so the reviewer sees the one added name. To re-accept everything current, re-freeze on an otherwise clean tree: delete the store and run `ARCHUNIT_FREEZE=1 dotnet test`. Either way, review the store diff before committing.
-- xunit.v3 on the .NET 10+ SDK runs on Microsoft.Testing.Platform. `dotnet test` needs `{ "test": { "runner": "Microsoft.Testing.Platform" } }` in `global.json`, and the test project needs `<OutputType>Exe</OutputType>`.
-
-**Roslyn analyzers, ratchet** (`format: "sarif"`, `report` file). Compiler warnings (nullable `CS86xx`, `CS9113`, `CS9124`), the SDK's `CA` rules, ASP.NET Core `ASP` rules, EF Core `EF1002` and any analyzer package all go into the compiler's error log. `Microsoft.VisualStudio.Threading.Analyzers` adds the async rules (`VSTHRD100` async void, `VSTHRD002` sync blocking, `VSTHRD103` sync call in an async method).
+Compiler warnings (nullable `CS86xx`, `CS9113`, `CS9124`), the SDK's `CA` rules, ASP.NET Core `ASP` rules, EF Core `EF1002` and any analyzer package all fail this build. `Microsoft.VisualStudio.Threading.Analyzers` adds the async rules (`VSTHRD100` async void, `VSTHRD002` sync blocking, `VSTHRD103` sync call in an async method).
 
 ```xml
 <!-- Directory.Build.props -->
@@ -131,20 +96,12 @@ public class ArchitectureTests
     <Nullable>enable</Nullable>
     <AnalysisLevel>latest-recommended</AnalysisLevel>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(HousekeeperSarif)' == 'true'">
-    <ErrorLog>$(MSBuildThisFileDirectory).housekeeper/.tmp/$(MSBuildProjectName).sarif,version=2.1</ErrorLog>
-  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" PrivateAssets="all" />
   </ItemGroup>
 </Project>
 ```
 
-```json
-{ "name": "roslyn-api", "cmd": ["dotnet", "build", "src/MyApp.Api/MyApp.Api.csproj", "--no-incremental", "-p:HousekeeperSarif=true"], "baseline": ".housekeeper/baselines/roslyn-api.json", "format": "sarif", "report": ".housekeeper/.tmp/MyApp.Api.sarif" }
-```
-
-- Set `ErrorLog` in `Directory.Build.props`, not as `-p:ErrorLog=...`: a relative path resolves against each project's directory, MSBuild splits `-p:` values at commas (so `,version=2.1` is lost unless escaped as `%2C`), and every project would overwrite one file.
-- Without `version=2.1` the compiler writes SARIF 1.0, whose locations the ratchet can't read. With it, URIs are absolute `file://` paths, which the ratchet makes repo-relative.
-- Add one entry per production project (`roslyn-<project>`), each with its own `report`. `--no-incremental` is required: an up-to-date build skips the compiler, writes no log, and the ratchet then fails with "no report written".
 - Tune severities in `.editorconfig` (`dotnet_diagnostic.CA2016.severity = warning`). Set the threading package's `JoinableTaskFactory` rules to `none` in apps that don't use it, and set `VSTHRD200` (the `Async` suffix) to match the project's naming.
+- `tests/MyApp.ArchTests` is a placeholder: point `--project` at the test project (the MTP form of `dotnet test`). xunit.v3 on the .NET 10+ SDK runs on Microsoft.Testing.Platform: `dotnet test` needs `{ "test": { "runner": "Microsoft.Testing.Platform" } }` in `global.json`, and the test project needs `<OutputType>Exe</OutputType>`.
+- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.

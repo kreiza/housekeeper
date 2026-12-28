@@ -1,0 +1,85 @@
+diff --git a/src/dispatch/case/flows.py b/src/dispatch/case/flows.py
+index 38381bd26..aeebbc093 100644
+--- a/src/dispatch/case/flows.py
++++ b/src/dispatch/case/flows.py
+@@ -768,6 +768,24 @@ def map_case_roles_to_incident_roles(
+     return list(incident_roles) or None
+ 
+ 
++def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:
++    """Copies the case's timeline events to the incident's timeline."""
++    for event in case.events:
++        event_service.log_incident_event(
++            db_session=db_session,
++            source=f"{event.source} (copied from {case.name})",
++            description=event.description,
++            incident_id=incident.id,
++            individual_id=event.individual_id,
++            started_at=event.started_at,
++            ended_at=event.ended_at,
++            details=event.details,
++            type=event.type,
++            owner=event.owner,
++            pinned=event.pinned,
++        )
++
++
+ def common_escalate_flow(
+     case: Case,
+     incident: Incident,
+@@ -793,6 +811,8 @@ def common_escalate_flow(
+     db_session.add(case)
+     db_session.commit()
+ 
++    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)
++
+     event_service.log_case_event(
+         db_session=db_session,
+         source="Dispatch Core App",
+diff --git a/tests/case/test_case_flows.py b/tests/case/test_case_flows.py
+new file mode 100644
+index 000000000..9497d7bf5
+--- /dev/null
++++ b/tests/case/test_case_flows.py
+@@ -0,0 +1,41 @@
++def test_copy_case_events_to_incident(session, case, incident, individual_contact):
++    from dispatch.case.flows import copy_case_events_to_incident
++    from dispatch.event import service as event_service
++
++    original = event_service.log_case_event(
++        db_session=session,
++        source="Source",
++        description="Something happened",
++        case_id=case.id,
++        details={"k": "v"},
++        type="Custom event",
++        owner="owner",
++        pinned=True,
++    )
++    original.individual_id = individual_contact.id
++    session.commit()
++
++    copy_case_events_to_incident(case=case, incident=incident, db_session=session)
++
++    copies = event_service.get_by_incident_id(db_session=session, incident_id=incident.id).all()
++    assert len(copies) == 1
++    copy = copies[0]
++    assert copy.source == f"Source (copied from {case.name})"
++    assert copy.description == original.description
++    assert copy.individual_id == individual_contact.id
++    assert copy.started_at == original.started_at
++    assert copy.ended_at == original.ended_at
++    assert copy.details == {"k": "v"}
++    assert copy.type == "Custom event"
++    assert copy.owner == "owner"
++    assert copy.pinned is True
++    assert copy.uuid != original.uuid
++
++
++def test_copy_case_events_to_incident__no_events(session, case, incident):
++    from dispatch.case.flows import copy_case_events_to_incident
++    from dispatch.event import service as event_service
++
++    copy_case_events_to_incident(case=case, incident=incident, db_session=session)
++
++    assert event_service.get_by_incident_id(db_session=session, incident_id=incident.id).all() == []

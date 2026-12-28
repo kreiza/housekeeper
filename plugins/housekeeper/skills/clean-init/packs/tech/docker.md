@@ -59,12 +59,27 @@ detect:
 
 ## Checks
 
-**hadolint, ratchet** (`format: "sarif"`, on stdout). It lints Dockerfiles, and runs ShellCheck on `RUN` lines. List every Dockerfile the project builds:
+hadolint, from its official pre-commit repo. It lints Dockerfiles, and runs ShellCheck on `RUN` lines. Compose validation is a `repo: local` hook:
 
-```json
-{ "name": "hadolint", "cmd": ["hadolint", "--format", "sarif", "Dockerfile", "services/worker/Dockerfile"], "baseline": ".housekeeper/baselines/hadolint.json", "format": "sarif" }
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.17.0
+    hooks:
+      - id: hadolint-docker   # or `hadolint`, which uses the binary on PATH
+  - repo: local
+    hooks:
+      - id: compose-config
+        name: docker compose config
+        entry: docker compose -f compose.yaml config --quiet
+        language: system
+        pass_filenames: false
+        files: '(^|/)(docker-)?compose[^/]*\.ya?ml$'
 ```
 
-- Pin the version in CI (v2.17 or later). Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
+**Existing violations:** none; hadolint has no baseline, and pre-commit runs it on changed Dockerfiles only. When a file you touched fails, fix the lines you changed, add a gap to `docs/architecture/gaps.md` for the rest, and ask the human how to proceed. `compose config` has none: it must pass today.
 
-**Compose validation, plain:** `{ "name": "compose-config", "cmd": ["docker", "compose", "-f", "compose.yaml", "config", "--quiet"] }`. It fails on schema errors and undefined required variables. It needs Docker on the machine running checks; leave it out where CI has no Docker.
+- Project-wide ignores and trusted registries go in `.hadolint.yaml` (`ignored: [DL3008]`, `trustedRegistries: [...]`), each with a comment saying why.
+- Use the same hadolint version in CI as in `rev` (v2.17 or later).
+- `compose config` fails on schema errors and undefined required variables. It needs Docker on the machine; leave the hook out where some contributors have no Docker.

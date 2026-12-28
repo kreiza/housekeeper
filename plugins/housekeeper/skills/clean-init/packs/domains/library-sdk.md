@@ -30,6 +30,25 @@ summary: Public API stability, semver, dependency weight and host-friendly behav
 - **Check compatibility mechanically** where the ecosystem has a tool, comparing against the last release: `cargo semver-checks` (Rust), API Extractor reports (TypeScript), japicmp (Java), `apidiff` (Go), `griffe check` (Python). Use the one the project has; propose one when none is set up.
 - **Ship types and docs with the API.** Type hints with `py.typed`, `.d.ts`, doc comments on every public item, a changelog entry for every user-visible change, and examples that are run as tests (doctests, example tests) so they don't rot.
 
+## Structure
+
+- **Public API surface:** what users import: the package root, `__init__.py` with `__all__`, `index.ts` and the `exports` map, `lib.rs` re-exports, exported Go identifiers. Names, types and docs that delegate to internals.
+- **Internals:** implementation modules marked private (`_impl`, `internal/`, `pub(crate)`, unexported names). Free to change between releases.
+- **Adapters:** optional integrations with other libraries, frameworks or backends, and async or sync variants. Each sits behind an extra or a feature flag.
+- **Examples and tests:** example code, doctests, unit tests of internals, and tests that use only the public API, as a user would.
+
+What may depend on what:
+- The public API delegates to internals. Adapters build on the public API or internals.
+- Nothing in the core imports an adapter.
+- Examples and public-API tests import only what users can import.
+- Anything reachable from the public surface, including types in signatures and raised errors, is API even if it lives in internals.
+
+Finding them:
+- Start at the manifest's entry (`exports` or `main`, the package name, `lib.rs`, the module path) and list what it re-exports.
+- Then find the internal tree, the optional dependencies or features that gate adapters, and the examples and test folders.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **App-style layering.** No transport → service → repository split, no `controllers/`, `services/`, `repositories/` folders. Organise by the concepts users see; keep internals behind the public module.

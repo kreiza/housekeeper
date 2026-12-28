@@ -1,0 +1,41 @@
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 503ffa3..1f22108 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
+ 
+-Next id: G11
++Next id: G12
+ 
+ ### G1: JWT secret has a hard-coded fallback
+ 
+@@ -81,6 +81,14 @@ Next id: G11
+ - **Area or risk:** auth
+ - **Found:** 2026-12-27, setup
+ 
++### G11: `deleteComment` never returns 403 and trusts a bare `Number(id)`
++
++- **Where:** `src/app/routes/article/article.service.ts` (`deleteComment`), `article.controller.ts` (`DELETE /articles/:slug/comments/:id`)
++- **What's wrong:** the lookup filters by `author: { id: userId }`, so another user's comment gives 404 and the 403 branch is dead code. The slug is ignored, and a non-numeric id (`Number('abc')` is `NaN`) reaches Prisma and gives a 500. `addComment` doesn't check that the article exists or that the body is a string. `updateComment` does all of these.
++- **Suggested change:** share the id parsing and comment lookup between `updateComment` and `deleteComment`, then decide whether delete should return 403 (the RealWorld spec doesn't say).
++- **Area or risk:** auth (ownership check)
++- **Found:** 2026-12-27, work
++
+ ### G10: Dockerfile doesn't follow the docker conventions
+ 
+ - **Where:** `Dockerfile`
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+index 920f4b6..322a264 100644
+--- a/docs/architecture/security.md
++++ b/docs/architecture/security.md
+@@ -19,7 +19,7 @@
+ ## Who may do what
+ 
+ - Identity comes from: a JWT signed with `JWT_SECRET`, checked by `auth.required` / `auth.optional` in `src/app/routes/auth/auth.ts`. The handler reads `req.auth.user.id`.
+-- Permissions are checked in: the services. Ownership is compared inline (`author.id !== id` → 403) in `article.service.ts` (`updateArticle`, `deleteArticle`, `deleteComment`). Never in the controllers.
++- Permissions are checked in: the services. Ownership is compared inline (`author.id !== id` → 403) in `article.service.ts` (`updateArticle`, `deleteArticle`, `deleteComment`, `updateComment`). Never in the controllers.
+ - Roles or scopes: none. A user may edit only their own profile (`/user` uses the token's id), articles and comments. Reads are public except `/user` and `/articles/feed`.
+ 
+ ## Rules

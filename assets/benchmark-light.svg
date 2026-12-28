@@ -4,52 +4,53 @@
 <rect x="340" y="14" width="12" height="12" rx="2" fill="#bc4c00"/><text x="358" y="25" fill="#1f2328">without</text>
 <rect x="435" y="14" width="12" height="12" rx="2" fill="#e6eaef" stroke="#d1d9e0"/><text x="453" y="25" fill="#59636e">tie</text>
 <text x="178" y="71" text-anchor="end" fill="#1f2328" font-weight="600">Overall</text>
-<rect x="190" y="56" width="322.66666666666663" height="20" fill="#0969da"/>
-<rect x="512.6666666666666" y="56" width="29.333333333333332" height="20" fill="#e6eaef"/>
+<rect x="190" y="56" width="308" height="20" fill="#0969da"/>
+<rect x="498" y="56" width="44" height="20" fill="#e6eaef"/>
 <rect x="542" y="56" width="88" height="20" fill="#bc4c00"/>
-<text x="196" y="71" fill="#ffffff" font-weight="600">22</text>
+<text x="196" y="71" fill="#ffffff" font-weight="600">21</text>
 <text x="624" y="71" text-anchor="end" fill="#ffffff" font-weight="600">6</text>
-<text x="640" y="71" fill="#59636e">22–6</text>
+<text x="640" y="71" fill="#59636e">21–6</text>
 <line x1="190" x2="630" y1="83" y2="83" stroke="#d1d9e0"/>
 <text x="178" y="105" text-anchor="end" fill="#1f2328">Reuses existing code</text>
-<rect x="190" y="90" width="234.66666666666666" height="20" fill="#0969da"/>
-<rect x="424.66666666666663" y="90" width="205.33333333333334" height="20" fill="#e6eaef"/>
-<rect x="630" y="90" width="0" height="20" fill="#bc4c00"/>
-<text x="196" y="105" fill="#ffffff" font-weight="600">16</text>
-<text x="640" y="105" fill="#59636e">16–0</text>
+<rect x="190" y="90" width="190.66666666666669" height="20" fill="#0969da"/>
+<rect x="380.6666666666667" y="90" width="234.66666666666666" height="20" fill="#e6eaef"/>
+<rect x="615.3333333333334" y="90" width="14.666666666666666" height="20" fill="#bc4c00"/>
+<text x="196" y="105" fill="#ffffff" font-weight="600">13</text>
+<text x="624" y="105" text-anchor="end" fill="#ffffff" font-weight="600">1</text>
+<text x="640" y="105" fill="#59636e">13–1</text>
 <text x="178" y="139" text-anchor="end" fill="#1f2328">Fits the project</text>
-<rect x="190" y="124" width="293.3333333333333" height="20" fill="#0969da"/>
-<rect x="483.3333333333333" y="124" width="88" height="20" fill="#e6eaef"/>
+<rect x="190" y="124" width="220" height="20" fill="#0969da"/>
+<rect x="410" y="124" width="161.33333333333331" height="20" fill="#e6eaef"/>
 <rect x="571.3333333333333" y="124" width="58.666666666666664" height="20" fill="#bc4c00"/>
-<text x="196" y="139" fill="#ffffff" font-weight="600">20</text>
+<text x="196" y="139" fill="#ffffff" font-weight="600">15</text>
 <text x="624" y="139" text-anchor="end" fill="#ffffff" font-weight="600">4</text>
-<text x="640" y="139" fill="#59636e">20–4</text>
+<text x="640" y="139" fill="#59636e">15–4</text>
 <text x="178" y="173" text-anchor="end" fill="#1f2328">Simplicity</text>
-<rect x="190" y="158" width="249.33333333333331" height="20" fill="#0969da"/>
-<rect x="439.3333333333333" y="158" width="161.33333333333331" height="20" fill="#e6eaef"/>
+<rect x="190" y="158" width="176" height="20" fill="#0969da"/>
+<rect x="366" y="158" width="234.66666666666666" height="20" fill="#e6eaef"/>
 <rect x="600.6666666666666" y="158" width="29.333333333333332" height="20" fill="#bc4c00"/>
-<text x="196" y="173" fill="#ffffff" font-weight="600">17</text>
+<text x="196" y="173" fill="#ffffff" font-weight="600">12</text>
 <text x="624" y="173" text-anchor="end" fill="#ffffff" font-weight="600">2</text>
-<text x="640" y="173" fill="#59636e">17–2</text>
+<text x="640" y="173" fill="#59636e">12–2</text>
 <text x="178" y="207" text-anchor="end" fill="#1f2328">Readability</text>
-<rect x="190" y="192" width="264" height="20" fill="#0969da"/>
-<rect x="454" y="192" width="146.66666666666666" height="20" fill="#e6eaef"/>
-<rect x="600.6666666666666" y="192" width="29.333333333333332" height="20" fill="#bc4c00"/>
-<text x="196" y="207" fill="#ffffff" font-weight="600">18</text>
-<text x="624" y="207" text-anchor="end" fill="#ffffff" font-weight="600">2</text>
-<text x="640" y="207" fill="#59636e">18–2</text>
+<rect x="190" y="192" width="205.33333333333334" height="20" fill="#0969da"/>
+<rect x="395.33333333333337" y="192" width="190.66666666666669" height="20" fill="#e6eaef"/>
+<rect x="586" y="192" width="44" height="20" fill="#bc4c00"/>
+<text x="196" y="207" fill="#ffffff" font-weight="600">14</text>
+<text x="624" y="207" text-anchor="end" fill="#ffffff" font-weight="600">3</text>
+<text x="640" y="207" fill="#59636e">14–3</text>
 <text x="178" y="241" text-anchor="end" fill="#1f2328">Correctness</text>
-<rect x="190" y="226" width="58.666666666666664" height="20" fill="#0969da"/>
-<rect x="248.66666666666666" y="226" width="278.66666666666663" height="20" fill="#e6eaef"/>
-<rect x="527.3333333333333" y="226" width="102.66666666666667" height="20" fill="#bc4c00"/>
-<text x="196" y="241" fill="#ffffff" font-weight="600">4</text>
-<text x="624" y="241" text-anchor="end" fill="#ffffff" font-weight="600">7</text>
-<text x="640" y="241" fill="#59636e">4–7</text>
+<rect x="190" y="226" width="88" height="20" fill="#0969da"/>
+<rect x="278" y="226" width="293.3333333333333" height="20" fill="#e6eaef"/>
+<rect x="571.3333333333333" y="226" width="58.666666666666664" height="20" fill="#bc4c00"/>
+<text x="196" y="241" fill="#ffffff" font-weight="600">6</text>
+<text x="624" y="241" text-anchor="end" fill="#ffffff" font-weight="600">4</text>
+<text x="640" y="241" fill="#59636e">6–4</text>
 <text x="178" y="275" text-anchor="end" fill="#1f2328">Tests</text>
-<rect x="190" y="260" width="73.33333333333333" height="20" fill="#0969da"/>
-<rect x="263.3333333333333" y="260" width="249.33333333333331" height="20" fill="#e6eaef"/>
-<rect x="512.6666666666666" y="260" width="117.33333333333333" height="20" fill="#bc4c00"/>
-<text x="196" y="275" fill="#ffffff" font-weight="600">5</text>
-<text x="624" y="275" text-anchor="end" fill="#ffffff" font-weight="600">8</text>
-<text x="640" y="275" fill="#59636e">5–8</text>
+<rect x="190" y="260" width="132" height="20" fill="#0969da"/>
+<rect x="322" y="260" width="161.33333333333331" height="20" fill="#e6eaef"/>
+<rect x="483.3333333333333" y="260" width="146.66666666666666" height="20" fill="#bc4c00"/>
+<text x="196" y="275" fill="#ffffff" font-weight="600">9</text>
+<text x="624" y="275" text-anchor="end" fill="#ffffff" font-weight="600">10</text>
+<text x="640" y="275" fill="#59636e">9–10</text>
 </g></svg>

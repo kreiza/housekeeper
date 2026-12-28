@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// Blind pairwise judging: node bench/judge.mjs <repo> <task>
+// Blind pairwise judging: node bench/judge.mjs <repo> <task> [<arm> <other arm>]   (default: with without)
 // For every rep that has both arms, an Opus judge compares the two diffs labelled A and B, twice with the
 // order swapped. A criterion counts for an arm only when both orders agree; otherwise it's a tie.
+// Arms "with-<version>" live in results-<version>/, the others in results/. The verdicts go to judge.json for
+// the default pair, otherwise to judge-<other arm>.json beside the first arm's runs.
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { HOUSEKEEPER_FILES } from "./housekeeper-files.mjs";
 
 const BENCH = dirname(fileURLToPath(import.meta.url));
 const JUDGE_MODEL = process.env.BENCH_JUDGE_MODEL ?? "opus";
@@ -27,12 +30,14 @@ const SCHEMA = {
   required: [...Object.keys(CRITERIA), "overall", "reasoning"],
 };
 
-const [repoId, taskId] = process.argv.slice(2);
-const dir = join(BENCH, "results", repoId, taskId);
+const [repoId, taskId, armA = "with", armB = "without"] = process.argv.slice(2);
+const armDir = (arm) => join(BENCH, arm.match(/^with-(.+)$/) ? `results-${arm.slice(5)}` : "results", repoId, taskId);
+const runDir = (arm, rep) => join(armDir(arm), `${arm}-${rep}`);
+const judgeFile = armA === "with" && armB === "without" ? join(armDir(armA), "judge.json") : join(armDir(armA), `judge-${armB}.json`);
 const prompt = readFileSync(join(BENCH, "tasks", repoId, taskId, "prompt.md"), "utf8");
 const repo = JSON.parse(readFileSync(join(BENCH, "repos.json"), "utf8"))[repoId];
-const reps = [...new Set(readdirSync(dir).map((d) => d.split("-").pop()))].filter(
-  (r) => existsSync(join(dir, `with-${r}`, "diff.patch")) && existsSync(join(dir, `without-${r}`, "diff.patch")),
+const reps = [...new Set(readdirSync(armDir(armA)).filter((d) => d.startsWith(`${armA}-`)).map((d) => d.slice(armA.length + 1)))].filter(
+  (r) => existsSync(join(runDir(armA, r), "diff.patch")) && existsSync(join(runDir(armB, r), "diff.patch")),
 );
 
 // Drop files the judge must not see: lockfiles and anything that reveals the housekeeper setup.
@@ -43,7 +48,7 @@ function cleanDiff(patch) {
       const file = chunk.match(/^diff --git a\/(\S+)/)?.[1];
       if (!file) return true;
       // plan documents are process artifacts, not code; lockfiles and setup files would reveal the arm
-      const hidden = [...repo.exclude.filter((e) => !/revisions|alembic/.test(e)), "docs/housekeeper/"];
+      const hidden = [...repo.exclude.filter((e) => !/revisions|alembic/.test(e)), "docs/housekeeper/", ...HOUSEKEEPER_FILES];
       return !hidden.some((e) => file.startsWith(e));
     })
     .join("");
@@ -78,17 +83,17 @@ ${second}
 
 const out = [];
 for (const rep of reps) {
-  const w = cleanDiff(readFileSync(join(dir, `with-${rep}`, "diff.patch"), "utf8"));
-  const wo = cleanDiff(readFileSync(join(dir, `without-${rep}`, "diff.patch"), "utf8"));
-  const x = ask(w, wo); // A = with
-  const y = ask(wo, w); // A = without
+  const w = cleanDiff(readFileSync(join(runDir(armA, rep), "diff.patch"), "utf8"));
+  const wo = cleanDiff(readFileSync(join(runDir(armB, rep), "diff.patch"), "utf8"));
+  const x = ask(w, wo); // A = armA
+  const y = ask(wo, w); // A = armB
   const pick = (k) => {
-    const a = x.verdict[k] === "A" ? "with" : x.verdict[k] === "B" ? "without" : "tie";
-    const b = y.verdict[k] === "A" ? "without" : y.verdict[k] === "B" ? "with" : "tie";
+    const a = x.verdict[k] === "A" ? armA : x.verdict[k] === "B" ? armB : "tie";
+    const b = y.verdict[k] === "A" ? armB : y.verdict[k] === "B" ? armA : "tie";
     return a === b ? a : "tie";
   };
   const result = Object.fromEntries([...Object.keys(CRITERIA), "overall"].map((k) => [k, pick(k)]));
   out.push({ rep, result, reasoning: [x.verdict.reasoning, y.verdict.reasoning], cost: x.cost + y.cost });
-  console.log(`[judge ${taskId} rep ${rep}] overall: ${result.overall}`);
+  console.log(`[judge ${taskId} rep ${rep}, ${armA} vs ${armB}] overall: ${result.overall}`);
 }
-writeFileSync(join(dir, "judge.json"), JSON.stringify(out, null, 2));
+writeFileSync(judgeFile, JSON.stringify(out, null, 2));

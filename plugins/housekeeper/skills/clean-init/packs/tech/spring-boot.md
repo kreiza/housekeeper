@@ -79,15 +79,28 @@ detect:
 - A service method that makes one repository call needs no `@Transactional` of its own.
 - If the API already has an error envelope that clients depend on, keep it in the advice instead of switching to `ProblemDetail`.
 - One `@Value` in a single small bean is fine. Move to `@ConfigurationProperties` once settings form a group or are shared.
-- Thin CRUD controllers that call a repository directly (backend-service "Relax"): record each one in the project profile (`.housekeeper/`). It is frozen only as an existing violation (`refreeze` once, when it is introduced). Don't loosen the rule or exclude packages for it.
+- Thin CRUD controllers that call one repository method directly (backend-service "Relax"; never `EntityManager` or JPQL in the controller): list each one in the component doc's Conventions. It is frozen only as an existing violation (`refreeze` once, when it is introduced). Don't loosen the rule or exclude packages for it.
 - Boot 3.x projects keep Jackson 2, `@MockBean` (deprecated since 3.4) and the classic starters until they upgrade. Don't mix Boot 4 APIs in.
 
 ## Checks
 
-**ArchUnit, plain `mvn test` / `./gradlew test`, native baseline** (`FreezingArchRule`; store setup and the `archunit` checks entry as in the java pack). In Spring projects, this rule **replaces** the java pack's `transport_does_not_touch_persistence`: delete that field. Both of its lists are a strict superset of the java pack's.
-- **Transport:** any `@Controller`/`@RestController` (so package-by-feature layouts are covered), plus everything in the java pack's transport packages (functional `RouterFunction` handlers, WebFlux handlers).
-- **Persistence:** the java pack's packages, plus `org.springframework.orm`/`r2dbc`, Spring Data repositories, `@Repository` beans, MyBatis `@Mapper` interfaces and `@Entity` types.
-- Spring Data's `Pageable`/`Page` (`org.springframework.data.domain`) stay allowed.
+**ArchUnit**, in the java pack's single `archunit` hook (store setup as in the java pack). In Spring projects, this rule replaces backend-service's JVM transport rule (delete that field; its lists are a subset of these) and sits next to the java pack's core rule, in the same test class.
+
+```yaml
+  - repo: local
+    hooks:
+      - id: archunit   # the java pack's hook; keep the entry that matches the build
+        name: tests (ArchUnit)
+        entry: ./mvnw -q test   # or: ./gradlew test
+        language: system
+        pass_filenames: false
+        types_or: [java, kotlin]
+```
+
+**Existing violations:** ArchUnit's native baseline, `FreezingArchRule`, as in the java pack.
+
+- **Transport:** any `@Controller`/`@RestController` (so package-by-feature layouts are covered), plus the `..web..`, `..controller..` and `..rest..` packages (functional `RouterFunction` handlers, WebFlux handlers).
+- **Persistence:** JDBC, JPA, jOOQ, Jdbi and MyBatis packages, plus `org.springframework.orm`/`r2dbc`, Spring Data repositories, `@Repository` beans, MyBatis `@Mapper` interfaces and `@Entity` types. Spring Data's `Pageable`/`Page` (`org.springframework.data.domain`) stay allowed.
 - **Server-rendered MVC** (Thymeleaf, JSP) where entities are form-backing `@ModelAttribute`s: drop the `@Entity` clause, or the whole app freezes. The rule still blocks repositories in controllers. Keep `@InitBinder` `setAllowedFields(...)` on every form.
 
 ```java
@@ -112,9 +125,8 @@ class ArchitectureTest {
 }
 ```
 
-Kotlin (`src/test/kotlin`), same rule:
-
 ```kotlin
+// Kotlin (src/test/kotlin), same rule
 @AnalyzeClasses(packages = ["com.example"], importOptions = [ImportOption.DoNotIncludeTests::class])
 class ArchitectureTest {
   private val persistence =
@@ -135,11 +147,4 @@ class ArchitectureTest {
 }
 ```
 
-```json
-{ "name": "archunit", "cmd": ["./mvnw", "-q", "test"] }
-{ "name": "archunit", "cmd": ["./gradlew", "test"] }
-```
-
-- This is the java pack's single `archunit` entry; keep the form that matches the build.
-- Fails: a controller that injects or calls a repository, a MyBatis mapper or `Jdbi`, or returns an entity; a `..web..` router handler that injects a repository. Passes: a controller or handler that calls a service and returns a record.
-- Imports come from `com.tngtech.archunit.core.domain.JavaClass.Predicates` and `com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates`. Add your store's template packages (e.g. `org.springframework.data.mongodb.core..`) to `PERSISTENCE`, and see the java pack's note on `..mapper..` vs MapStruct.
+- Fails: a controller that injects or calls a repository, a MyBatis mapper or `Jdbi`, or returns an entity; a `..web..` router handler that injects a repository. Passes: a controller or handler that calls a service and returns a record. Imports come from `com.tngtech.archunit.core.domain.JavaClass.Predicates` and `com.tngtech.archunit.core.domain.properties.CanBeAnnotated.Predicates`. Add your store's template packages (e.g. `org.springframework.data.mongodb.core..`) to `PERSISTENCE`, `..mapper..` is for MyBatis mapper interfaces: if that package holds MapStruct DTO mappers, which controllers may use, remove it and rely on `org.apache.ibatis..` and the `@Mapper` clause.

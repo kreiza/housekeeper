@@ -1,0 +1,253 @@
+diff --git a/src/app/routes/article/article.controller.ts b/src/app/routes/article/article.controller.ts
+index ff03702..6671054 100644
+--- a/src/app/routes/article/article.controller.ts
++++ b/src/app/routes/article/article.controller.ts
+@@ -12,6 +12,7 @@ import {
+   getFeed,
+   unfavoriteArticle,
+   updateArticle,
++  updateComment,
+ } from './article.service';
+ 
+ const router = Router();
+@@ -180,6 +181,33 @@ router.post(
+   },
+ );
+ 
++/**
++ * Update comment
++ * @auth required
++ * @route {PUT} /articles/:slug/comments/:id
++ * @param slug slug of the article (based on the title)
++ * @param id id of the comment
++ * @bodyparam body new content of the comment
++ * @returns comment updated comment
++ */
++router.put(
++  '/articles/:slug/comments/:id',
++  auth.required,
++  async (req: Request, res: Response, next: NextFunction) => {
++    try {
++      const comment = await updateComment(
++        req.body?.comment?.body,
++        req.params.slug,
++        Number(req.params.id),
++        req.auth?.user?.id,
++      );
++      res.json({ comment });
++    } catch (error) {
++      next(error);
++    }
++  },
++);
++
+ /**
+  * Delete comment
+  * @auth required
+diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
+index c8fdc0c..406e26e 100644
+--- a/src/app/routes/article/article.service.ts
++++ b/src/app/routes/article/article.service.ts
+@@ -3,6 +3,7 @@ import prisma from '../../../prisma/prisma-client';
+ import HttpException from '../../models/http-exception.model';
+ import profileMapper from '../profile/profile.utils';
+ import articleMapper from './article.mapper';
++import commentMapper from './comment.mapper';
+ import { Tag } from '../tag/tag.model';
+ 
+ const buildFindAllQuery = (query: any, id: number | undefined) => {
+@@ -510,18 +511,71 @@ export const addComment = async (body: string, slug: string, id: number) => {
+     },
+   });
+ 
+-  return {
+-    id: comment.id,
+-    createdAt: comment.createdAt,
+-    updatedAt: comment.updatedAt,
+-    body: comment.body,
+-    author: {
+-      username: comment.author.username,
+-      bio: comment.author.bio,
+-      image: comment.author.image,
+-      following: comment.author.followedBy.some((follow: any) => follow.id === id),
++  return commentMapper(comment, id);
++};
++
++const MAX_INT4 = 2147483647;
++
++export const updateComment = async (
++  body: unknown,
++  slug: string,
++  commentId: number,
++  userId: number,
++) => {
++  if (typeof body !== 'string' || !body) {
++    throw new HttpException(422, { errors: { body: ["can't be blank"] } });
++  }
++
++  // Ids outside Postgres' Int range would make Prisma throw (a 500) instead of not matching.
++  if (!Number.isInteger(commentId) || commentId < 1 || commentId > MAX_INT4) {
++    throw new HttpException(404, {});
++  }
++
++  // Scoped by slug so a comment of another article is "not found", not editable.
++  const existingComment = await prisma.comment.findFirst({
++    where: {
++      id: commentId,
++      article: { slug },
+     },
+-  };
++    select: {
++      author: {
++        select: {
++          id: true,
++        },
++      },
++    },
++  });
++
++  if (!existingComment) {
++    throw new HttpException(404, {});
++  }
++
++  if (existingComment.author.id !== userId) {
++    throw new HttpException(403, {
++      message: 'You are not authorized to update this comment',
++    });
++  }
++
++  const comment = await prisma.comment.update({
++    where: {
++      id: commentId,
++    },
++    data: {
++      body,
++    },
++    include: {
++      author: {
++        select: {
++          username: true,
++          bio: true,
++          image: true,
++          followedBy: true,
++        },
++      },
++    },
++  });
++
++  return commentMapper(comment, userId);
+ };
+ 
+ export const deleteComment = async (id: number, userId: number) => {
+diff --git a/src/app/routes/article/comment.mapper.ts b/src/app/routes/article/comment.mapper.ts
+new file mode 100644
+index 0000000..13806db
+--- /dev/null
++++ b/src/app/routes/article/comment.mapper.ts
+@@ -0,0 +1,24 @@
++import profileMapper from '../profile/profile.utils';
++
++interface CommentRow {
++  id: number;
++  createdAt: Date;
++  updatedAt: Date;
++  body: string;
++  author: {
++    username: string;
++    bio: string | null;
++    image: string | null;
++    followedBy: { id: number }[];
++  };
++}
++
++const commentMapper = (comment: CommentRow, id?: number) => ({
++  id: comment.id,
++  createdAt: comment.createdAt,
++  updatedAt: comment.updatedAt,
++  body: comment.body,
++  author: profileMapper(comment.author, id),
++});
++
++export default commentMapper;
+diff --git a/src/tests/services/article.service.test.ts b/src/tests/services/article.service.test.ts
+index 4f39562..481943f 100644
+--- a/src/tests/services/article.service.test.ts
++++ b/src/tests/services/article.service.test.ts
+@@ -3,6 +3,7 @@ import {
+   deleteComment,
+   favoriteArticle,
+   unfavoriteArticle,
++  updateComment,
+ } from '../../app/routes/article/article.service';
+ 
+ describe('ArticleService', () => {
+@@ -21,6 +22,69 @@ describe('ArticleService', () => {
+     });
+   });
+ 
++  describe('updateComment', () => {
++    const slug = 'how-to-train-your-dragon';
++    const author = { username: 'RealWorld', bio: null, image: null, followedBy: [] };
++
++    test('should reject an empty or non-string body with 422', async () => {
++      await expect(updateComment('', slug, 1, 2)).rejects.toMatchObject({ errorCode: 422 });
++      await expect(updateComment(undefined, slug, 1, 2)).rejects.toMatchObject({ errorCode: 422 });
++      await expect(updateComment(42, slug, 1, 2)).rejects.toMatchObject({ errorCode: 422 });
++      expect(prismaMock.comment.update).not.toHaveBeenCalled();
++    });
++
++    test('should return 404 for an invalid id', async () => {
++      await expect(updateComment('x', slug, NaN, 2)).rejects.toMatchObject({ errorCode: 404 });
++      await expect(updateComment('x', slug, 2 ** 31, 2)).rejects.toMatchObject({ errorCode: 404 });
++      expect(prismaMock.comment.findFirst).not.toHaveBeenCalled();
++    });
++
++    test('should return 404 when the comment is not on that article', async () => {
++      prismaMock.comment.findFirst.mockResolvedValue(null);
++
++      await expect(updateComment('x', slug, 1, 2)).rejects.toMatchObject({ errorCode: 404 });
++      expect(prismaMock.comment.findFirst).toHaveBeenCalledWith(
++        expect.objectContaining({ where: { id: 1, article: { slug } } }),
++      );
++      expect(prismaMock.comment.update).not.toHaveBeenCalled();
++    });
++
++    test('should return 403 when the user is not the author', async () => {
++      // @ts-expect-error the mock returns only the selected fields
++      prismaMock.comment.findFirst.mockResolvedValue({ author: { id: 3 } });
++
++      await expect(updateComment('x', slug, 1, 2)).rejects.toMatchObject({ errorCode: 403 });
++      expect(prismaMock.comment.update).not.toHaveBeenCalled();
++    });
++
++    test('should update the body and return the comment', async () => {
++      const now = new Date();
++      // @ts-expect-error the mock returns only the selected fields
++      prismaMock.comment.findFirst.mockResolvedValue({ author: { id: 2 } });
++      // @ts-expect-error the mock returns only the selected fields
++      prismaMock.comment.update.mockResolvedValue({
++        id: 1,
++        createdAt: now,
++        updatedAt: now,
++        body: 'edited',
++        author,
++      });
++
++      const result = await updateComment('edited', slug, 1, 2);
++
++      expect(prismaMock.comment.update).toHaveBeenCalledWith(
++        expect.objectContaining({ where: { id: 1 }, data: { body: 'edited' } }),
++      );
++      expect(result).toEqual({
++        id: 1,
++        createdAt: now,
++        updatedAt: now,
++        body: 'edited',
++        author: { username: 'RealWorld', bio: null, image: null, following: false },
++      });
++    });
++  });
++
+   describe('favoriteArticle', () => {
+     test('should return the favorited article', async () => {
+       // Given

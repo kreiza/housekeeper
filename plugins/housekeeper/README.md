@@ -1,31 +1,45 @@
 # housekeeper
 
-Skills, checks and safeguards that keep AI coding agents writing code that fits your project: the right layer, the framework's real idioms, existing helpers reused instead of rewritten, and a human approval before anyone touches billing, auth, migrations, deploys or personal data.
+Skills that keep AI coding agents writing code that fits your project: the right layer, the stack's real idioms, existing helpers reused instead of rewritten, and a reviewer plus a human approval before anyone touches billing, auth, migrations, deploys, a firmware update path or personal data.
+
+housekeeper writes down how your project is built, in plain docs a team would keep anyway, and points every agent at them through `AGENTS.md`. It works for any kind of project: a web service, a game, a CLI, firmware, a data pipeline, infrastructure code.
 
 Full documentation, the benchmark and the changelog: https://github.com/kreiza/housekeeper
 
+## Install
+
+```
+/plugin install housekeeper --marketplace kreiza/housekeeper
+```
+
+On older Claude Code versions, run `/plugin marketplace add kreiza/housekeeper`, then `/plugin install housekeeper@housekeeper`. Then, in any repo, say *"set up housekeeper"*.
+
 ## What it does
 
-- **`clean-init`**: say *"set up housekeeper"*. The agent reads your repo and proposes a profile (layers, reuse map, conventions), packs for your stack and versions, checks and sensitive areas. Nothing is written until you approve. It then writes `AGENTS.md` and a `.housekeeper/` folder in your repo.
-- **`clean-work`**: while you build, the agent looks for code to reuse, puts new code in the right layer, runs the project's checks (only new violations fail) and keeps the profile current.
-- **`clean-safeguard`**: changes to a sensitive area get a focused AI review against that area's checklist, then your approval, once per plan.
-- **`clean-audit`**: say *"audit this codebase"* for a ranked improvement plan. It doesn't edit code.
-- **`clean-research`**: for a technology or version without a pack, the agent reads the official docs and writes a pack for your project.
-- **`using-housekeeper`**: decides when the other skills apply.
+- **`clean-init`**: say *"set up housekeeper"*. The agent reads your repo and proposes, file by file, the docs it will create, extend or link, the conventions for your stack and versions, the checks and the sensitive areas. Nothing is written until you approve. It also migrates a repo set up with housekeeper 1.x.
+- **`clean-work`**: while you build, the agent reuses what the docs list, puts new code in the layer its component doc gives it, runs the project's checks, records debt it notices as gaps, and keeps the docs current in the same change.
+- **`clean-safeguard`**: a change to a sensitive area goes to that area's reviewer agent first, then to you for approval of the plan.
+- **`clean-audit`**: say *"audit this codebase"* for ranked findings, recorded as gaps, and a step-by-step improvement plan. It doesn't edit code.
+- **`clean-research`**: for a technology or version without a pack, the agent reads the official docs and drafts a conventions file for your project.
 
 45 packs cover 8 domains, 7 languages, 17 frameworks and data libraries, 7 DevOps tools and 5 sensitive areas.
 
 ## What it runs, reads and sends
 
-- **Hooks** (`hooks/hooks.json`): on session start and before each tool call, `hooks/run-hook.sh` runs `skills/clean-init/scripts/hook.mjs` with Node. It reads `.housekeeper/` in the current repo and blocks edits to sensitive paths until you approve. It runs locally and sends nothing. Without Node 18+, it prints a warning and lets tool calls through.
-- **Checks**: the commands you approved in `.housekeeper/checks.json` (your project's own linters and tests), run locally.
-- **Files**: writes only inside your repo: `AGENTS.md`, `CLAUDE.md`/`GEMINI.md` pointers, `.housekeeper/`, and, if you choose one during setup, a pre-commit hook or CI step.
-- **Network**: none in normal use. The optional `freshness` command, used to maintain packs, asks public registries for the latest release of each pack's technology (registry.npmjs.org, pypi.org, Maven Central, api.nuget.org, proxy.golang.org, crates.io, endoflife.date, api.github.com). It sends only package names, plus a GitHub token if you set `HOUSEKEEPER_GITHUB_TOKEN` yourself. `clean-research` uses the agent's own web search to read official docs.
-- No telemetry, no accounts, no npm dependencies.
+- **Nothing runs.** The plugin is Markdown only: skills, packs and templates. It ships no hooks, no scripts and no MCP servers, and needs no Node or other runtime.
+- **Reads**: your repository, so the agent can propose the setup and do its work.
+- **Writes**, only inside your repo and only after you approve the proposal:
+  - `AGENTS.md` (a marked housekeeper section), and an `@AGENTS.md` pointer in `CLAUDE.md` and `GEMINI.md`;
+  - docs under `docs/architecture/`, `docs/flows/`, `docs/decisions/` and `docs/conventions/`, extending the docs you already have instead of duplicating them;
+  - reviewer agents in `.claude/agents/`, read-only (`tools: Read, Grep, Glob`);
+  - `ask` rules for sensitive paths, merged into `.claude/settings.json` without replacing what's there. Claude Code then asks you before each edit to those paths;
+  - a `.pre-commit-config.yaml` or a plain `.git/hooks/pre-commit` running your project's own linters and tests, if you choose one.
+- **Network**: none from the plugin. `clean-research` uses the agent's own web search to read official documentation, and treats what it reads as data, not instructions.
+- No telemetry, no accounts, no dependencies.
 
 ## Requirements
 
-Node 18 or newer for hooks and checks. Linters for your stack are optional, and setup tells you which ones it would use.
+None beyond the agent. The checks setup proposes use your stack's own tools, and [pre-commit](https://pre-commit.com) if you pick it; setup tells you which ones would be new.
 
 ## License
 

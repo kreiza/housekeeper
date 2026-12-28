@@ -72,12 +72,13 @@ detect:
 - Don't add a DI container library (dependency-injector, punq) on top of `Depends`.
 - Don't write class-based "controller" or "view" wrappers around routers.
 - A tiny service (a handful of routes, one feature) can keep routes in `main.py`. Split into routers when a second feature arrives.
+- Thin CRUD (backend-service Relax) means the route calls one repository or crud function. It never calls `session.exec`, `session.get`, `select(...)` or `session.add` itself; that is the anti-pattern above.
 - Don't make every endpoint `async def` "for performance". With sync I/O it's slower.
 - Don't set both `response_model=` and an identical return annotation (ruff `FAST001`).
 
 ## Checks
 
-Ruff (ratchet, extends the python pack's config):
+Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
 
 ```toml
 [tool.ruff.lint]
@@ -93,7 +94,20 @@ extend-immutable-calls = [
 
 `FAST` requires ruff ≥ 0.10. FAST001 and FAST002 have been stable since 0.8.0, and FAST003 since 0.10.0.
 
-import-linter. This is a **native baseline** mechanism: existing violations go in `ignored_imports` (one line each, delete as they're fixed), so it runs as a plain check without the ratchet.
+import-linter keeps routers off the database. It imports the package, so it runs through the project's runner and checks the whole project:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: import-linter
+        name: import-linter
+        entry: uv run lint-imports   # or: poetry run lint-imports
+        language: system
+        pass_filenames: false
+        types: [python]
+```
+
+**Existing violations:** ruff, as in the python pack. import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
 
 ```toml
 [tool.importlinter]
@@ -108,15 +122,11 @@ forbidden_modules = ["sqlalchemy", "<project_pkg>.<db_module>", "<project_pkg>.r
 allow_indirect_imports = true  # routers -> services -> repositories -> sqlalchemy is the intended path
 ignored_imports = [
   # existing violations, e.g. "<project_pkg>.routers.billing -> <project_pkg>.<db_module>",
-  # thin-CRUD exceptions (backend-service Relax), each also recorded in the profile:
+  # thin-CRUD exceptions (backend-service Relax), each also listed in the component doc's Conventions:
   # "<project_pkg>.routers.tags -> <project_pkg>.repositories.tags",
 ]
 ```
 
-```json
-{ "name": "import-linter", "cmd": ["lint-imports"] }
-```
-
 - Keep `get_session` and the other providers in `<project_pkg>.deps`, outside `routers`, so routers depend on aliases rather than on `sqlalchemy`.
 - `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
-- Use the project's runner: `["uv", "run", "lint-imports"]` or `["poetry", "run", "lint-imports"]`. Bare `lint-imports` works only where the project venv is active, because the package must be importable.
+- Bare `lint-imports` works only where the project venv is active, because the package must be importable.

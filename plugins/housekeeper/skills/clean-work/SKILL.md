@@ -1,103 +1,107 @@
 ---
 name: clean-work
-description: Use when planning, writing or changing code in a repository that has a .housekeeper/ folder, including while following a superpowers plan - finds code to reuse, applies the project's layers and technology idioms, and runs the project checks
+description: Use when planning, writing or changing code in a repository whose AGENTS.md has a housekeeper section, including while following a superpowers plan - reuses what the docs list, follows the component docs and conventions, runs the checks, and keeps the docs and gaps current in the same change
 ---
 
 # clean-work
 
-Write each change the way a senior engineer on this project would: reuse what exists, put code in the right layer, use the stack's idioms, and prove it with the project's checks. Run every command from the repository root, with root-relative paths.
+Write each change the way a senior engineer on this project would: reuse what exists, put code in the right layer, use the stack's idioms, prove it with the project's checks, and leave the docs true. Run every command from the repository root, with root-relative paths.
 
-## 1. Load
+## 1. Migrate a 1.x setup first
 
-- Read `.housekeeper/profile.md`.
-- From its Packs table, read only the packs in `.housekeeper/packs/` whose "Applies to" paths match the files you'll touch. The profile beats any pack.
-- When dispatching implementer subagents (e.g. superpowers subagent-driven execution), put only the relevant pack excerpts and profile sections in each subagent's prompt, instead of having every subagent reload every pack.
+If `.housekeeper/` exists in the repository root, the repo was set up with housekeeper 1.x. Tell the human, offer to run `clean-init` to migrate it, and stop: don't plan or edit until they answer. If they decline, tell them plainly that the old sensitive areas are not enforced until they migrate: there is no reviewer and no ask rule for them. Then carry on from step 2 and ignore `.housekeeper/`.
 
-## 2. Reuse search
+## 2. Plan
 
-Before creating a function, class, model, schema or module:
+1. Read the housekeeper section of `AGENTS.md`. Then, before you read any code:
+   - read **every** file in `docs/conventions/`, each with its own Read call (or `cat` of that one file): list the folder, then open the files one by one. Don't `cat` them all at once and don't use `head`, `tail` or line ranges; output that long gets cut to a preview and you lose the rest. They are short, and they hold the principles, the domain's structure and each technology's idioms and anti-patterns. Don't skip this step: it is what the rest of this skill relies on;
+   - `docs/architecture/overview.md`: the components and "Where things live";
+   - the component doc (`docs/architecture/<component>.md`) for each component you'll change;
+   - the flow doc in `docs/flows/` if the change is on that flow;
+   - the entries in `docs/architecture/gaps.md` and `docs/decisions/` that name the paths you'll touch.
+2. The project's docs beat any pack and any habit. A decision record is deliberate: follow it, don't "fix" it.
+3. Write the plan: each file you'll create or edit, its component and layer, the reuse findings from step 3, and the sensitive areas it touches.
+4. A change is in a sensitive area when a file's path matches one under "Sensitive areas" in `AGENTS.md`, or when it adds or alters a function an area's line in "Sensitive areas" names, or adds a new instance of the same kind of check (such as another ownership check). A change that merely sounds related to an area is not in it. If any is, do step 5 before editing anything: it runs the area's reviewer on the plan or diff. The ask prompts in Claude Code still cover only the paths.
+5. When you hand work to subagents, put only the doc sections that apply in each one's prompt, instead of having each reload every doc.
 
-1. Search by name: `rg -n "def <name>|class <Name>|<name> ="` (or your search tool), with likely synonyms.
-2. Search by concept: `rg -il "<concept>"` (e.g. `refund`, `currency`, `paginate`), and read the hits that look related.
-3. Check the profile's Reuse map.
+## 3. Reuse search
+
+Before creating a function, type, model, schema, validator or module:
+
+1. Check the Reuse map in `AGENTS.md`, then "Where things live" in `overview.md`.
+2. Search by name, with likely synonyms: `rg -n "<name>"` (or your search tool).
+3. Search by concept (`rg -il "<concept>"`, e.g. `refund`, `checksum`, `retry`, `currency`), and read the hits that look related.
 
 Then state the result in one or two lines, in exactly this form:
 
-- `Reusing <symbol> (<path>)`
-- `No existing <thing>; adding <symbol> in <path> because <reason>`
+- `Reusing <x> (<path>)`
+- `No existing <x>; adding <y> in <path> because <reason>`
 
-Extend an existing helper over adding a near-duplicate. If two existing ones overlap, say so rather than adding a third.
+Extend an existing helper over adding a near-duplicate. If two existing ones overlap, say so rather than adding a third. If the block you need exists only inline in a sibling (a lookup, an ownership check, a response mapping), extract it into one helper and use it from both: that is part of this change, not unrelated debt. Fix the sibling's edge-case bugs in the helper as you extract it, and say which in the plan. Otherwise the callers you switch to the helper behave exactly as before: don't add checks, change status codes or tighten rules in code the task didn't ask you to change.
 
-Check your own plan too: if the same new definition (a validated parameter, a constant, a query, a check) would go into two or more places, define it once, where the project keeps that kind of shared piece (e.g. annotated parameter types next to the existing ones in `deps.py`), and use it from each place.
+**Copying code copies its bugs.** Before you reuse, copy or extract existing code (a lookup, a parser, a save routine), or write new code you model on a sibling (a handler, a command, a migration, a scene script), check it against this task's edge cases: invalid, zero or empty ids and inputs, not found, not allowed. If it gets one wrong, fix it in the shared place when that is in scope; otherwise add a gap and guard your new path.
 
-## 3. Sensitive check (at planning time)
+Check your own plan too: if the same new definition (a validated type, a constant, a query, a check) would go into two or more places, define it once, where the project keeps that kind of shared piece, and use it from each place.
 
-Run, for every file you plan to create or edit:
+## 4. Follow the component doc and the conventions
 
-```
-node .housekeeper/bin/cli.mjs sensitive <path> [<path> ...]
-```
+- Put each piece in the layer or module the component doc assigns it, and depend only in the directions it allows. Follow the project's naming and file locations.
+- Use the idioms from the conventions files that apply. Respect their `When not to` sections. Don't add interfaces, factories, base classes, wrappers or layers the change doesn't need.
+- **Add or update tests** the way `docs/architecture/testing.md` says: where they live, what they use, how they run. Cover the new behaviour and its failure cases: not found, not allowed, empty or invalid input, concurrent or repeated edits, whichever apply.
+- Comments explain *why*: constraints, trade-offs, non-obvious decisions. Never restate what the code does. No section-banner or changelog comments, no commented-out code. Never cite housekeeper's docs in code (`see G6`, `per docs/conventions`): a reader of the code can't follow that reference.
+- Keep the change to what the task needs. Debt you notice outside that scope becomes a gap (step 7); don't fix it here.
+- **Don't reformat code you aren't changing.** Run the project's formatter only on files you changed, and only if the project runs it. If it rewrites untouched lines, revert those hunks before you finish: unrelated churn hides the real change in review.
+- **Existing debt isn't a pattern to follow.** If the file you're editing already breaks its component doc (storage calls in input-handling code, game rules in rendering code, I/O inside a command's core logic), your new code still follows the doc, even when its neighbours don't. A native baseline or a lint exception covers the old code only. If your change removes the last violation an exception covers, remove the exception too.
 
-It prints `{"<path>": ["<area id>", ...]}`. This output is the only trigger: don't start a safeguard review because a change sounds related to an area (an escalation flow "touches permissions") when no file you edit is in one. If any list is non-empty, load `clean-safeguard` **before editing anything**, and finish its review and approval first, unless `node .housekeeper/bin/cli.mjs approve --status` already covers every one of those areas (an unexpired approval listing them).
+## 5. Sensitive areas: `clean-safeguard`
 
-If a housekeeper hook denies an edit, don't retry and don't look for another way to write the file. Load `clean-safeguard`.
+If the plan touches a sensitive area (step 2.4), load `clean-safeguard` before editing anything, and finish its review first, and the human's approval too when a path matches or the change alters a named function. A change that only adds another check of the kind an area holds needs the reviewer alone. It runs the area's reviewer on the plan.
 
-## 4. Write
+In Claude Code, an edit to a sensitive path asks the human first. If they decline, stop and ask what to change. Never write the file another way, such as a shell command, a script or a copy.
 
-- Put each piece in the layer the profile assigns it. Follow the project's naming and file locations.
-- Use the idioms from the loaded packs. Apply their `When not to` and `Relax` sections. Don't add interfaces, factories, base classes, wrappers or layers the change doesn't need.
-- Comments explain *why*: constraints, trade-offs, non-obvious decisions. Never restate what the code does. No section-banner or changelog comments.
-- Keep the change to what the task needs.
-- **Don't reformat code you aren't changing.** Run the project's formatter only on lines or files you changed, and only if the project runs it (pre-commit, CI, a `format` script). If it would rewrite untouched lines, revert those hunks before you finish: unrelated churn hides the real change in review.
-- **Existing debt isn't a pattern to follow.** If the file you're editing already breaks the profile (queries in a route, a baselined lint violation, an import-linter exception), your new code still follows the profile: put the new query in the data layer even when its neighbours sit in the route. A recorded exception or baseline covers the old code only. If your change removes the last violation an exception covers, remove the exception too.
+## 6. Run the checks
 
-## 5. Verify
+1. Run them on what you changed:
+   - with the pre-commit framework (`.pre-commit-config.yaml` exists): `pre-commit run --files <changed files>`;
+   - otherwise: the commands listed in the Checks section of `AGENTS.md`.
+2. A failure means fix the code. Never add suppression comments (`# noqa`, `# type: ignore`, `eslint-disable`, `//nolint`), ignore entries or baseline entries, never edit a tool's config to get a pass, and never commit with `--no-verify`. If a rule seems wrong for this code, ask the human.
+3. Violations that were already in a file you touched: fix the ones on lines you changed. If the rest still fail, add a gap for them and ask the human whether to fix the file now or relax the rule.
+4. A check that can't run (a tool missing, a broken config): tell the human. Don't work around it.
+5. Self-review your diff (`git diff`):
+   - **Placement:** each piece is in the layer its component doc says, and no dependency points the wrong way.
+   - **Duplication:** nothing you added already existed (repeat step 3 for each new symbol), and nothing appears twice in the diff; reused code, and code you modelled on a sibling, handles this task's edge cases, including the checks the sibling lacks.
+   - **Tests:** the new behaviour and its failure cases have tests, in the place and style `testing.md` gives.
+   - **Comment noise:** delete comments that restate the code.
+   - **Idioms:** the conventions files' idioms are used, and none of their LLM anti-patterns appear.
+6. Fix what you found, then run the checks again.
 
-1. Run `node .housekeeper/bin/cli.mjs run-checks`.
-   - Exit 0 means every check passed.
-   - Exit 1 means a `FAIL`. Fix the code. Never edit a baseline, `checks.json` or a tool config to make it pass.
-   - Exit 2 means an `ERROR` (a tool missing, no baseline, bad config). Report it to the human; don't work around it.
-   - Never add suppression comments (`# noqa`, `# type: ignore`, `eslint-disable`, `//nolint`) or ignore entries, such as import-linter `ignored_imports` (`ignore_imports` before import-linter 2.18), to get a check passing. If a rule is wrong for this code, ask the human.
-   - `run-checks` prints a check's details only when it fails. To see whether you removed baseline violations, run that check's ratchet directly, with the values from its `checks.json` entry: `node .housekeeper/bin/cli.mjs ratchet --baseline <baseline> [--format <format>] [--report <report>] -- <cmd...>`. If it says `improved`, you may lock that in by re-running it with `--update` before `--`. That command asks the human (a permission prompt on Claude Code; elsewhere, ask in chat first).
-2. Self-review your diff (`git diff`) against the profile:
-   - **Layer placement**: no queries or business rules in the transport layer, no HTTP types below it.
-   - **Duplication**: nothing you added already existed (repeat step 2 for each new symbol), and nothing you added appears twice in the diff.
-   - **Comment noise**: delete comments that restate the code.
-   - **Idiom use**: the packs' idioms were used, and none of their LLM anti-patterns appear.
-3. Fix what you found, then re-run `run-checks`.
+## 7. Update the docs in the same change
 
-## 6. Update the profile
+The docs must describe the code as it is after your change, in the same commit. Compare your diff with them and change only what the diff changed. Docs the team wrote: extend them, never rewrite their prose.
 
-`.housekeeper/profile.md` must describe the code as it is after your change. Compare your diff with it and edit only table rows: no prose, no dates. If nothing below applies, change nothing.
+- **"Where things live"** in `overview.md`: add code you made for reuse elsewhere (a helper, type, error class, fixture), with its path and what it's for. Update entries you moved or renamed, and remove ones you deleted. Leave out one-off code.
+- **Component docs:** add a new layer or module, or a new allowed dependency. Never rewrite a layer's description to fit code that breaks it: that is a gap.
+- **Flow docs:** update the states, transitions and invariants your change adds or alters.
+- **The `AGENTS.md` Stack:** if you changed a manifest or lockfile, update the version on the technology's line. If the new version is outside the range in its conventions file's header, tell the human and suggest `clean-research`. For a new technology with no conventions file, suggest `clean-research` too. Don't edit a conventions file yourself.
+- **Gaps:** for debt you noticed outside the task, add an entry to `docs/architecture/gaps.md` in its format, with the id from its `Next id: G<n>` line (raise that line by one) and `- **Found:** <YYYY-MM-DD>, work`. Delete the gap entries the change fixes, but only when every place the entry lists is fixed.
+- **New sensitive code:** if you added code for a sensitive concern (money, credentials, personal data, a firmware update path) that no area's paths match, tell the human and suggest the path. Don't edit `.claude/settings.json` or the reviewers yourself.
 
-- **Reuse map**: add code you made for reuse elsewhere (a helper, type, dependency alias, error class), with its path and what it provides. Update entries you moved or renamed; remove ones you deleted. Leave out one-off code.
-- **Layers**: add a row for a new folder that holds a new responsibility. Never rewrite a layer's description to fit code that breaks it.
-- **Packs table**: if you changed a dependency manifest or lockfile, update "Project version". If the new version is outside the pack's `versions`, tell the human and suggest `clean-research`. Don't edit the pack.
-- **Sensitive code**: if you added code for a sensitive concern (payments, auth, personal data…) that no area's paths match, tell the human and suggest the path. Don't edit `safeguards.json`.
-- If the housekeeper section of `AGENTS.md` repeats a layer you changed, update it too, between its markers.
+## 8. Done
 
-End your final report with one line: `Profile: <what changed>` or `Profile: no changes`.
-
-## 7. Done
-
-If you used an approval for this plan, clear it once the whole plan is complete. Run this exact command, alone on the line:
-
-```
-node .housekeeper/bin/cli.mjs approve --clear
-```
+End your final report with one line: `Docs: <files updated>` or `Docs: no change`.
 
 ## With superpowers
 
-When superpowers is active, don't create a separate plan or planning step.
+When superpowers is active, keep its workflow: don't add a separate planning step.
 
-- **While writing or reviewing a superpowers plan**, add to the plan's tasks:
-  - the reuse findings from step 2 (the `Reusing …` / `No existing …` lines),
-  - the layer of each file,
-  - the sensitive areas from step 3, each with its `clean-safeguard` review findings, so that approving the plan approves them too.
-- **During execution**, apply steps 2–5 to each task. Steps 6 and 7 run when the plan is complete.
+- **While writing or reviewing a superpowers plan**, add to its tasks:
+  - the reuse findings from step 3 (the `Reusing …` and `No existing …` lines);
+  - the component and layer of each file;
+  - the sensitive areas, each with its reviewer's verdict from `clean-safeguard`, so that approving the plan approves them too;
+  - the docs and gaps each task updates.
+- **During execution**, apply steps 3 to 7 to each task, so each task's commit carries its own doc updates. Step 8 runs when the plan is complete.
 
 ## Without superpowers
 
-- For a single-file change, go straight through steps 1–7.
-- For a multi-file change, first write a short plan: each file, its layer, the reuse findings, and the sensitive areas. Get the human's approval before editing.
-- If the plan touches a sensitive area, save it to `docs/housekeeper/plans/YYYY-MM-DD-<topic>.md`. `clean-safeguard` approves it by path.
+- For a single-file change, go straight through the steps.
+- For a multi-file change, write the plan from step 2 in chat, and get the human's approval before editing.

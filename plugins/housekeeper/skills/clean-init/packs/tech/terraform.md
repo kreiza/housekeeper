@@ -63,12 +63,28 @@ detect:
 
 ## Checks
 
-**`terraform fmt`, plain:** `{ "name": "terraform-fmt", "cmd": ["terraform", "fmt", "-check", "-recursive"] }` (`tofu fmt` for OpenTofu).
+`terraform fmt` and tflint, as `repo: local` hooks:
 
-**tflint, ratchet** (`format: "sarif"`, on stdout). It catches provider-specific mistakes (invalid instance types, deprecated arguments) and unused declarations. Enable the provider's ruleset in `.tflint.hcl` and run `tflint --init` once in CI:
-
-```json
-{ "name": "tflint", "cmd": ["tflint", "--recursive", "--format", "sarif"], "baseline": ".housekeeper/baselines/tflint.json", "format": "sarif" }
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: local
+    hooks:
+      - id: terraform-fmt
+        name: terraform fmt
+        entry: terraform fmt -check -recursive   # tofu fmt for OpenTofu
+        language: system
+        pass_filenames: false
+        types: [terraform]
+      - id: tflint
+        name: tflint
+        entry: tflint --recursive
+        language: system
+        pass_filenames: false
+        types: [terraform]
 ```
 
+**Existing violations:** none; tflint has no baseline, and it checks whole module directories, not changed files. A rule with a backlog is turned off in `.tflint.hcl` (`rule "<name>" { enabled = false }`) with a comment giving the count, plus a gap in `docs/architecture/gaps.md`; turn it back on when the backlog is fixed. `terraform fmt` has none: run `terraform fmt -recursive` once before adding the hook.
+
+- tflint catches provider-specific mistakes (invalid instance types, deprecated arguments) and unused declarations. Enable the provider's ruleset in `.tflint.hcl` and run `tflint --init` once on each machine and in CI.
 - `terraform validate` needs `terraform init` (providers, backend) and isn't a fast local check. Keep it in the pipeline, run with `-backend=false`.

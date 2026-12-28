@@ -71,17 +71,30 @@ detect:
 - Don't build controller classes, decorators or a DI container on top of Express. If the project wants that structure, it uses NestJS.
 - Don't add a generic `BaseController` or `BaseRepository<T>`. Functions taking their collaborators are enough.
 - Don't upgrade 4 → 5 inside an unrelated change. Follow the installed major.
-- Thin CRUD read endpoints may call a repository directly if the backend-service `Relax` rule and the profile allow it; record the exception in the layering check.
+- Thin CRUD read endpoints may call one repository function directly (never the ORM client or SQL in the handler) if the backend-service `Relax` rule's condition holds; list it in the component doc's Conventions and record the exception in the layering check.
 
 ## Checks
 
-checks.json: the typescript pack's `eslint` entry (ratchet, `eslint-json`) covers Express; add no second entry. Extend the typescript pack's transport object `files` to the router folders, with **no second layering object** (it would override or be overridden by the first, depending on order). Its `TRANSPORT_FORBIDDEN` list already forbids the client module (`**/db`, `**/prisma`, `**/lib/prisma*`, each with `.js`/`.ts`), repositories and drivers; add the project's own client module path if it is named differently:
+The typescript pack's `eslint` hook covers Express, unchanged; add no second hook:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: eslint   # the typescript pack's hook
+        name: eslint
+        entry: npx eslint --pass-on-unpruned-suppressions
+        language: system
+        types_or: [javascript, jsx, ts, tsx]
+```
+
+**Existing violations:** ESLint bulk suppressions, as in the typescript pack. After extending the layering rule, run `npx eslint --suppress-all` again so only new violations fail.
+
+Extend the backend-service pack's transport object `files` to the router folders, with **no second layering object** (it would override or be overridden by the first, depending on order). Its `TRANSPORT_FORBIDDEN` list already forbids the client module (`**/db`, `**/prisma`, `**/lib/prisma*`, each with `.js`/`.ts`), repositories and drivers; add the project's own client module path if it is named differently:
 
 ```js
-// The typescript pack's transport object:
+// The backend-service pack's transport object:
 files: [/* ...existing, */ "src/routers/**", "src/middleware/**"],
 ```
 
 - `import { prisma } from "../db.js"` in a route is the most common Express layering leak, because the app factory makes the client easy to reach. It fails this rule.
-- Existing violations go into the ESLint ratchet baseline; new ones fail.
 - On Express 4 (`@types/express` 4), `@typescript-eslint/no-misused-promises` (in `recommendedTypeChecked`) flags `async` handlers passed where Express expects a `void` callback. That is the real hanging-request bug: wrap the handler, don't disable the rule. With `@types/express` 5, handlers may return a promise and the rule stays quiet.

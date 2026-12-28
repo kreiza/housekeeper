@@ -1,0 +1,14 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 850ba6e..483fc16 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -31,7 +31,8 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
+ | `settings` | `backend/app/core/config.py` | the one typed settings object; never read `os.environ` elsewhere |
+ | `engine`, `init_db` | `backend/app/core/db.py` | engine creation and first-superuser seed |
+ | `create_access_token`, `get_password_hash`, `verify_password` | `backend/app/core/security.py` | JWT and password hashing |
+-| `crud.*` | `backend/app/crud.py` | database helpers (`create_user`, `update_user`, `authenticate`, `get_user_by_email`, `create_item`) |
++| `crud.*` | `backend/app/crud.py` | database helpers (`create_user`, `update_user`, `authenticate`, `get_user_by_email`, `create_item`, `get_items`) |
++| item tag type | `backend/app/models.py` (`Tag`, `Tags`) | validates and normalises item tags (trim, lowercase, 1–30 chars, deduped, sorted, max 10); use it for any new tag input |
+ | table models and `*Create`, `*Update`, `*Public` schemas | `backend/app/models.py` | every model and schema; add new ones here |
+ | `send_email`, `generate_*_email`, password-reset token helpers | `backend/app/utils.py` | email and reset tokens |
+ | `Message`, `Token` | `backend/app/models.py` | generic response bodies |

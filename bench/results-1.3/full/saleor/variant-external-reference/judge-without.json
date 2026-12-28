@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "with-1.3",
+      "readability": "tie",
+      "tests": "with-1.3",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "The core changes are nearly identical: same filter method, same helper, same schema update. A copies the neighbouring `sku` declaration (ObjectTypeWhereFilter) and needs no new import. B uses OperationObjectTypeWhereFilter, the operator-validating class newer where filters use. B also adds a CHANGELOG entry, which Saleor expects for API changes. A's tests cover more cases (null, empty, partial oneOf). B's tests are more robust: they assert on global IDs rather than SKUs and build unique references per variant. A's schema docstring may have trailing whitespace on its blank line. B wins narrowly on following Saleor's process.",
+      "Both solutions add the field, reuse filter_where_by_value_field and update the schema. B uses ObjectTypeWhereFilter, the same class as the neighbouring sku filter, so it matches the task's \"works like existing string filters\". A imports OperationObjectTypeWhereFilter, which the file didn't use before, so it departs from local style without explanation, though it does add a CHANGELOG entry. B's tests sit next to the sku test in the same style and cover more cases (partial oneOf match, null, empty object). A's tests are fine but cover less and use lambda factories that add indirection. B's schema has trailing whitespace on the blank line inside the description, a small risk that the schema won't match the generated one."
+    ],
+    "cost": 0.1857474
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "The two patches are nearly identical: same filter method using filter_where_by_value_field, same ADDED_IN_324 help text, same parametrised test covering eq, oneOf, empty list, None and an empty object. A declares the field with ObjectTypeWhereFilter, matching the sibling sku filter. B uses OperationObjectTypeWhereFilter and adds an import for it. Saleor uses that class for AND/OR operation inputs, so it is the wrong fit for a plain string filter and may handle values differently. A's schema.graphql edit keeps the indented blank line that graphql-core's printer emits. B strips it, so its hand edit would probably fail the schema-sync check. The tests are equivalent.",
+      "Both add the same filter method reusing filter_where_by_value_field, a matching schema entry and an identical parametrized test covering eq, oneOf, empty-list and null cases. A uses OperationObjectTypeWhereFilter, the class Saleor uses for string filters on other where inputs. B uses ObjectTypeWhereFilter, apparently matching the neighbouring sku field. Both are defensible, so fit is a tie. B's schema.graphql docstring has a blank line with trailing spaces, which a regenerated schema almost certainly lacks. That likely leaves the file out of sync and fails a schema-check job, contrary to the task. A's schema output is clean, so A wins on correctness and overall."
+    ],
+    "cost": 0.1489628
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "tie",
+      "fit": "without",
+      "reuse": "tie",
+      "simplicity": "without",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "without"
+    },
+    "reasoning": [
+      "The two solutions are almost identical. Each adds a StringFilterInput filter, reuses filter_where_by_value_field, adds the 3.24 help text, updates the schema and adds the same parametrized test. They differ in one place. B declares the filter with ObjectTypeWhereFilter, which is what the neighbouring `sku` and `updated_at` filters use, so it follows this file's convention. A switches to OperationObjectTypeWhereFilter and adds a new import, but nothing in the task calls for that change. Both versions should behave the same for `eq` and `oneOf`. A's schema has trailing whitespace on the blank docstring line. That may match what the generator outputs, so I'm not counting it against either side. The tests are the same apart from fixture values and where they sit in the file.",
+      "Both add the field with the same helper, filter_where_by_value_field, and both have the same eight-case tests. A uses ObjectTypeWhereFilter, the same class as the sku string filter next to it. B uses OperationObjectTypeWhereFilter, which I believe Saleor uses for the AND/OR combinator fields (not checked against the repo). B gives no reason for that choice, and it may change how values are validated or resolved. B's schema.graphql hunk also has trailing spaces on the blank docstring line, so it doesn't fully match the generated schema, which the task asked to keep in sync. A is consistent and clean."
+    ],
+    "cost": 0.14765080000000003
+  }
+]

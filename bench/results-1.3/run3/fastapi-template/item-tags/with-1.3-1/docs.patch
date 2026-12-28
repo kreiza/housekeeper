@@ -1,0 +1,15 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 934e384..9b3eee7 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -32,8 +32,8 @@ Critical flows have their own docs: [login session](../flows/login-session.md) a
+ | `settings` | `backend/app/core/config.py` | The only place that reads env vars. It refuses the default `changethis` secrets outside development |
+ | `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWTs and password hashing (argon2, bcrypt fallback) |
+ | `engine`, `init_db` | `backend/app/core/db.py` | Engine and first-superuser creation |
+-| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas |
+-| `create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item` | `backend/app/crud.py` | Data access and user rules. Put new queries here |
++| `User`, `Item`, `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Tables and API schemas. `Tags` is the validated, normalized tag list type for item schemas |
++| `create_user`, `update_user`, `get_user_by_email`, `authenticate`, `create_item`, `get_items`, `update_item` | `backend/app/crud.py` | Data access and user rules. Put new queries here |
+ | `send_email`, `generate_*_email`, password reset token helpers | `backend/app/utils.py` | Email and reset tokens |
+ | `client`, `db`, `superuser_token_headers`, `normal_user_token_headers` | `backend/tests/conftest.py` | pytest fixtures |
+ | `create_random_user`, `create_random_item` | `backend/tests/utils/` | Test data helpers |

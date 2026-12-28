@@ -6,7 +6,7 @@ versions: ">=1.22"
 upstream: endoflife:go
 checked: 2026-12-20
 applies: ["**/*.go"]
-summary: Consumer-side interfaces, wrapped errors, context as the first parameter, goroutines that end and current-release idioms for Go, with golangci-lint (depguard layering) in SARIF and go vet
+summary: Consumer-side interfaces, wrapped errors, context as the first parameter, goroutines that end and current-release idioms for Go, with golangci-lint and go vet
 detect:
   files: ["**/go.mod"]
 ---
@@ -74,63 +74,44 @@ detect:
 - Return an error unwrapped when the wrapper adds nothing a caller or reader needs (a one-line forwarding method).
 - `panic` is fine for violated invariants inside a package that recovers at its boundary (parsers often do), and in tests.
 - On an older `go` line, keep its idioms: no `wg.Go` below 1.25, no `errors.AsType` below 1.26.
-- CLIs, libraries and workers without handler and store packages skip the depguard layering rule; keep the rest of the config.
+- CLIs, libraries and workers without handler and store packages skip the domain pack's depguard layering rule; keep the rest of the config.
 
 ## Checks
 
-**golangci-lint v2, ratchet** (`format: "sarif"`, on stdout). The `standard` linters plus `errorlint` (`==` on errors, non-wrapping verbs), `containedctx` (context in a struct), `nolintlint` (every `//nolint` names its linter and gives a reason) and `depguard` (layering). This is the only depguard config: the go-http pack adds its rule to the same `rules` map.
+golangci-lint v2, from its official pre-commit repo, plus `go vet` as a `repo: local` hook:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/golangci/golangci-lint
+    rev: v2.16.0
+    hooks:
+      - id: golangci-lint   # runs `golangci-lint run --new-from-rev HEAD --fix`
+  - repo: local
+    hooks:
+      - id: go-vet
+        name: go vet
+        entry: go vet ./...
+        language: system
+        pass_filenames: false
+        types: [go]
+```
+
+**Existing violations:** golangci-lint's native new-issues mode. The `golangci-lint` hook passes `--new-from-rev HEAD`, so only issues in the uncommitted change fail; in CI, run `golangci-lint run --new-from-merge-base=origin/main` to check a whole branch the same way. Use the `golangci-lint-full` hook once the backlog is gone. `go vet` has none: add it once vet is clean, and until then the `govet` linter covers the same analyzers in new-issues mode.
+
+The `standard` linters plus `errorlint` (`==` on errors, non-wrapping verbs), `containedctx` (context in a struct) and `nolintlint` (every `//nolint` names its linter and gives a reason):
 
 ```yaml
 # .golangci.yml, next to go.mod
 version: "2"
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused
-  enable: [depguard, errorlint, containedctx, nolintlint]
+  enable: [errorlint, containedctx, nolintlint]
   settings:
     nolintlint: { require-explanation: true, require-specific: true }
-    depguard:
-      rules:
-        transport: # the only rule whose files cover handler packages
-          list-mode: lax
-          files: ["**/internal/handler/**", "**/internal/handlers/**", "**/internal/grpc/**", "!$test"]
-          deny:
-            - { pkg: "database/sql", desc: &p "transport calls services; only stores reach persistence" }
-            - { pkg: "github.com/jackc/pgx", desc: *p }
-            - { pkg: "github.com/jackc/pgconn", desc: *p }
-            - { pkg: "github.com/jackc/pgerrcode", desc: *p }
-            - { pkg: "github.com/lib/pq", desc: *p }
-            - { pkg: "github.com/go-sql-driver/mysql", desc: *p }
-            - { pkg: "github.com/mattn/go-sqlite3", desc: *p }
-            - { pkg: "modernc.org/sqlite", desc: *p }
-            - { pkg: "github.com/jmoiron/sqlx", desc: *p }
-            - { pkg: "github.com/uptrace/bun$", desc: *p }   # not a bare prefix: bunrouter is a router
-            - { pkg: "github.com/uptrace/bun/", desc: *p }
-            - { pkg: "gorm.io/", desc: *p }
-            - { pkg: "entgo.io/", desc: *p }
-            - { pkg: "go.mongodb.org/mongo-driver", desc: *p }
-            - { pkg: "github.com/redis/go-redis", desc: *p }
-            # the project's persistence packages; its generated query package (sqlc, ent) goes here too
-            - { pkg: "example.com/app/internal/store$", desc: *p }
-            - { pkg: "example.com/app/internal/store/", desc: *p }
-            - { pkg: "example.com/app/internal/repository$", desc: *p }
-            - { pkg: "example.com/app/internal/repository/", desc: *p }
-            - { pkg: "example.com/app/internal/db$", desc: *p }
-            - { pkg: "example.com/app/internal/db/", desc: *p }
-            - { pkg: "example.com/app/internal/database$", desc: *p }
-            - { pkg: "example.com/app/internal/database/", desc: *p }
-            - { pkg: "example.com/app/ent$", desc: *p }
-            - { pkg: "example.com/app/ent/", desc: *p }
 ```
 
-```json
-{ "name": "golangci-lint", "cmd": ["golangci-lint", "run", "--output.sarif.path=stdout", "--show-stats=false", "./..."], "baseline": ".housekeeper/baselines/golangci-lint.json", "format": "sarif" }
-```
-
-- v2 flags: `--output.sarif.path=stdout` (v1's `--out-format` is gone). `--show-stats=false` is required: by default the `N issues:` summary follows the SARIF on stdout, and the ratchet can't parse it.
-- URIs are relative to the config file's directory (`run.relative-path-mode: cfg`, the default), with no `uriBaseId`. For a module below the repo root, add `--path-mode=abs`; the ratchet turns absolute paths into repo-relative keys.
-- Replace `example.com/app` with the module path, and the directories with the project's handler and store packages. `cmd/` (the composition root that opens the DB) is in no rule.
-- depguard entries are plain string prefixes, not path segments: `github.com/jackc/pgx` also covers `pgx/v5` and `pgxpool`, and `database/sql` covers `database/sql/driver`. A bare `example.com/app/internal/store` would also deny `internal/storefront`. For the project's own packages, use the pair `pkg$` (the package itself) and `pkg/` (its subpackages). Globs are matched against absolute paths, so start each with `**/`.
-- depguard checks direct imports only. A handler that reaches sqlc's `internal/db` through a helper package passes, so list every package that holds queries.
-- A file matched by several rules must pass all of them. Keep each directory in exactly one rule, and add a new handler directory to `transport`'s `files` instead of writing a second rule for it. `!$test` lets handler integration tests open a real database.
-
-**`go vet`, plain:** `{ "name": "go-vet", "cmd": ["go", "vet", "./..."] }`. It runs the full vet suite (`printf`, `copylocks`, `lostcancel`, `waitgroup`, `hostport`), and some checks follow the `go` line. Add it once vet is clean; until then the `govet` linter in the ratchet covers the same analyzers with a baseline.
+- The hook uses `language: golang`, so pre-commit builds golangci-lint at `rev`. Keep `rev` in step with the version CI uses.
+- `--fix` rewrites files during the commit; review the diff it leaves before committing again.
+- `go vet` runs the full vet suite (`printf`, `copylocks`, `lostcancel`, `waitgroup`, `hostport`), and some checks follow the `go` line.
+- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one. Keep every depguard rule in this one `.golangci.yml`.

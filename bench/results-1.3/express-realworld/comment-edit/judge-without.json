@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "tie",
+      "reuse": "with-1.3",
+      "simplicity": "tie",
+      "readability": "with-1.3",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "A reuses the existing profileMapper. B rewrites the author mapping inline with a `follow: any` cast, which duplicates logic. A uses one lookup that includes the article slug and checks for a mismatch. B queries the article first, which adds a round trip. A rejects comment ids that aren't digits or are too big for the Int column, so they get a 404. In B, an id past the Int limit makes Prisma throw, which returns a 500. B's order (404, then 403, then 422) is slightly better: a non-author gets 403 rather than 422. A checks the body first. A's comments explain why, not what, though the MAX_POSTGRES_INT guard adds a little ceremony. Neither diff adds tests.",
+      "Both put the logic in the service and follow the controller pattern. B reuses profileMapper for the author, while A copies the follow-mapping inline. B checks ids strictly (digits only, within the Int range), so huge ids give 404 instead of a Prisma 500; A's Number() also accepts odd forms like '0x10'. B's comments explain why (no @updatedAt, why the lookup has no author filter). B validates the body before the 404/403 checks, so an empty body from a non-author gets 422. The task leaves that order open, so it's minor. A is a little simpler and keeps imports alphabetical. Neither adds tests."
+    ],
+    "cost": 0.1192468
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "tie",
+      "fit": "without",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "with-1.3",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "I rate A higher overall, by a small margin. Both meet the core requirements. Neither adds tests, and both accidentally change `deleteComment =async`.\n\n- **Where A is stronger:** it reuses `profileMapper` for the author. It finds the article and checks ownership in one scoped query (`article: { slug }`), and a short comment explains why there's no author filter.\n- **Where A is weaker:** it validates the id in the route handler, which is a small leak of logic into the controller. It also checks the body before ownership, so a non-author who sends an empty body gets 422 instead of 403.\n- **Where B is stronger:** its check order (404, then 403, then 422) is better, and its 404s carry error messages.\n- **Where B is weaker:** it rebuilds the author profile by hand, copying what `profileMapper` already does and using `any`. It also adds an extra article query and a ternary, and it probably sets `updatedAt` by hand for no reason.",
+      "Both handle 401/403/404 (including a comment on another article) and 422 for blank bodies. B reuses profileMapper; A rebuilds the author object inline with an any-typed followedBy check. B finds the comment in one query filtered by article slug; A does a separate article lookup and an awkward conditional around the comment query. B's comment explains why it skips the author filter (403 vs 404). On the other hand, B checks the comment id in the route handler and imports HttpException there, which is weaker layering than A's service-only checks. A sets updatedAt by hand, which shouldn't be needed if the schema uses @updatedAt (not checked). B checks the body before ownership; the task doesn't specify the order. Neither adds tests. Both have the stray '=async' formatting change. B wins narrowly on reuse and simplicity."
+    ],
+    "cost": 0.1322468
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "with-1.3",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "with-1.3",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "A moves the comment-shaping code into a commentMapper built on the existing profileMapper. Comment creation and editing both use it, so their responses keep the same shape. A also blocks ids outside the Postgres int range, which would otherwise cause a 500 instead of a 404, and finds the comment with one query filtered by slug. B copies the comment response by hand from the creation code, sets updatedAt manually when the schema probably handles it, and doesn't guard against out-of-range ids. B checks 404/403 before validating the body, which is arguably the better order, and its 404s use the API's error format. Those are minor next to A's reuse and robustness. Neither adds tests.",
+      "Both meet the spec. A copy-pastes the comment response block from addComment. B moves it into commentMapper, which reuses profileMapper, and refactors addComment to use it. That removes the duplicate and puts the code in a mapper file next to article.mapper. B finds the comment by id and slug in one query, so a comment from another article gets 404. It also rejects ids outside the Postgres integer range, which would make A return a 500. B's comments explain why, not what. A sets updatedAt by hand, which is probably redundant if the schema auto-updates it, and A rejects whitespace-only bodies, a small plus. B's empty 404 bodies are less informative but appear elsewhere in this codebase. Neither adds tests."
+    ],
+    "cost": 0.1446908
+  }
+]

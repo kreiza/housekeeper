@@ -87,7 +87,22 @@ detect:
 
 ## Checks
 
-**ArchUnit: to-one associations are LAZY.** Plain `mvn test` / `./gradlew test`, **native baseline** (`FreezingArchRule`, store as in the java pack). Add it to the same `ArchitectureTest` class. ArchUnit reads annotation defaults, so a bare `@ManyToOne` fails like an explicit `EAGER`; `fetch = LAZY` passes. Kotlin mapping annotations land on fields, so the rule covers Kotlin entities too. In a Kotlin test class, write the predicate as `DescribedPredicate.describe<JavaAnnotation<*>>("…") { a -> … }` with `ManyToOne::class.java`, and the rule as `@ArchTest val toOneAssociationsAreLazy = FreezingArchRule.freeze(...)`.
+The rule below runs in the java pack's single `archunit` hook; add no second hook:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: archunit   # the java pack's hook; keep the entry that matches the build
+        name: tests (ArchUnit)
+        entry: ./mvnw -q test   # or: ./gradlew test
+        language: system
+        pass_filenames: false
+        types_or: [java, kotlin]
+```
+
+**Existing violations:** ArchUnit's native baseline, `FreezingArchRule`, with the store as in the java pack.
+
+**ArchUnit: to-one associations are LAZY.** Add it to the same `ArchitectureTest` class. ArchUnit reads annotation defaults, so a bare `@ManyToOne` fails like an explicit `EAGER`; `fetch = LAZY` passes. Kotlin mapping annotations land on fields, so the rule covers Kotlin entities too. In a Kotlin test class, write the predicate as `DescribedPredicate.describe<JavaAnnotation<*>>("…") { a -> … }` with `ManyToOne::class.java`, and the rule as `@ArchTest val toOneAssociationsAreLazy = FreezingArchRule.freeze(...)`.
 
 ```java
 static final DescribedPredicate<JavaAnnotation<?>> EAGER_TO_ONE = DescribedPredicate.describe(
@@ -101,9 +116,7 @@ static final ArchRule to_one_associations_are_lazy = FreezingArchRule.freeze(
         .because("JPA defaults to-one associations to EAGER; fetch per query instead"));
 ```
 
-It runs through the java pack's single `archunit` checks entry (`["./mvnw", "-q", "test"]` or `["./gradlew", "test"]`, whichever matches the build); don't add a second entry.
-
-**Schema ownership, plain:** a migration tool (Flyway or Liquibase) owns the schema, and Hibernate only validates it. In Boot 4, add `spring-boot-starter-flyway` (or `-liquibase`) plus the database module (`flyway-database-postgresql`, …).
+**Schema ownership:** a migration tool (Flyway or Liquibase) owns the schema, and Hibernate only validates it, so a schema mismatch fails the integration tests (below), not a hook. In Boot 4, add `spring-boot-starter-flyway` (or `-liquibase`) plus the database module (`flyway-database-postgresql`, …).
 
 ```properties
 # src/main/resources/application.properties (production profile)
@@ -114,5 +127,5 @@ spring.jpa.properties.hibernate.query.fail_on_pagination_over_collection_fetch=t
 
 - With Flyway or Liquibase on the classpath, Boot already defaults `ddl-auto` to `none`; `validate` makes startup fail when entities and the schema disagree. Without a schema manager, an embedded database defaults to `create-drop`.
 - Migrations run in the integration tests (`@SpringBootTest` or `@DataJpaTest` against Testcontainers), so a `validate` failure or a broken migration fails `mvn verify` / `./gradlew check`. Never edit an applied migration; add a new one.
-- **Layering:** the spring-boot pack's ArchUnit rule already treats `@Entity` types, Spring Data repositories and `jakarta.persistence` as persistence. Without Spring, use the java pack's rule, which covers `..persistence..` and `org.hibernate..`.
+- **Layering:** the spring-boot pack's ArchUnit rule already treats `@Entity` types, Spring Data repositories and `jakarta.persistence` as persistence. Without Spring, use backend-service's JVM rule (Enforcing the structure), which covers `..persistence..` and `org.hibernate..`.
 - N+1 has no static check. Assert query counts in repository tests (Hibernate `Statistics` via `hibernate.generate_statistics=true`, or a datasource-proxy assertion library the project already uses).

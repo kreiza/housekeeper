@@ -20,6 +20,25 @@ detect:
 - **Failure modes are designed.** A watchdog is fed from the main loop or a supervisor that checks every critical task is alive, never from a timer interrupt. Brown-out, reset cause and fault handlers (HardFault, panic handler) record what happened before resetting. Every driver call's error return is checked; a failed sensor gives a defined degraded state, not stale data treated as fresh.
 - **Build configuration is part of the code.** Kconfig/`prj.conf`, ESP-IDF `sdkconfig.defaults`, `platformio.ini` environments, linker scripts, Cargo features and target triples change behaviour. Review them as code; keep board-specific values in board files, not `#ifdef` forests in application logic.
 
+## Structure
+
+- **HAL/drivers:** register access and peripheral drivers (GPIO, UART, SPI, I2C, DMA, timers, sensors), through the vendor HAL, a PAC or the project's own layer. The only code that touches registers.
+- **Platform/RTOS:** startup, clocks, interrupt vectors, the scheduler, tasks, queues, timers and memory pools. Zephyr, FreeRTOS, ESP-IDF, Embassy, or a bare-metal main loop.
+- **Application tasks:** what the device does: control loops, state machines, sensor fusion, power management. They call drivers through interfaces and talk to each other through queues or RTOS primitives.
+- **Protocols:** framing, parsing and state for buses and links (Modbus, CAN, BLE GATT, MQTT, a custom serial format). Hardware-free where possible, so they run in host tests.
+- **Board config:** pin maps, device trees, Kconfig, `sdkconfig`, linker scripts and per-board files. Values, not logic.
+
+What may depend on what:
+- Application tasks use protocols and drivers; drivers use the HAL. Everything runs on the platform.
+- Board config feeds drivers and the platform.
+- Drivers never call application code, except through callbacks or queues set up at init.
+
+Finding them:
+- The build entry (`CMakeLists.txt`, `west.yml`, `platformio.ini`, a Cargo target, a Makefile).
+- Then the `boards/` or `bsp/` tree, the drivers folder, the startup and linker files, and where tasks are created.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **Abstraction for testability that costs cycles or RAM.** No virtual interface over every GPIO pin or vtable per driver on a part with 32 KB of flash. Test logic by separating pure computation from register access, using host builds, link-time substitution or static (template/generic) dispatch, and on-target tests for drivers.

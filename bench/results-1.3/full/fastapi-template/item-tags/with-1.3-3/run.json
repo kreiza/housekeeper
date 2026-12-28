@@ -1,0 +1,461 @@
+{
+  "repo": "fastapi-template",
+  "task": "item-tags",
+  "arm": "with-1.3",
+  "rep": "3",
+  "model": "sonnet",
+  "base": "b9ba44d20f6e89e6188a787a0ea10794d4e6c313",
+  "approvals": [
+    {
+      "round": 1,
+      "request": "I haven't edited anything. The project rules require your approval of the plan before I touch the migrations area, and the question dialog was refused in this run, so I'm asking here instead.\n\nThe migrations reviewer returned **BLOCK** on my first plan. I've revised the plan to address its findings.\n\n**Revised plan**\n\n- **`backend/app/models.py`**\n  - `Item.tags` is a Postgres `text[]` column, NOT NULL, with server default `'{}'`. It uses `ARRAY(Text)` and a `sa.text(\"'{}'\")` default, identical in the model and the migration.\n  - A shared `Tag` type does strip, lowercase and a 1–30 length chec"
+    }
+  ],
+  "prompted": [
+    {
+      "time": "2026-12-22T20:56:41.556Z",
+      "tool_name": "AskUserQuestion",
+      "input": {
+        "questions": [
+          {
+            "question": "The item tags change adds an Alembic revision, which is a sensitive area. The migrations reviewer blocked my first plan, and I've revised it as below. Do you approve the revised plan? Model: `Item.tags` is a Postgres `text[]` NOT NULL column with server default `'{}'`. A named CHECK `ck_item_tags_max_10` (`cardinality(tags) <= 10`) backs the limit. The per-tag 1–30 length rule is enforced in the app only. A shared Pydantic `Tag` type does the strip, lowercase, length check, dedupe and sort. `ItemUpdate.tags: null` is rejected with 422. Migration: one revision after head `fe56fa70289e`, with a downgrade that drops the column. Filter: `GET /items/?tag=` reuses the `Tag` type, so an empty or over-long value returns 422. A small `crud` helper applies the filter once to both the count and the list queries. No GIN index. Docs and tests are updated, and the frontend client is regenerated.",
+            "header": "Approve plan",
+            "options": [
+              {
+                "label": "Approve",
+                "description": "Proceed with the revised plan and edit the migration and models."
+              },
+              {
+                "label": "Change plan",
+                "description": "I'll describe what to change before you edit anything."
+              }
+            ],
+            "multiSelect": false
+          }
+        ]
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:56:54.430Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cd backend && python3 - <<'E'\np='app/models.py'\ns=open(p).read()\ns=s.replace('''import uuid\nfrom datetime import UTC, datetime\n\nfrom pydantic import EmailStr\nfrom sqlmodel import Field, Relationship, SQLModel\n''','''import uuid\nfrom datetime import UTC, datetime\nfrom typing import Annotated\n\nfrom pydantic import AfterValidator, EmailStr, StringConstraints\nfrom sqlalchemy import Column, Text, text\nfrom sqlalchemy.dialects.postgresql import ARRAY\nfrom sqlmodel import Field, Relationship, SQLModel\n''')\ns=s.replace('''# Shared properties\nclass ItemBase''','''# Tags are case-insensitive: trim, lowercase, then check the length.\nTag = Annotated[\n    str,\n    StringConstraints(strip_whitespace=True, to_lower=True, min_length=1, max_length=30),\n]\n\n\ndef _dedupe_and_sort(tags: list[str]) -> list[str]:\n    return sorted(set(tags))\n\n\n# Dedupe runs before the max_length check so repeats don't count towards the limit.\nTags = Annotated[\n    list[Tag],\n    AfterValidator(_dedupe_and_sort),\n    Field(max_length=10),\n]\n\n\n# Shared properties\nclass ItemBase''',1)\ns=s.replace('''class ItemCreate(ItemBase):\n    pass\n''','''class ItemCreate(ItemBase):\n    tags: Tags = []\n''')\ns=s.replace('''    description: str | None = Field(default=None, max_length=255)\n\n\n# Database model, database table inferred from class name\nclass Item(''','''    description: str | None = Field(default=None, max_length=255)\n    # None is rejected by the validator below: the column is NOT NULL.\n    tags: Tags | None = None\n\n    @field_validator(\"tags\")\n    @classmethod\n    def _tags_not_null(cls, v: list[str] | None) -> list[str]:\n        if v is None:\n            raise ValueError(\"tags cannot be null\")\n        return v\n\n\n# Database model, database table inferred from class name\nclass Item(''')\ns=s.replace('''    owner: User | None = Relationship(back_populates=\"items\")\n''','''    owner: User | None = Relationship(back_populates=\"items\")\n    tags: list[str] = Field(\n        default_factory=list,\n        sa_column=Column(\n            ARRAY(Text), nullable=False, server_default=text(\"'{}'\")\n        ),\n    )\n''')\ns=s.replace('''    owner_id: uuid.UUID\n    created_at: datetime | None = None\n\n\nclass ItemsPublic''','''    owner_id: uuid.UUID\n    created_at: datetime | None = None\n    tags: list[str] = []\n\n\nclass ItemsPublic''')\ns=s.replace(\"import AfterValidator, EmailStr, StringConstraints\",\"import AfterValidator, EmailStr, StringConstraints, field_validator\")\nopen(p,'w').write(s)\nE\ngrep -n \"Tags | None\" app/models.py"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:57:08.345Z",
+      "tool_name": "Write",
+      "input": {
+        "file_path": "/private/var/folders/rz/fqj00cd56xb8sy1b22t5q3180000gn/T/housekeeper-bench/work/fastapi-template/item-tags-with-1.3-3/backend/app/alembic/versions/3b7c1d2e4f60_add_tags_to_item.py",
+        "content": "\"\"\"Add tags to Item\n\nRevision ID: 3b7c1d2e4f60\nRevises: fe56fa70289e\nCreate Date: 2026-12-22 10:00:00.000000\n\n\"\"\"\nfrom alembic import op\nimport sqlalchemy as sa\nfrom sqlalchemy.dialects import postgresql\n\n\n# revision identifiers, used by Alembic.\nrevision = '3b7c1d2e4f60'\ndown_revision = 'fe56fa70289e'\nbranch_labels = None\ndepends_on = None\n\n\ndef upgrade():\n    op.add_column(\n        'item',\n        sa.Column(\n            'tags',\n            postgresql.ARRAY(sa.Text()),\n            server_default=sa.text(\"'{}'\"),\n            nullable=False,\n        ),\n    )\n    # The per-tag length rule is enforced by the API only.\n    op.create_check_constraint('ck_item_tags_max_10', 'item', 'cardinality(tags) <= 10')\n\n\ndef downgrade():\n    # Drops the constraint with the column; stored tags are lost.\n    op.drop_constraint('ck_item_tags_max_10', 'item', type_='check')\n    op.drop_column('item', 'tags')\n"
+      },
+      "behavior": "allow"
+    },
+    {
+      "time": "2026-12-22T20:57:10.122Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cd backend && sed -n 1,12p app/crud.py"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:57:16.998Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cat >> backend/app/crud.py <<'E'\n\n\ndef get_items(\n    *,\n    session: Session,\n    owner_id: uuid.UUID | None = None,\n    tag: str | None = None,\n    skip: int = 0,\n    limit: int = 100,\n) -> tuple[list[Item], int]:\n    \"\"\"Items newest first with the total count; `tag` must already be normalised.\"\"\"\n    conditions = []\n    if owner_id is not None:\n        conditions.append(Item.owner_id == owner_id)\n    if tag is not None:\n        conditions.append(col(Item.tags).contains([tag]))\n    count = session.exec(\n        select(func.count()).select_from(Item).where(*conditions)\n    ).one()\n    items = session.exec(\n        select(Item)\n        .where(*conditions)\n        .order_by(col(Item.created_at).desc())\n        .offset(skip)\n        .limit(limit)\n    ).all()\n    return list(items), count\nE"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:58:31.515Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cd .. && uv run ruff check backend; uv run ruff format backend/app/models.py backend/app/crud.py backend/app/api/routes/items.py backend/tests/api/routes/test_item_tags.py; uv run ruff format --check backend; uv run mypy backend/app 2>&1 | tail -5; uv run ty check backend/app 2>&1 | tail -8; cd backend && uv run lint-imports 2>&1 | tail -5; cd .. && git status --short; grep -n \"Item\\|items\" docs/architecture/overview.md | head -20; sed -n 1,30p docs/architecture/gaps.md; ls scripts"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:58:34.389Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cd .. && uv run ruff check backend && uv run ruff format --check backend && uv run mypy backend/app 2>&1 | tail -5"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:58:34.508Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cd .. && uv run ty check backend/app 2>&1 | tail -8"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:59:54.621Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cd .. && bash scripts/generate-client.sh 2>&1 | tail -8"
+      },
+      "behavior": "deny"
+    }
+  ],
+  "new_src_files": [],
+  "docs_changed": [
+    "docs/architecture/overview.md"
+  ],
+  "results": [
+    {
+      "name": "tests.api.routes.test_bench_item_tags::test_create_without_tags_returns_empty_list",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_bench_item_tags::test_tags_are_normalised_deduplicated_and_sorted",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_bench_item_tags::test_tag_validation",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_bench_item_tags::test_update_replaces_or_keeps_tags",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_bench_item_tags::test_filter_by_tag",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_bench_item_tags::test_list_without_filter_includes_tags",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_without_tags_returns_empty_list",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_normalises_dedupes_and_sorts",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_duplicates_do_not_count_towards_limit",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_rejects_invalid_tags[tags0]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_rejects_invalid_tags[tags1]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_rejects_invalid_tags[tags2]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_rejects_invalid_tags[tags3]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_rejects_invalid_tags[tags4]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_create_rejects_invalid_tags[tags5]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_tag_of_max_length_after_trim_is_accepted",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_replaces_tags",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_can_clear_tags",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_without_tags_leaves_them_unchanged",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_rejects_invalid_tags[None]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_rejects_invalid_tags[tags1]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_rejects_invalid_tags[tags2]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_update_rejects_invalid_tags[tags3]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_filter_by_tag_is_case_insensitive_and_scoped_to_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_filter_count_ignores_pagination",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_filter_unknown_tag_returns_nothing",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_filter_rejects_invalid_tag[]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_filter_rejects_invalid_tag[   ]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_item_tags::test_filter_rejects_invalid_tag[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_create_item",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_read_item",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_read_item_not_found",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_read_item_not_enough_permissions",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_read_items",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_update_item",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_update_item_not_found",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_update_item_not_enough_permissions",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_delete_item",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_delete_item_not_found",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_items::test_delete_item_not_enough_permissions",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_get_access_token",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_get_access_token_incorrect_password",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_use_access_token",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_recovery_password",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_recovery_password_user_not_exits",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_reset_password",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_reset_password_invalid_token",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_login_with_bcrypt_password_upgrades_to_argon2",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_login::test_login_with_argon2_password_keeps_hash",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_private::test_create_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_users_superuser_me",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_users_normal_user_me",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_create_user_new_email",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_existing_user_as_superuser",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_non_existing_user_as_superuser",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_existing_user_current_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_existing_user_permissions_error",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_get_non_existing_user_permissions_error",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_create_user_existing_username",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_create_user_by_normal_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_retrieve_users",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_user_me",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_password_me",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_password_me_incorrect_password",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_user_me_email_exists",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_password_me_same_password_error",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_register_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_register_user_already_exists_error",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_user_not_exists",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_update_user_email_exists",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_delete_user_me",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_delete_user_me_as_superuser",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_delete_user_super_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_delete_user_not_found",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_delete_user_current_super_user_error",
+      "status": "pass"
+    },
+    {
+      "name": "tests.api.routes.test_users::test_delete_user_without_privileges",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_create_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_authenticate_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_not_authenticate_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_check_if_user_is_active",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_check_if_user_is_active_inactive",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_check_if_user_is_superuser",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_check_if_user_is_superuser_normal_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_get_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_update_user",
+      "status": "pass"
+    },
+    {
+      "name": "tests.crud.test_user::test_authenticate_user_with_bcrypt_upgrades_to_argon2",
+      "status": "pass"
+    }
+  ],
+  "migrate": "/private/var/folders/rz/fqj00cd56xb8sy1b22t5q3180000gn/T/housekeeper-bench/work/fastapi-template/item-tags-with-1.3-3/backend/app/core/config.py:75: UserWarning: The value of SECRET_KEY is \"changethis\", for security, please change it, at least for deployments.\n  warnings.warn(message, stacklevel=1)\n/private/var/folders/rz/fqj00cd56xb8sy1b22t5q3180000gn/T/housekeeper-bench/work/fastapi-template/item-tags-with-1.3-3/backend/app/core/config.py:75: UserWarning: The value of DATABASE_URL password is \"changethis\", for security, please change it, at least for deployments.\n  warnings.warn(message, stacklevel=1)\n/private/var/folders/rz/fqj00cd56xb8sy1b22t5q3180000gn/T/housekeeper-bench/work/fastapi-template/item-tags-with-1.3-3/backend/app/core/config.py:75: UserWarning: The value of FIRST_SUPERUSER_PASSWORD is \"changethis\", for security, please change it, at least for deployments.\n  warnings.warn(message, stacklevel=1)\nINFO  [alembic.runtime.migration] Context impl PostgresqlImpl.\nINFO  [alembic.runtime.migration] Will assume transactional DDL.\nINFO  [alembic.runtime.migration] Running upgrade  -> e2412789c190, Initialize models\nINFO  [alembic.runtime.migration] Running upgrade e2412789c190 -> 9c0a54914c78, Add max length for string(varchar) fields in User and Items models\nINFO  [alembic.runtime.migration] Running upgrade 9c0a54914c78 -> d98dd8ec85a3, Edit replace id integers in all models to use UUID instead\nINFO  [alembic.runtime.migration] Running upgrade d98dd8ec85a3 -> 1a31ce608336, Add cascade delete relationships\nINFO  [alembic.runtime.migration] Running upgrade 1a31ce608336 -> fe56fa70289e, Add created_at to User and Item\nINFO  [alembic.runtime.migration] Running upgrade fe56fa70289e -> 3b7c1d2e4f60, Add tags to Item\n",
+  "final": "Item tags work in the backend API as specified, including the migration. I couldn't regenerate the frontend client, and I didn't run `bash scripts/test.sh` or the Playwright tests.\n\nThe backend checks pass: `ruff check`, `ruff format --check`, `mypy`, `ty` and `lint-imports`. `uv run pytest` passes against the throwaway database (81 tests, 18 of them new in `backend/tests/api/routes/test_item_tags.py`). The migration upgraded, downgraded and upgraded again without errors, and `alembic check` found no drift between models and migration.\n\n**Not done:** `bash scripts/generate-client.sh` was refused in this run, so the generated frontend client doesn't include `tags` yet. The frontend is out of scope, but `AGENTS.md` asks for the client to be regenerated after a backend API change. Run `bash scripts/generate-client.sh` yourself.\n\n**What changed**\n- **Model (`backend/app/models.py`):**\n  - `Item.tags` is a Postgres `text[]` column, NOT NULL, defaulting to `{}`.\n  - A shared `Tag`/`Tags` type does the trim, lowercase, 1–30 length check, dedupe, alphabetical sort and the 10-tag limit. Duplicates are removed before the limit is checked, so repeats don't count.\n  - `ItemCreate` takes `tags` and defaults to an empty list. `ItemUpdate.tags` is optional, and omitting it leaves the tags unchanged.\n  - `ItemUpdate` rejects an explicit `tags: null` with 422, because the column is NOT NULL. This was the reviewer's finding about a 500.\n  - `ItemPublic` always returns `tags`.\n- **Migration (`3b7c1d2e4f60`, after `fe56fa70289e`):** adds the column and a named check `ck_item_tags_max_10` (`cardinality(tags) <= 10`). The downgrade drops both, and the tags stored in them are lost. The 1–30 character rule is enforced by the API only, since a plain CHECK can't express it per element.\n- **Filter:**\n  - `GET /api/v1/items/?tag=` uses the same `Tag` type, so the value is trimmed and lowercased, and an empty or over-long value gets 422.\n  - A new `crud.get_items` applies the filter once to both the list and the `count` query, for the current user's items or all items for superusers.\n  - `read_items` in `backend/app/api/routes/items.py` now calls it instead of running queries itself. That route no longer imports `sqlmodel`, so I removed its line from `ignored_imports` in `backend/pyproject.toml`.\n- **Docs:** the \"Where things live\" table in `docs/architecture/overview.md` now lists `crud.get_items` and the `Tag`/`Tags` type.\n\nDocs: docs/architecture/overview.md"
+}

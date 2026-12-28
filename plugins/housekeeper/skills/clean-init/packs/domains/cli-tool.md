@@ -23,6 +23,25 @@ detect:
 - **Fast start.** Import heavy modules lazily inside the command that needs them; `tool --help` shouldn't load the whole dependency tree.
 - **Signals.** Ctrl-C exits promptly with a non-zero code (130 by convention) and leaves no half-written files: write to a temp file and rename.
 
+## Structure
+
+- **Entry and argument parsing:** the `main` function or binary entry. Defines flags and subcommands with the project's parser (argparse, click, typer, clap, cobra, commander), sets up logging and maps results to exit codes. No business logic.
+- **Commands:** one handler per subcommand. Turns parsed arguments into a call on the core, then hands the result to output.
+- **Core logic:** the actual work, as plain functions or types that take values and return results. Knows nothing about flags, stdout or exit codes, so it is testable and reusable.
+- **I/O and output formatting:** reading files and stdin, writing results. Human text and tables, `--json`, and colour and progress on stderr.
+- **Config:** merges flags, environment, config files and defaults in one place, then passes resolved values to commands.
+
+What may depend on what:
+- Entry calls commands; commands call core and use config and output.
+- Core imports neither the parser nor the output layer. Output formats what core returns and computes nothing.
+
+Finding them:
+- The entry declared in the manifest: `[project.scripts]`, `bin` in `package.json`, `src/main.rs` or `[[bin]]`, `cmd/` in Go.
+- From there, follow where subcommands are registered.
+- A small tool may keep everything in one file. The same split still applies inside it, as functions.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **No service/repository layers for small tools.** A command function that parses arguments, calls a few plain functions and prints is the right shape. Split out a core module when the logic gets tested on its own or a second front end (library API, another command) needs it.

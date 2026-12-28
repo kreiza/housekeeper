@@ -23,6 +23,25 @@ detect:
 - **Frame budget awareness.** Know the target (16.6 ms at 60 fps, 11.1 ms at 90 for VR) and profile with the engine's profiler before and after optimising. Spread expensive work over frames (time-slicing, coroutines, jobs) rather than doing it all in one tick.
 - **Data-driven tuning.** Numbers designers tune (speeds, damage, spawn rates) live in data assets, resources, tables or exported properties, not constants buried in code.
 
+## Structure
+
+- **Engine objects/scenes:** scenes, prefabs, actors, nodes or entities as the engine defines them. They assemble behaviour from components or child nodes.
+- **Systems:** gameplay logic over many objects: movement, combat, AI, spawning, save and load. ECS systems or manager and subsystem objects, whichever the engine favours.
+- **Data/resources:** tunable values and content: ScriptableObjects, Godot `Resource`s, data tables, config files, level files. Read by systems, not rewritten by code at runtime.
+- **Input:** the input map or action layer. Turns devices into game actions; gameplay reads actions, not keys.
+- **UI:** HUD, menus and dialogs. Reads game state and sends commands or events back; owns no gameplay state.
+- **Tools:** editor scripts, importers, build and content pipelines. Editor-only.
+
+What may depend on what:
+- Systems read data and act on engine objects. Input and UI reach gameplay through actions, signals or events.
+- Data depends on nothing. Runtime code never depends on tools.
+
+Finding them:
+- The engine project file (`project.godot`, `ProjectSettings/`, `*.uproject`, a manifest with the engine crate or package).
+- Then the scripts or source folder, the data and asset folders, the input map, and any `Editor/` or `addons/` tree.
+
+The code wins: if the project is organised differently, describe what it does.
+
 ## Relax
 
 - **SOLID interfaces.** No `IMovable`, `IDamageable`, `IWeaponFactory` for one implementation. Engine components and signals already give composition; add an interface when two real implementations exist.

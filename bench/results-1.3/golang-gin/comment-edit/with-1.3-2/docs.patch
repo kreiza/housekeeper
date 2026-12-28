@@ -1,0 +1,52 @@
+diff --git a/AGENTS.md b/AGENTS.md
+index 94af7c9..0a1a174 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
+ - `DELETE /api/articles/:slug` - Delete article
+ - `POST /api/articles/:slug/comments` - Add comment
+ - `GET /api/articles/:slug/comments` - Get comments
++- `PUT /api/articles/:slug/comments/:id` - Update comment (author only)
+ - `DELETE /api/articles/:slug/comments/:id` - Delete comment
+ - `POST /api/articles/:slug/favorite` - Favorite article
+ - `DELETE /api/articles/:slug/favorite` - Unfavorite article
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 5eb002e..224a319 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -37,5 +37,6 @@ Critical flows: [auth-session](../flows/auth-session.md), [article-ownership](..
+ | `users.FindOneUser`, `users.SaveOne` | `users/models.go` | User lookup and save (`SaveOne` saves any model) |
+ | `UserModel.following`, `unFollowing`, `isFollowing` | `users/models.go` | Follow relations |
+ | `articles.FindOneArticle`, `FindManyArticle`, `GetArticleUserModel`, `makeUniqueSlug` | `articles/models.go` | Article lookups and slugs |
++| `CommentModel.IsAuthoredBy`, `UpdateBody` | `articles/models.go` | Comment owner check (update and delete) and body edit |
+ | `ArticleSerializer`, `ArticlesSerializer`, `CommentSerializer` | `articles/serializers.go` | Article and comment responses |
+ | `common/test_helpers.go` | `common/test_helpers.go` | Shared test helpers |
+diff --git a/docs/flows/article-ownership.md b/docs/flows/article-ownership.md
+index e0597c1..1e5a6a9 100644
+--- a/docs/flows/article-ownership.md
++++ b/docs/flows/article-ownership.md
+@@ -2,7 +2,7 @@
+ 
+ Only the author may change or remove an article or a comment. The flow starts at an authenticated write request and ends at a 2xx or a 403/404.
+ 
+-Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentDelete`), `articles/models.go`. Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentUpdate`, `ArticleCommentDelete`), `articles/models.go`. Area: `auth`. Reviewer: `auth-reviewer`.
+ 
+ ## States and transitions
+ 
+@@ -12,6 +12,7 @@ Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentDe
+ | article | article updated | `PUT /api/articles/:slug` by the author | `ArticleUpdate` |
+ | article | article deleted | `DELETE /api/articles/:slug` by the author | `ArticleDelete` |
+ | article | comment added | `POST /api/articles/:slug/comments` by any authenticated user | `ArticleCommentCreate` |
++| comment | comment updated | `PUT /api/articles/:slug/comments/:id` by the comment's author | `ArticleCommentUpdate` |
+ | comment | comment deleted | `DELETE /api/articles/:slug/comments/:id` by the comment's author | `ArticleCommentDelete` |
+ | article or comment | unchanged (403) | a non-owner attempts update or delete | the handlers above |
+ | article or comment | unchanged (404) | the slug or id does not exist | the handlers above |
+@@ -22,6 +23,7 @@ Terminal states: deleted.
+ 
+ - The owner check compares the record's `AuthorID` to the current user's id, before any change is applied.
+ - Anonymous callers never reach these write routes (`AuthMiddleware(true)`).
++- Comment ownership is checked with `CommentModel.IsAuthoredBy` (update and delete); the comment is looked up scoped to the article in the URL, so a comment under another article is a 404.
+ - A new write endpoint on user-owned data adds the same check, ideally from one shared helper (gap G1).
+ - Slugs are unique. Creation retries on `ErrDuplicatedKey`.
+ 

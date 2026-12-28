@@ -1,23 +1,24 @@
 # Audit: <project> (<YYYY-MM-DD>)
 
-> Written by `clean-audit`. No code was changed. To carry out this plan, use superpowers' executing skills if present, otherwise `clean-work`, one step at a time. Steps marked `Sensitive:` go through `clean-safeguard` first.
+> Written by `clean-audit` to `docs/architecture/audits/`. No code was changed. Each finding is a gap entry in `docs/architecture/gaps.md` (`Found: <YYYY-MM-DD>, audit`); this plan links them by id. To carry out the plan, use superpowers' executing skills if present, otherwise `clean-work`, one step at a time. Steps marked `Sensitive:` go through `clean-safeguard` first. Delete each gap entry in the step that fixes it.
 
 ## Summary
 
-- **Scope:** <areas reviewed, e.g. `app/billing/`, `app/users/`>, and what was skipped.
-- **Checks:** `run-checks` result, and the known findings in baselines (`<n>` entries across `<baseline files>`).
+- **Scope:** <components and paths reviewed, e.g. `src/billing/`, `src/sync/`>, and what was skipped.
+- **Checks:** the result of `pre-commit run --all-files` (or the checks in `AGENTS.md`), and the known findings left in native baselines (`<n>` entries across `<baseline files>`).
 - **Top problems:** 2–4 lines, the biggest payoff first.
-- **Findings:** <n> total: <n> layering, <n> idiom, <n> duplication, …
-- **Deferred:** findings no step addresses, each with the reason (e.g. `F2: needs a product decision`).
+- **Findings:** <n> new gaps: <n> layering, <n> idiom, <n> duplication, …
+- **Dropped:** findings that a decision in `docs/decisions/` makes deliberate, each with the decision (e.g. `entry setup stays in one file: 0002`).
+- **Deferred:** gaps no step addresses, each with the reason (e.g. `G7: needs a product decision`).
 
 ## Findings
 
-Category is one of `layering`, `idiom`, `duplication`, `over-abstraction`, `under-abstraction`, `comments`, `dead-code`, `safety`.
+Each id is a gap entry in [gaps.md](../gaps.md). Category is one of `layering`, `idiom`, `duplication`, `over-abstraction`, `under-abstraction`, `comments`, `dead-code`, `safety`.
 
 | id | category | location | evidence | suggested fix |
 |---|---|---|---|---|
-| F1 | layering | `app/routers/billing.py:42` | `session.execute(select(Invoice)...)` and the balance check in the route | Move the query to `InvoiceRepository` and the rule to `BillingService` |
-| F2 | idiom | `app/db.py:8` | Module-global `session = SessionLocal()` shared by every request | Per-request session via `Depends(get_session)` |
+| [G4](../gaps.md) | layering | `src/billing/refund_command.py:42` | builds the storage query and checks the balance itself, where the component doc puts both in the billing core | Move the query to the storage module and the balance rule to the billing core |
+| [G5](../gaps.md) | duplication | `src/cart/total.ts:40`, `src/export/csv.ts:88` | two price-rounding helpers with different rounding modes | One `roundMoney` in `src/money/`, called by both |
 
 ## Plan
 
@@ -25,40 +26,41 @@ Steps are ranked by payoff vs risk, highest payoff for the lowest risk first. Ea
 
 ### Step 1: Pin current refund behaviour with characterisation tests
 
-- **Findings:** F1
+- **Findings:** G4
 - **Risk:** low (adds tests only)
 - **Sensitive:** none (test files only)
 - **Tests first:** this step adds them
 
 **Changes:**
-- [ ] Add `tests/test_refunds_characterisation.py`, covering the current responses of `POST /invoices/{id}/refunds` for full, partial and over-refund requests, as they behave today
+- [ ] Add `tests/test_refunds_characterisation.py`, covering full, partial and over-refund requests as they behave today
 - [ ] Run the tests and confirm they pass against unchanged code
 
 **Verify:**
 - [ ] `<test command>` passes
-- [ ] `node .housekeeper/bin/cli.mjs run-checks` exits 0
+- [ ] The checks in `AGENTS.md` pass (`pre-commit run --all-files`, or the listed commands)
 
 **Baseline entries removed:** none
 
-### Step 2: Move refund query and rules out of the billing router
+### Step 2: Move the refund query and balance rule into their layers
 
-- **Findings:** F1
+- **Findings:** G4
 - **Risk:** medium (moves money logic; covered by the Step 1 tests)
 - **Sensitive:** billing (run `clean-safeguard` before this step)
 - **Tests first:** Step 1
 
 **Changes:**
-- [ ] Add `InvoiceRepository.get_for_update` in `app/repositories/invoices.py`
-- [ ] Add `BillingService.refund` in `app/services/billing.py` with the balance rule
-- [ ] Reduce the route to parse → `billing.refund(...)` → `RefundRead`
+- [ ] Add `get_invoice_for_update` to the storage module named in the component doc
+- [ ] Add `refund` with the balance rule to the billing core
+- [ ] Reduce the command to parse input, call `refund`, format the result
+- [ ] Delete G4 from `docs/architecture/gaps.md`
 
 **Verify:**
 - [ ] Step 1 tests pass unchanged
-- [ ] `node .housekeeper/bin/cli.mjs run-checks` exits 0
+- [ ] The checks in `AGENTS.md` pass (`pre-commit run --all-files`, or the listed commands)
 
-**Baseline entries removed:** none in a ratchet baseline; delete `app.routers.billing -> app.db` from import-linter `ignored_imports` (`ignore_imports` before import-linter 2.18)
+**Baseline entries removed:** the boundary-lint entry for `src/billing/refund_command.py`, if the component doc's lint rule has one
 
-### Step N: Shrink the baselines
+### Step N: Shrink the native baselines
 
 - **Findings:** all fixed above
 - **Risk:** low
@@ -66,10 +68,10 @@ Steps are ranked by payoff vs risk, highest payoff for the lowest risk first. Ea
 - **Tests first:** n/a
 
 **Changes:**
-- [ ] For each ratchet check in `.housekeeper/checks.json`, run `node .housekeeper/bin/cli.mjs ratchet --baseline <baseline> [--format <format>] [--report <report>] --update -- <cmd...>` with the values from its entry
-- [ ] Delete the native-baseline entries the plan fixed (e.g. import-linter `ignored_imports` lines)
+- [ ] Delete the native-baseline entries the plan fixed (lint suppression files, frozen-rule stores, ignore lists)
+- [ ] Confirm every gap fixed above is gone from `gaps.md`
 
 **Verify:**
-- [ ] `node .housekeeper/bin/cli.mjs run-checks` exits 0, and the baselines are smaller than at the start of the audit
+- [ ] The checks in `AGENTS.md` pass, and the baselines are smaller than at the start of the audit
 
 **Baseline entries removed:** every entry listed in the steps above

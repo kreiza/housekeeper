@@ -57,12 +57,12 @@ detect:
 - A single-file app with a few routes (a webhook receiver, an internal tool) can keep a module-level `app` and no blueprints. Move to the factory when tests need different config or a second feature arrives.
 - Don't add marshmallow, pydantic, Flask-RESTX or flask-smorest just for validation if the project doesn't use them. Don't add a second validation library next to the existing one.
 - Don't add a DI container (Flask-Injector, dependency-injector). Construct services in the view or in a small factory function.
-- Thin CRUD may call a repository (or `db.get_or_404`) directly from the view (backend-service Relax); record each such import in `ignored_imports` below.
+- Thin CRUD may call one repository function directly from the view (backend-service Relax), but never `db.session`, `Model.query` or `db.get_or_404` itself; record each such import in `ignored_imports` below.
 - Don't make views `async def` for performance. Flask still runs each request in a worker thread; async views only help when they await several I/O calls concurrently.
 
 ## Checks
 
-Ruff (ratchet, extends the python pack's config):
+Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
 
 ```toml
 [tool.ruff.lint]
@@ -71,7 +71,20 @@ extend-select = ["S201"]  # debug=True passed to app.run
 
 S201 only resolves `app = Flask(...); app.run(debug=True)`. It misses `create_app().run(debug=True)`, so review `run.py`/`wsgi.py` entry points by hand.
 
-import-linter. This is a **native baseline** mechanism: existing violations go in `ignored_imports` (one line each, delete as they're fixed), so it runs as a plain check without the ratchet.
+import-linter keeps blueprints off the database. It imports the package, so it runs through the project's runner and checks the whole project:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: import-linter
+        name: import-linter
+        entry: uv run lint-imports   # or: poetry run lint-imports
+        language: system
+        pass_filenames: false
+        types: [python]
+```
+
+**Existing violations:** ruff, as in the python pack. import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
 
 ```toml
 [tool.importlinter]
@@ -87,16 +100,12 @@ forbidden_modules = ["sqlalchemy", "flask_sqlalchemy", "<project_pkg>.<db_module
 allow_indirect_imports = true  # blueprints -> services -> repositories -> db is the intended path
 ignored_imports = [
   # existing violations, e.g. "<project_pkg>.blueprints.billing -> <project_pkg>.<db_module>",
-  # thin-CRUD exceptions (backend-service Relax), each also recorded in the profile:
+  # thin-CRUD exceptions (backend-service Relax), each also listed in the component doc's Conventions:
   # "<project_pkg>.blueprints.tags -> <project_pkg>.repositories.tags",
 ]
-```
-
-```json
-{ "name": "import-linter", "cmd": ["lint-imports"] }
 ```
 
 - `<project_pkg>.models` is forbidden because with Flask-SQLAlchemy a model import is a query handle (`Invoice.query`, `db.session` via the model).
 - Feature-package layouts (`<project_pkg>/invoices/routes.py`) use `source_modules = ["<project_pkg>.*.routes"]` instead.
 - `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.
-- Use the project's runner: `["uv", "run", "lint-imports"]` or `["poetry", "run", "lint-imports"]`. Bare `lint-imports` works only where the project venv is active, because the package must be importable.
+- Bare `lint-imports` works only where the project venv is active, because the package must be importable.

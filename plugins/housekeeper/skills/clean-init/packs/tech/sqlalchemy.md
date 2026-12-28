@@ -61,6 +61,7 @@ detect:
   Back the guard with `CHECK (paid <= total)` in the DB.
 - **`expire_on_commit=False`** on the sessionmaker when objects are read after commit (always with `AsyncSession`).
 - **`text()` only with bound parameters:** `text("... WHERE id = :id")` with `{"id": invoice_id}`.
+- **Alembic migrations** (see the migrations area pack, which covers `alembic/**`). Review autogenerate output: a rename comes out as drop + add, so use `op.alter_column(..., new_column_name=...)`. Build indexes with `postgresql_concurrently=True` inside `with op.get_context().autocommit_block():`. Keep one head: the new revision's `down_revision` is the current head. Data migrations use `op.execute` or table stubs, never application models.
 
 ## LLM anti-patterns
 
@@ -83,7 +84,20 @@ detect:
 
 ## Checks
 
-import-linter `layers` contract: a native baseline via `ignored_imports`, run as a plain check (it shares the framework pack's `import-linter` entry: fastapi or flask).
+An import-linter `layers` contract. It runs in the framework pack's `import-linter` hook (fastapi or flask); if no framework pack added one, add it:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: import-linter
+        name: import-linter
+        entry: uv run lint-imports   # or: poetry run lint-imports
+        language: system
+        pass_filenames: false
+        types: [python]
+```
+
+**Existing violations:** native baseline: `ignored_imports`, one line per existing violation, deleted as it's fixed.
 
 ```toml
 [[tool.importlinter.contracts]]
@@ -99,7 +113,7 @@ ignored_imports = [
 ]
 ```
 
-- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`) go in that contract's `ignored_imports` and are recorded in the profile.
+- `layers` stops lower layers importing higher ones. It does **not** stop transport importing repositories directly. The framework pack's `forbidden` contract does, because it lists `<project_pkg>.repositories`. Thin-CRUD exceptions (backend-service `Relax`: one repository call, never a `Session` or `select()` in transport) go in that contract's `ignored_imports` and are listed in the component doc's Conventions.
 - A layer that isn't in parentheses must exist, or lint-imports fails with `Missing layer`. Wrap any layer the project doesn't have yet.
 - Feature-package layouts (`<project_pkg>/billing/{router,service,repository}.py`) use `containers = ["<project_pkg>.billing", ...]` with `layers = ["router", "service", "repository"]`.
 - `ignored_imports` needs import-linter ≥ 2.18. On older versions, use `ignore_imports`.

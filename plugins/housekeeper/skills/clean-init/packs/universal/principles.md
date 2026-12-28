@@ -17,7 +17,7 @@ Each line is what the principle asks of a diff. The limits are under `When not t
   - **I:** callers depend on the few methods they use. Pass the narrow thing (a session, a function) rather than a whole service object.
   - **D:** high-level code receives its collaborators (session, client, clock, settings) instead of constructing or importing globals. That is the test seam.
 - **Separation of concerns:** transport, business rules and persistence change for different reasons, so they live in different places. Business rules don't know about HTTP status codes or SQL.
-- **Least surprise:** names say what the code does. Functions don't mutate their arguments or hit the network unless the name says so. Follow the project's existing patterns over your preferred ones.
+- **Least surprise:** names say what the code does. Functions don't mutate their arguments or hit the network unless the name says so. Follow the project's existing patterns for naming, layout, error shape and libraries over your preferred ones; a check missing from the code you model on is a bug.
 
 ## When not to
 
@@ -26,13 +26,13 @@ Each line is what the principle asks of a diff. The limits are under `When not t
 - **SRP:** don't split a 30-line cohesive function into five one-caller helpers. Extract when a piece has its own name in the domain, or a second caller.
 - **YAGNI:** it doesn't excuse skipping things the task already implies: input validation, transactions, error handling at boundaries.
 - **KISS:** simple doesn't mean flattening the project's layering. A handler that writes SQL "because it's shorter" breaks the structure the next change relies on.
-- **Least surprise:** if the project's convention is worse than the textbook, follow the convention and raise it separately. Don't mix styles in one codebase.
+- **Least surprise:** if the project's convention for naming, layout, error shape and libraries is worse than the textbook, follow the convention and raise it separately. A check missing from the code you model on is a bug, not a convention. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
 
 ## Comments
 
 - Comment *why*: a constraint, a workaround with its ticket, a non-obvious invariant. Never restate *what* the next line does.
 - No commented-out code. Delete it; git keeps history.
-- Docstrings only on public APIs (exported functions, library entry points, endpoints whose docs are generated). Skip them on private helpers whose name and types already say it.
+- Docstrings only on public APIs (exported functions, library entry points, anything whose reference docs are generated from them). Skip them on private helpers whose name and types already say it.
 - No banner comments, section dividers or `# end of function`.
 - Don't leave notes to the reviewer or narrate the change (`# changed to use the new service`). That belongs in the commit message.
 

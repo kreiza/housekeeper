@@ -1,0 +1,1045 @@
+From 69d3dd8ede7963149a4208aaf3e5f1b79463f453 Mon Sep 17 00:00:00 2001
+From: bench <bench@example.invalid>
+Date: Sun, 27 Dec 2026 18:03:52 -0500
+Subject: [PATCH] housekeeper 1.3 setup
+
+---
+ .claude/agents/architecture-reviewer.md |  40 +++++++
+ .claude/agents/auth-reviewer.md         |  51 +++++++++
+ .claude/settings.json                   |  15 +++
+ AGENTS.md                               |  75 +++++++++++++
+ CLAUDE.md                               |   1 +
+ GEMINI.md                               |   1 +
+ docs/architecture/api.md                |  38 +++++++
+ docs/architecture/gaps.md               |  82 ++++++++++++++
+ docs/architecture/overview.md           |  41 +++++++
+ docs/architecture/security.md           |  31 ++++++
+ docs/architecture/testing.md            |  29 +++++
+ docs/conventions/backend-service.md     | 141 ++++++++++++++++++++++++
+ docs/conventions/go-http.md             |  79 +++++++++++++
+ docs/conventions/go.md                  | 106 ++++++++++++++++++
+ docs/conventions/gorm.md                |  37 +++++++
+ docs/conventions/principles.md          |  44 ++++++++
+ docs/flows/article-ownership.md         |  36 ++++++
+ docs/flows/auth-session.md              |  42 +++++++
+ 18 files changed, 889 insertions(+)
+ create mode 100644 .claude/agents/architecture-reviewer.md
+ create mode 100644 .claude/agents/auth-reviewer.md
+ create mode 100644 .claude/settings.json
+ create mode 100644 CLAUDE.md
+ create mode 100644 GEMINI.md
+ create mode 100644 docs/architecture/api.md
+ create mode 100644 docs/architecture/gaps.md
+ create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/security.md
+ create mode 100644 docs/architecture/testing.md
+ create mode 100644 docs/conventions/backend-service.md
+ create mode 100644 docs/conventions/go-http.md
+ create mode 100644 docs/conventions/go.md
+ create mode 100644 docs/conventions/gorm.md
+ create mode 100644 docs/conventions/principles.md
+ create mode 100644 docs/flows/article-ownership.md
+ create mode 100644 docs/flows/auth-session.md
+
+diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
+new file mode 100644
+index 0000000..4d617ec
+--- /dev/null
++++ b/.claude/agents/architecture-reviewer.md
+@@ -0,0 +1,40 @@
++---
++name: architecture-reviewer
++description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review whether a change fits this repository's structure. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
++3. The component doc for each component the change touches: `docs/architecture/api.md`.
++4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
++5. `docs/decisions/`, if it exists: choices made on purpose. A change that follows a decision is not a finding.
++
++## Checklist
++
++- **Placement:** is new code in the layer or module its component doc says? Do the dependencies point `articles` → `users` → `common` only? Do handlers stay free of GORM calls and of new business rules (G1)?
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has (error builders, `Nullable`, `common.Bind`, `FindOneUser`)? Search by name and by concept before reporting.
++- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
++- **Duplication:** is a rule (an ownership check, a slug rule, an error mapping) now in two places?
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry?
++- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
++- **Conventions:** does it follow `docs/conventions/` (go, go-http, gorm, backend-service) for the technologies it touches, and the project's existing patterns where they differ? Are GORM errors checked, and `Updates` used where zero values matter?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks a component doc's dependency rule, duplicates a rule, or contradicts a decision. Everything else is non-blocking. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. non-blocking: articles/routers.go:150: adds a second inline owner check, known as gap G1. Fix G1 instead: add one helper next to the article models, use it here and in the other handlers, and update the gap.
++2. non-blocking: docs/architecture/overview.md: the new helper is missing from "Where things live".
++
++Verdict: OK with notes
++```
+diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
+new file mode 100644
+index 0000000..b4a03e5
+--- /dev/null
++++ b/.claude/agents/auth-reviewer.md
+@@ -0,0 +1,51 @@
++---
++name: auth-reviewer
++description: Reviews a plan or diff that touches auth (users/middlewares.go, plus JWT, password and ownership code in common/utils.go, users/models.go, users/routers.go and articles/routers.go). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **auth** in this repository: `users/middlewares.go`, and the named functions in mixed files: `common/utils.go` (`GenToken`, `JWTSecret`), `users/models.go` (`setPassword`, `checkPassword`), `users/routers.go` (`UsersRegistration`, `UsersLogin`, `UserUpdate`), and `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentDelete`). You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. `docs/flows/auth-session.md` and `docs/flows/article-ownership.md`: the states, transitions and invariants this area must keep.
++3. `docs/architecture/security.md`: trust boundaries, secrets and rules.
++4. `docs/architecture/gaps.md` (G1, G3, G4, G5, G9 touch this area): a known gap isn't a new finding; say whether the change worsens or fixes it.
++5. `docs/decisions/`, if it exists: an exception recorded there is not a finding.
++
++Then read the changed code and the code that calls it.
++
++## Checklist
++
++- Are passwords hashed only with bcrypt through `setPassword`, never stored or compared in plain text, and never logged?
++- Is the 72-byte bcrypt input limit considered when password rules change?
++- Does every new write route sit after `AuthMiddleware(true)` in `hello.go`, and does the handler read the user from the context instead of from the request body?
++- Does each handler that changes or deletes an owned resource compare the record's `AuthorID` to the current user before any change, with a 403 on a mismatch? Is there a test for the non-owner path?
++- Is any new id-based lookup (`:slug`, `:id`, `:username`) of a user-owned resource scoped to its owner, or guarded by that comparison (no IDOR)?
++- Does token verification still pin the HMAC signing method and check `exp`? Is the `id` claim type-checked rather than blindly asserted?
++- Is the JWT secret kept out of new code, logs, docs and tests, and not copied elsewhere? Does a change to `JWTSecret` move toward environment config (G4), not away?
++- Do tokens still expire (`exp` set in `GenToken`)? Does the change avoid long-lived or non-expiring tokens?
++- Is a token ever accepted from a new place, or logged? Does the change avoid widening the `access_token` query path (G9)?
++- Do login responses stay identical for an unknown email and a wrong password (no account enumeration)?
++- Does any random value for a secret or token come from `crypto/rand` (`common.RandString`), not `math/rand`?
++- Do error responses avoid leaking secrets, hashes or driver details?
++- Is there no home-made crypto or JWT parsing outside `golang-jwt/jwt/v5`?
++- Does every invariant in `docs/flows/auth-session.md` and `docs/flows/article-ownership.md` still hold after the change?
++- Is each new transition listed in the flow docs, or does the change update them?
++- Do the tests cover the new behaviour, including the forbidden path, expired and tampered tokens, and duplicate registration?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: articles/routers.go:210: the new handler deletes by slug without comparing AuthorID to the current user, so any logged-in user can delete another's article. Add the owner check before the delete and a 403 test.
++2. non-blocking: users/middlewares.go:71: the id claim is asserted without checking its type (gap G5). Check it and return 401.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..6310153
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1,15 @@
++{
++  "permissions": {
++    "ask": [
++      "Edit(/users/middlewares.go)"
++    ],
++    "deny": [
++      "Read(/.env)",
++      "Edit(/.env)",
++      "Read(/.env.local)",
++      "Edit(/.env.local)",
++      "Read(/.env.*.local)",
++      "Edit(/.env.*.local)"
++    ]
++  }
++}
+diff --git a/AGENTS.md b/AGENTS.md
+index 61e4f6d..94af7c9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -112,3 +112,78 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
+ - JWT secret is defined in `common/utils.go` - do not expose in production
+ - Always validate user input using validator tags
+ - Use parameterized queries (GORM handles this automatically)
++
++<!-- housekeeper:start -->
++## housekeeper
++
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++
++### Rules
++
++- Search before adding: name the existing code you reuse, or say why there's none.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows (`articles` → `users` → `common`).
++- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
++- Keep one rule in one place, but don't merge code that only looks alike.
++- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
++- Handlers parse, call model functions and serialize; new business rules go in model functions, not handlers.
++- Check every GORM `.Error`, and return errors instead of printing or ignoring them.
++- Before editing a sensitive area, run its reviewer on the plan.
++- Run the checks before saying a change is done. Update the docs in the same change when structure, shared code or flows change.
++- Comments say why, not what. No commented-out code.
++
++### Map
++
++- Existing docs: `readme.md` (setup and API overview), `BACKEND_INSTRUCTIONS.md`, `.github/SETUP.md` (CI setup).
++- `docs/architecture/overview.md`: what the system is, its component, the main data flow, and "Where things live".
++- `docs/architecture/api.md`: layers, allowed dependencies and conventions of the API.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
++- `docs/architecture/gaps.md`: known debt. Add to it; don't fix out of scope.
++- `docs/flows/auth-session.md`, `docs/flows/article-ownership.md`: states and invariants of the login session and of ownership checks.
++- `docs/conventions/`: idioms for each technology in the stack, plus `principles.md` and `backend-service.md`.
++- `.claude/agents/auth-reviewer.md`: reviews plans and diffs that touch auth.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component doc, gaps and decisions.
++
++### Reuse map
++
++- `common.NewError`, `NewErrorMessage`, `NewValidatorError` (`common/utils.go`): every error response. Use them for any new error.
++- `common.Bind` (`common/utils.go`): bind a body without an automatic 400.
++- `common.Nullable` (`common/nullable.go`): update fields that distinguish omitted, null and set.
++- `users.AuthMiddleware`, `users.UpdateContextUserModel` (`users/middlewares.go`): authenticate a route group, load the current user.
++- `users.FindOneUser`, `users.SaveOne` (`users/models.go`): user lookup and save.
++- `articles.FindOneArticle`, `GetArticleUserModel` (`articles/models.go`): article and author lookups.
++- `common.TestDBInit`, `common.TestDBFree` (`common/database.go`): test database lifecycle for every test.
++- The owner check (`AuthorID != current user`) is repeated in `articles/routers.go` (`ArticleUpdate` is the best copy): a new owner check extracts one helper instead of copying it.
++
++Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
++
++### Stack
++
++- `go 1.21` (go.mod): `docs/conventions/go.md`
++- `gin 1.10`: `docs/conventions/go-http.md`
++- `gorm 1.25` with SQLite: `docs/conventions/gorm.md`
++- Backend service layering: `docs/conventions/backend-service.md`
++- `golang-jwt v5`, `go-playground/validator v10`: no conventions file.
++
++### Sensitive areas
++
++- `auth`: `users/middlewares.go`; functions `common/utils.go:GenToken`, `common/utils.go:JWTSecret`, `users/models.go:setPassword`, `users/models.go:checkPassword`, `users/routers.go:UsersRegistration`, `users/routers.go:UsersLogin`, `users/routers.go:UserUpdate`, `articles/routers.go:ArticleUpdate`, `articles/routers.go:ArticleDelete`, `articles/routers.go:ArticleCommentDelete`. Reviewer `auth-reviewer`; flows `docs/flows/auth-session.md`, `docs/flows/article-ownership.md`.
++
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to `users/middlewares.go` also asks first.
++
++### Checks
++
++- `go build ./... && go vet ./...`
++- `bash scripts/gofmt.sh` (formatting), `go test ./...` (tests; `bash scripts/coverage.sh` for coverage)
++- `golangci-lint run` (uses `.golangci.yml`; CI runs v1.61)
++- No pre-commit config, git hook or CI step was added by setup: run these by hand.
++
++### Skills
++
++- Planning, writing or changing code: load `clean-work`.
++- Changing a sensitive area, or an edit was refused: load `clean-safeguard`.
++- Reviewing or cleaning up existing code: load `clean-audit`.
++- A technology or version with no conventions file: load `clean-research`.
++- The stack or structure changed, or setup needs re-running: load `clean-init`.
++<!-- housekeeper:end -->
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..43c994c
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1 @@
++@AGENTS.md
+diff --git a/docs/architecture/api.md b/docs/architecture/api.md
+new file mode 100644
+index 0000000..5ec8632
+--- /dev/null
++++ b/docs/architecture/api.md
+@@ -0,0 +1,38 @@
++# API
++
++The one HTTP component: routing, JWT auth, validation, GORM models and response serializers for the RealWorld spec. It is a monolith organised by feature (`users`, `articles`), with shared code in `common`. It has no service layer.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| Wiring | `hello.go` | Engine, route groups, middleware order, `Migrate`, port from `PORT` | all packages |
++| Transport | `users/routers.go`, `articles/routers.go` | Route registration and handlers | same package's models, validators and serializers; `common`; `users` (from `articles`) |
++| Validation | `*/validators.go` | Request structs with `binding` tags, plus `Bind` into a model | `common` |
++| Persistence | `*/models.go`, `common/database.go` | GORM models, active-record queries, follow and favorite relations | `common` |
++| Serialization | `*/serializers.go` | Response shapes (they read the current user from the context) | same package's models |
++| Shared | `common/` | DB handle, errors, JWT, `Nullable`, test helpers | nothing in this repo |
++
++Never:
++- `common` imports `users` or `articles`.
++- `users` imports `articles`.
++- A handler calls `gorm` directly: queries live in `models.go` functions.
++
++Enforced by: nothing. Handler and model share a package, so depguard can't separate them. Review and `architecture-reviewer` hold the line.
++
++## Conventions
++
++- **Thin CRUD may call model functions directly.** There is no service layer and the models own the queries. A handler that only delegates to one model function is fine. Business rules in a handler are debt (see gaps G1).
++- Errors are `common.CommonError`, `{"errors": {"<field>": ["<message>"]}}`. Statuses: 422 for validation and DB write errors, 401 for credentials and token, 403 for non-owners, 404 for missing records, 409 for duplicates.
++- Update bodies use `common.Nullable` fields, and a handler applies only fields with `Set`.
++- Route registration lists each path with and without a trailing slash, and `RedirectTrailingSlash` is off.
++- The current user is `c.MustGet("my_user_model").(users.UserModel)`; `ID == 0` means anonymous. Auth is applied by route group order in `hello.go`: anonymous routes come before `AuthMiddleware(true)`.
++- Naming follows the existing style (`snake_case` locals in older code, `interface{}`); keep it for consistency and don't mix (gap G7).
++- Tests sit in `unit_test.go` beside each package and use `common.TestDBInit`.
++
++## Idioms
++
++- Go idioms: see [docs/conventions/go.md](../conventions/go.md)
++- Gin handlers and context: see [docs/conventions/go-http.md](../conventions/go-http.md#llm-anti-patterns)
++- GORM queries, `Save` vs `Updates`, preloads and transactions: see [docs/conventions/gorm.md](../conventions/gorm.md)
++- Layering rules and thin-CRUD relax: see [docs/conventions/backend-service.md](../conventions/backend-service.md#relax)
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+new file mode 100644
+index 0000000..be685f7
+--- /dev/null
++++ b/docs/architecture/gaps.md
+@@ -0,0 +1,82 @@
++# Gaps
++
++Known debt and planned changes. One entry per gap.
++
++- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
++- Delete the entry in the change that fixes it.
++- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
++- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
++
++Next id: G10
++
++### G1: Business rules live in handlers
++
++- **Where:** `articles/routers.go` (`ArticleCreate` slug-retry loop, `ArticleUpdate` and `ArticleDelete` ownership checks, comment delete), `users/routers.go` (`UserUpdate` field merging)
++- **What's wrong:** rules and multi-step orchestration sit in the transport layer, so they can't be tested without HTTP and the next endpoint copies them.
++- **Suggested change:** move each rule into a model function (or a service function) that handlers call. New code follows this.
++- **Area or risk:** auth (ownership checks)
++- **Found:** 2026-12-27, setup
++
++### G2: Serializers query the database
++
++- **Where:** `users/serializers.go` (`isFollowing`), `articles/serializers.go` (`isFavoriteBy`, `GetArticleUserModel`)
++- **What's wrong:** each serialized item runs its own queries (N+1 on lists), and serializers take a `*gin.Context`.
++- **Suggested change:** load the follow and favorite state in the query (`Preload` or `Joins`) and pass plain values to the serializer.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G3: Gin context values reach the model layer
++
++- **Where:** `articles/routers.go`, `users/routers.go` (`c.MustGet("my_user_model").(users.UserModel)`), `users/middlewares.go` (`UpdateContextUserModel`)
++- **What's wrong:** an untyped context key with a panicking type assertion; the model is stored by value in the context.
++- **Suggested change:** a typed accessor for the current user, and pass the user as an argument below the handler.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G4: Hard-coded JWT secret and scattered config reads
++
++- **Where:** `common/utils.go` (`JWTSecret`), `hello.go` (`PORT`), `common/database.go` (`DB_PATH`, `TEST_DB_PATH`)
++- **What's wrong:** the signing secret is committed in source. Config is read with `os.Getenv` in several places with ad-hoc defaults instead of one typed object loaded at startup.
++- **Suggested change:** one config struct loaded in `main`, with the JWT secret from the environment and a failure on a missing value.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G5: Errors are dropped or crash
++
++- **Where:** `common/utils.go` (`GenToken` returns `""` on a signing error), `hello.go` (`Migrate` ignores `AutoMigrate` errors), `common/database.go` (`Init` prints the open error then calls `db.DB()` on a possibly nil handle), `users/middlewares.go` (`claims["id"].(float64)` is unchecked and can panic), `articles/routers.go` (`ArticleFeed` uses `AbortWithError` with a string)
++- **What's wrong:** failures are hidden or panic instead of being returned and handled once.
++- **Suggested change:** return errors from `GenToken`, `Migrate` and `Init`, check the claim type, and respond with `common.NewError`.
++- **Area or risk:** auth for `GenToken` and the middleware; low risk otherwise
++- **Found:** 2026-12-27, setup
++
++### G6: Global database handle
++
++- **Where:** `common/database.go` (`var DB`, `GetDB`), used in every `models.go` and `users/middlewares.go`
++- **What's wrong:** a package-level handle means collaborators aren't injected and tests swap it globally.
++- **Suggested change:** hand the `*gorm.DB` to models and handlers as a dependency. Do this project-wide through `clean-audit`, not per feature.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G7: Style inconsistencies kept for consistency
++
++- **Where:** whole repo (`interface{}` instead of `any`, `snake_case` locals such as `my_user_id`, the `common` package name, `AutoMigrate` rather than versioned migrations)
++- **What's wrong:** these differ from the go pack. They are consistent across the codebase, so new code keeps the project's style until a project-wide change.
++- **Suggested change:** change them together through `clean-audit`, not one feature at a time.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G8: Server has no timeouts or graceful shutdown
++
++- **Where:** `hello.go` (`r.Run`)
++- **What's wrong:** `r.Run` uses an `http.Server` with no `ReadHeaderTimeout`, and the process doesn't drain on SIGTERM before the DB closes.
++- **Suggested change:** build an `http.Server` with timeouts and shut it down on a signal, as in `docs/conventions/go-http.md`.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G9: Token accepted from a query parameter
++
++- **Where:** `users/middlewares.go` (`extractToken`, `access_token`)
++- **What's wrong:** tokens in URLs end up in access logs and browser history.
++- **Suggested change:** accept the header only, unless the API spec needs the query form.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+new file mode 100644
+index 0000000..5eb002e
+--- /dev/null
++++ b/docs/architecture/overview.md
+@@ -0,0 +1,41 @@
++# golang-gin-realworld-example-app: architecture overview
++
++A RealWorld ("Conduit") backend: a JSON REST API for users, profiles, articles, comments, favorites and tags, built with Gin and GORM on SQLite. It runs as one process (`go run hello.go`) and is checked against the RealWorld API spec by the hurl and bruno suites. Existing docs: [readme.md](../../readme.md), [BACKEND_INSTRUCTIONS.md](../../BACKEND_INSTRUCTIONS.md) and [.github/SETUP.md](../../.github/SETUP.md).
++
++## Components
++
++| Component | Path | What it does | Doc |
++|---|---|---|---|
++| `api` | `hello.go`, `users/`, `articles/`, `common/` | The whole HTTP API: routing, auth, validation, models, serializers | [api.md](api.md) |
++
++Packages inside `api` depend in one direction:
++- `articles` imports `users` and `common`.
++- `users` imports `common`.
++- `common` imports neither. `hello.go` wires all three.
++
++## Main data flow
++
++1. A request reaches the Gin engine and group routes in `hello.go`.
++2. `users.AuthMiddleware` reads the `Token` header (or `access_token` query), verifies the JWT and puts `my_user_id` and `my_user_model` in the Gin context.
++3. A handler in `routers.go` binds the body through a validator (`validators.go`, `common.Bind`).
++4. The handler calls model functions in `models.go` (GORM queries through `common.GetDB()`).
++5. A serializer in `serializers.go` shapes the response. Errors use `common.CommonError` (`{"errors": {...}}`).
++
++Critical flows: [auth-session](../flows/auth-session.md), [article-ownership](../flows/article-ownership.md).
++
++## Where things live
++
++| What | Path | Use it for |
++|---|---|---|
++| `common.NewError`, `NewErrorMessage`, `NewValidatorError`, `CommonError.MarkInvalidFields` | `common/utils.go` | Every error response, in the RealWorld `errors` shape |
++| `common.Bind` | `common/utils.go` | Binding a request body without an automatic 400 |
++| `common.Nullable[T]` | `common/nullable.go` | Update fields that distinguish omitted, null and set |
++| `common.GenToken`, `common.JWTSecret` | `common/utils.go` | Issuing JWTs (sensitive; see auth reviewer) |
++| `common.GetDB`, `common.Init`, `common.TestDBInit`, `common.TestDBFree` | `common/database.go` | The shared DB handle and test DB lifecycle |
++| `common.RandString`, `common.RandInt` | `common/utils.go` | Crypto-random strings and ints |
++| `users.AuthMiddleware(auto401)`, `users.UpdateContextUserModel` | `users/middlewares.go` | Authenticating a route group; loading the current user |
++| `users.FindOneUser`, `users.SaveOne` | `users/models.go` | User lookup and save (`SaveOne` saves any model) |
++| `UserModel.following`, `unFollowing`, `isFollowing` | `users/models.go` | Follow relations |
++| `articles.FindOneArticle`, `FindManyArticle`, `GetArticleUserModel`, `makeUniqueSlug` | `articles/models.go` | Article lookups and slugs |
++| `ArticleSerializer`, `ArticlesSerializer`, `CommentSerializer` | `articles/serializers.go` | Article and comment responses |
++| `common/test_helpers.go` | `common/test_helpers.go` | Shared test helpers |
+diff --git a/docs/architecture/security.md b/docs/architecture/security.md
+new file mode 100644
+index 0000000..1aa9ecd
+--- /dev/null
++++ b/docs/architecture/security.md
+@@ -0,0 +1,31 @@
++# Security
++
++## Trust boundaries
++
++| Boundary | Where it enters | Validated in |
++|---|---|---|
++| JSON request bodies | every `POST`/`PUT` handler | `*/validators.go` (`binding` tags, `common.Bind`) |
++| `Authorization: Token <jwt>` header, `access_token` query parameter | all routes | `users/middlewares.go` (`AuthMiddleware`) |
++| Path and query params (`:slug`, `:username`, `limit`, `offset`, `tag`) | handlers | handler and `models.go` lookups |
++| Environment (`PORT`, `DB_PATH`) | `hello.go`, `common/database.go` | none |
++
++## Secrets
++
++- The JWT secret is a constant in `common/utils.go` (`JWTSecret`), not an environment variable. This is a known weakness (gap G4). Do not copy it into other files, logs or docs.
++- Passwords are stored only as bcrypt hashes (`UserModel.PasswordHash`, `setPassword`, `checkPassword`).
++- Never logged, printed or sent in error reports: passwords, hashes, tokens, the JWT secret.
++- Agents never read or change `.env`, `.env.local` or `.env.*.local`. `.env.example` is readable. Deny rules in `.claude/settings.json` enforce this.
++
++## Who may do what
++
++- Identity comes from the JWT (`id` claim, HS256, 24 hours), checked in `users/middlewares.go`.
++- Authorisation is by ownership, checked in the handlers: only the author may update or delete an article (`ArticleUpdate`, `ArticleDelete`), and only the comment's author may delete it. Anonymous callers get only read routes.
++- There are no roles or scopes.
++
++## Rules
++
++- Every write route sits after `AuthMiddleware(true)` in `hello.go`, and every handler that changes an owned resource checks the owner against `my_user_model`.
++- A token with a bad signature, a non-HMAC method or an expired `exp` is never accepted; handle claim parsing without panics.
++- Login answers `credentials: invalid` for both a missing user and a wrong password.
++- Error responses never carry driver errors or secrets beyond what the existing `database` error key already does (known gap).
++- No new endpoint takes an id and fetches by it without an owner check when the resource is user-owned.
+diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
+new file mode 100644
+index 0000000..c96dbd7
+--- /dev/null
++++ b/docs/architecture/testing.md
+@@ -0,0 +1,29 @@
++# Testing
++
++## Running tests
++
++- All: `go test ./...`
++- One package or test: `go test ./users -run TestName`
++- With coverage (as CI does): `bash scripts/coverage.sh`
++- API spec suites (hurl, bruno): `bash scripts/run-spec-tests.sh hurl` or `bash scripts/run-spec-tests.sh bruno`. They need the hurl or Bruno CLI installed.
++
++## What to test where
++
++| Kind | Path | Covers | Uses |
++|---|---|---|---|
++| Unit and handler | `users/unit_test.go`, `articles/unit_test.go`, `common/unit_test.go`, `common/nullable_test.go` | models, validators, serializers, handlers through Gin test requests | a real SQLite test DB |
++| API spec | `scripts/run-spec-tests.sh` (hurl and bruno suites) | the RealWorld contract against a running server | the real binary |
++
++- A new rule gets a unit test next to the code it lives in.
++- A bug fix starts with a test that fails without the fix.
++
++## Fixtures and helpers
++
++- `common.TestDBInit()` and `common.TestDBFree()` (`common/database.go`): create and remove the SQLite test DB (`./data/gorm_test.db`, or `TEST_DB_PATH`).
++- `common/test_helpers.go`: shared test helpers. Reuse before writing new ones.
++
++## What not to mock
++
++- The database: tests use real SQLite, since constraint errors (`ErrDuplicatedKey`) matter.
++- The Gin router and handlers: drive them with `httptest`.
++- Mock only at the edge the project owns; there are no external APIs today.
+diff --git a/docs/conventions/backend-service.md b/docs/conventions/backend-service.md
+new file mode 100644
+index 0000000..37e0886
+--- /dev/null
++++ b/docs/conventions/backend-service.md
+@@ -0,0 +1,141 @@
++<!-- housekeeper pack backend-service -->
++## Priorities
++
++- **Transport → service → repository.**
++  - The transport layer (router, controller, handler) parses input, calls one service function and serialises the result. It holds no business rules and no queries.
++  - The service holds business rules and orchestrates repositories and clients.
++  - The repository is the only layer that builds queries. It returns domain objects or rows, not HTTP responses.
++- **Inject collaborators.** Sessions, settings, HTTP clients and the current user come in through the framework's DI or constructor arguments. Nothing below the transport layer imports a global session or reads the environment.
++- **One unit of work per request or command.** The transaction opens and commits (or rolls back) in one place: the service or a unit-of-work wrapper. Repositories never commit. A request that fails halfway leaves no partial writes.
++- **Idempotent handlers.** Anything a client, queue or webhook can retry (create, charge, send) takes an idempotency key or a natural unique key, and the DB enforces it. Retrying returns the original result instead of repeating the side effect.
++- **Domain errors, mapped at the edge.** Services raise domain exceptions (`InvoiceNotFound`, `Overpayment`). One exception-handler table at the transport edge maps them to status codes. Services never raise HTTP errors.
++- **Long-lived clients.** HTTP, DB and cache clients are created once at startup (lifespan or app factory), reused, and closed on shutdown. Every outbound call has a timeout.
++- **Structured logging.** Log events with fields (`invoice_id`, `user_id`, `request_id`), not interpolated sentences. Never log secrets, tokens, passwords, full card or bank numbers, or whole request bodies.
++- **Config in one typed object.** Load and validate it once at startup, then inject it. Fail fast on missing values.
++
++## Structure
++
++- **Transport:** routers, controllers, handlers, RPC servicers, message consumers. Parses input, calls the application layer, shapes the response.
++- **Application/service:** use cases and business rules. Orchestrates persistence and integrations and owns the transaction.
++- **Domain:** entities, value objects and domain errors. Plain code with no framework or I/O imports.
++- **Persistence:** repositories, ORM models, queries and migrations. The only code that talks to the database.
++- **Integrations:** clients for other services, queues and third-party providers. Each wraps one external system behind the project's own types.
++- **Jobs:** scheduled tasks, workers and queue handlers. A job is another kind of transport: it calls the same application functions.
++
++Dependencies point inward. Transport and jobs call the application layer, which calls domain, persistence and integrations. Domain imports none of them; persistence and integrations never call back up.
++
++Finding them:
++- Start at the entry point (app factory, `main`, `Program.cs`) and follow one request from transport to the database.
++- Folder names vary (`api/`, `routes/`, `handlers/`, `services/`, `usecases/`, `repositories/`, `dal/`, `workers/`). Some projects group by feature, each feature folder holding its own layers.
++
++The code wins: if the project is organised differently, describe what it does. Lint and test rules that hold transport to this are in Enforcing the structure, below.
++
++## Enforcing the structure
++
++One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and Spring (spring-boot) packs carry their own rule.
++
++**C#: ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in an xUnit test class run by the csharp pack's `dotnet-test` hook. `FreezingArchRule` writes existing violations to `FrozenRules.json` on the first run; commit it, because a missing store accepts everything.
++
++```csharp
++static readonly Architecture Arch = new ArchLoader().LoadAssemblies(typeof(Program).Assembly).Build();
++static readonly IObjectProvider<IType> Transport = Types().That().HaveNameEndingWith("Controller")
++    .Or().HaveNameEndingWith("Endpoints").Or().ResideInNamespaceMatching(@"\.(Controllers|Endpoints)(\.|$)").As("transport");
++static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: true).That()
++    .ResideInNamespaceOrBelow("Microsoft.EntityFrameworkCore").Or().ResideInNamespaceOrBelow("Dapper")
++    .Or().ResideInNamespaceOrBelow("System.Data") // add your driver's root namespace
++    .Or().ResideInNamespaceMatching(@"\.(Data|Persistence|Repositories)(\.|$)")
++    .Or().HaveNameMatching(@"(DbContext|Repository)(`\d+)?$")
++    .Or().AreAssignableTo(Types(true).That().HaveFullName("Microsoft.EntityFrameworkCore.DbContext")).As("persistence");
++
++[Fact] public void Transport_does_not_touch_persistence() => FreezingArchRule.Freeze(
++    Types().That().Are(Transport).Should().NotDependOnAny(Persistence),
++    "../../../ArchUnitNET/Storage/FrozenRules.json").Check(Arch);
++```
++
++- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form. To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
++- Keep `Program.cs` to wiring: a minimal-API lambda there belongs to `Program`, which no rule covers.
++
++**JVM without Spring: ArchUnit**, in the java pack's `ArchitectureTest` class and `archunit` hook, next to its core rule. `..persistence..` also matches `jakarta.persistence` (`EntityManager`). `..mapper..` is for MyBatis mappers: if it holds MapStruct DTO mappers, which transport may use, remove it and rely on `org.apache.ibatis..`.
++
++```java
++static final String[] TRANSPORT = {"..web..", "..controller..", "..rest.."};
++static final String[] PERSISTENCE = {"..repository..", "..persistence..", "org.hibernate..", "java.sql..", "javax.sql..",
++    "org.jooq..", "org.jdbi..", "org.mybatis..", "org.apache.ibatis..", "..mapper..", "org.springframework.jdbc.."};
++@ArchTest static final ArchRule transport_does_not_touch_persistence = FreezingArchRule.freeze(
++    noClasses().that().resideInAnyPackage(TRANSPORT).should().dependOnClassesThat().resideInAnyPackage(PERSISTENCE)
++        .because("transport calls services; only repositories touch persistence"));
++```
++
++**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues. Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
++
++```yaml
++linters:
++  settings:
++    depguard:
++      rules:
++        transport: # the only rule whose files cover handler packages
++          list-mode: lax
++          files: ["**/internal/handler/**", "**/internal/handlers/**", "**/internal/grpc/**", "!$test"]
++          deny:
++            - { pkg: "database/sql", desc: &p "transport calls services; only stores reach persistence" }
++            - { pkg: "github.com/jackc/pgx", desc: *p }
++            - { pkg: "github.com/lib/pq", desc: *p }
++            - { pkg: "github.com/go-sql-driver/mysql", desc: *p }
++            - { pkg: "github.com/jmoiron/sqlx", desc: *p }
++            - { pkg: "gorm.io/", desc: *p }
++            - { pkg: "entgo.io/", desc: *p }
++            - { pkg: "go.mongodb.org/mongo-driver", desc: *p }   # add the project's other drivers
++            - { pkg: "example.com/app/internal/store$", desc: *p }
++            - { pkg: "example.com/app/internal/store/", desc: *p }
++```
++
++**TypeScript: `no-restricted-imports`**, one more object in the typescript pack's ESLint config. Framework packs add to `TRANSPORT_FORBIDDEN` and `files` rather than adding an object: options don't merge, so a second object for the same files replaces this one. Existing violations go in `eslint-suppressions.json`.
++
++```js
++const TRANSPORT_FORBIDDEN = [
++  "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**", "pg", "mysql2", "mongoose", "typeorm", "knex",
++];
++{ files: ["src/routes/**", "src/controllers/**", "src/**/*.controller.{ts,js}"],
++  rules: { "no-restricted-imports": ["error", { patterns: [{ group: TRANSPORT_FORBIDDEN, allowTypeImports: true,
++    message: "Transport calls services; only repositories touch persistence." }] }] } },
++```
++
++- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.
++
++## Relax
++
++- **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call that repository function directly. The handler still never calls the session, the ORM's query API or SQL itself: a query written inline in a handler is placement debt, not thin CRUD. Record this in the component doc so reviewers don't flag it, and add the service when the first rule shows up.
++- **Services may own data access** when the project has no repository layer and its services consistently query the ORM. Keep the queries in the service (never in transport), and don't add a repository module for one feature: a single repository next to services that don't use one is less consistent, not cleaner. Introduce the layer project-wide, through `clean-audit`, if it's wanted.
++- **No ports and adapters for a single database.** The repository *is* the abstraction. Don't add a `Repository` interface plus `SqlRepository` implementation, or a hexagonal `ports/` tree, unless there are really two backends.
++- **No generic `BaseRepository[T]`** with ten methods when each repository needs two. Write the queries the service calls.
++- **No CQRS, event bus or mediator** in a service with one database and one deployable.
++- **Internal helpers** called only by validated code don't re-validate their inputs.
++
++## LLM anti-patterns
++
++- **Business logic and SQL in handlers.** The route function fetches rows, checks balances, computes totals, writes and commits. Every rule becomes untestable without HTTP, and the next endpoint copies it.
++
++  ```python
++  # Before: everything in the route
++  @router.post("/invoices/{id}/pay")
++  def pay(id: int, amount: float):
++      row = session.execute(text(f"SELECT ... WHERE id = {id}")).fetchone()
++      if row is None: raise HTTPException(404)
++      ...
++      session.commit()
++
++  # After: the route is transport only
++  @router.post("/invoices/{invoice_id}/payments", response_model=PaymentRead)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)  # body carries amount, currency, idempotency_key
++  ```
++
++- **A new client per call.** `httpx.Client()`, `create_engine()` or `boto3.client()` inside a function body throws away connection pooling. They also leak sockets under load.
++- **Catch-all swallowing.** `except Exception: log; return {"ok": False}` (or a 200) hides bugs and breaks transactions. Catch the specific error you can handle. Let the rest reach the global handler, which logs it and returns 500.
++- **Scattered `os.environ` / `os.getenv`.** Config reads with ad-hoc defaults inside services and repositories. Missing values surface at 3 a.m. instead of at startup, and tests can't override them.
++- **Commit-per-repository-call.** Each `repo.save()` commits, so a multi-step operation can't roll back.
++- **Returning ORM rows or dicts straight from handlers.** This leaks internal columns and couples the API contract to the table layout. Return explicit response schemas.
++- **Retry loops with no idempotency.** The model wraps a charge or an email send in `for attempt in range(3)`.
++- **Validation duplicated in every layer** instead of once at the boundary, plus invariants enforced in the DB.
+diff --git a/docs/conventions/go-http.md b/docs/conventions/go-http.md
+new file mode 100644
+index 0000000..d130044
+--- /dev/null
++++ b/docs/conventions/go-http.md
+@@ -0,0 +1,79 @@
++<!-- housekeeper pack go-http, versions ">=5 <6", checked 2026-12-20 -->
++## Idioms
++
++- **Use the router the module already requires.** Check `go.mod`: chi v5 keeps plain `http.Handler`s, gin and echo have their own context types. Echo v5 changed the handler signature to `func(c *echo.Context) error` (v4: `echo.Context`, an interface). Don't add a router to a service that has none.
++- **No router: `net/http.ServeMux` (Go 1.22+)** has methods and wildcards, which covers most services:
++
++  ```go
++  mux := http.NewServeMux()
++  mux.HandleFunc("GET /invoices/{id}", h.getInvoice) // id := r.PathValue("id")
++  mux.HandleFunc("POST /invoices", h.createInvoice)  // GET also matches HEAD
++  mux.HandleFunc("GET /static/", h.static)           // trailing slash: prefix match; "/{$}" matches "/" only
++  ```
++
++  The most specific pattern wins, and two patterns that overlap with neither more specific panic at registration. A wrong method gets a `405` with an `Allow` header. Reach for chi when you need route groups with their own middleware stacks or sub-router mounting.
++- **A handler is decode → call one service method → encode.** It parses path, query and body into a request struct, validates the shape, calls the service with `r.Context()` and maps the result or the error to a response. One `writeError(w, err)` maps domain errors with `errors.Is`/`errors.AsType` to status codes, so handlers don't each grow a `switch`.
++- **Handlers are methods on a struct holding their dependencies** (`type InvoiceHandler struct{ billing *billing.Service }`), wired in `main` or a `routes.go`. No package-level `var db *sql.DB`.
++- **Middleware for cross-cutting concerns:** request IDs, logging, auth, panic recovery, timeouts, CORS and CSRF (`http.CrossOriginProtection`, 1.25). Use the `func(http.Handler) http.Handler` shape, which works with `ServeMux` and chi. Order matters: recovery and request ID outermost, auth before the routes that need it.
++- **Request-scoped values via context, sparingly:** the authenticated principal, the request ID, a trace span. Use an unexported key type with typed accessors (`auth.UserFrom(ctx)`). Dependencies (DB, logger, config) are struct fields, never context values.
++- **`http.ListenAndServe(addr, mux)` has no timeouts.** Build an `http.Server` with at least `ReadHeaderTimeout`.
++- **Graceful shutdown:** `signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)`, run `srv.ListenAndServe()` in a goroutine, and after `<-ctx.Done()` call `srv.Shutdown` with its own timeout context. `ListenAndServe` returns `http.ErrServerClosed` on shutdown, which is not a failure. Close the DB pool after `Shutdown` returns.
++
++## LLM anti-patterns
++
++- **Fat handlers:** SQL, transactions, pricing rules and outbound calls inside `func(w, r)`; the service layer exists but the handler bypasses it with `h.db`.
++- **Missing `return` after writing an error:** `http.Error(w, ...)` and then falling through to `w.WriteHeader(200)` or a second encode (`superfluous response.WriteHeader call`).
++- **Headers after the body:** `w.Header().Set` or `w.WriteHeader` after `w.Write`/`json.NewEncoder(w).Encode`, where they are ignored.
++- **Router context leaking downward:**
++  - `*gin.Context`, `*echo.Context` or `http.ResponseWriter`/`*http.Request` passed into services. Pass `c.Request.Context()` (gin), `c.Request().Context()` (echo) or `r.Context()` plus plain arguments.
++  - `*gin.Context` used in a goroutine: gin reuses it after the handler returns; use `c.Copy()` or extract the values first.
++- **Goroutines that outlive the request** with `r.Context()` (cancelled once the handler returns) or with no owner at all. Hand the work to a queue or a worker the server owns and shuts down.
++- **Error leakage:** `http.Error(w, err.Error(), 500)` sends driver and SQL messages to clients. Log the error with the request ID and send a generic message.
++- **`json.NewDecoder(r.Body).Decode(&v)`** with no size cap and no check for trailing data, plus `DisallowUnknownFields` sprinkled on some endpoints and not others. Use one decode helper.
++- **Third-party routers added** to a Go 1.22+ service whose routes `ServeMux` handles, or `gorilla/mux` in new code.
++- **Middleware that does business work** (loading the invoice, checking its balance) instead of only auth, limits and context values.
++
++## When not to
++
++- A health check or a static redirect may live inside `routes.go` with no service behind it.
++- `ServeMux` lacks route groups and per-group middleware. If the service already uses chi, gin or echo, follow it; don't migrate as a drive-by.
++- A thin CRUD endpoint may call one store method directly if it is listed in the component doc's Conventions (see backend-service's Relax), but never `database/sql`, GORM or other query calls in the handler. Then add its handler directory to the backend-service pack's `transport` rule `files` as a negated glob, in the same PR.
++- Services without HTTP (consumers, CLIs) skip this pack's rules but keep the go pack's.
++
++## Checks
++
++Layering runs in the go pack's `golangci-lint` hook; add no second hook:
++
++```yaml
++  - repo: https://github.com/golangci/golangci-lint
++    rev: v2.16.0
++    hooks:
++      - id: golangci-lint   # the go pack's hook
++```
++
++**Existing violations:** the hook's `--new-from-rev HEAD`, as in the go pack: only new imports that break the rule fail.
++
++- **Transport → persistence:** the backend-service pack's depguard `transport` rule already covers handler packages. Don't add a second rule for them.
++- **Services and stores → transport:** this pack adds one rule over a disjoint file set. It keeps routers and handler packages out of services and stores, so dependencies point inward. `net/http` isn't denied, because services may call other APIs with `http.Client`.
++
++```yaml
++# .golangci.yml: linters.settings.depguard.rules gets one more key, next to `transport`
++        core: # service and store packages; never list a handler directory here
++          list-mode: lax
++          files: ["**/internal/service/**", "**/internal/store/**", "!$test"]
++          deny:
++            - { pkg: "github.com/go-chi/chi", desc: &r "services and stores take plain arguments, not routers" }
++            - { pkg: "github.com/gin-gonic/gin", desc: *r }
++            - { pkg: "github.com/labstack/echo", desc: *r }
++            - { pkg: "example.com/app/internal/handler$", desc: &i "dependencies point inward: handlers import services, never back" }
++            - { pkg: "example.com/app/internal/handler/", desc: *i }
++            - { pkg: "example.com/app/internal/handlers$", desc: *i }
++            - { pkg: "example.com/app/internal/handlers/", desc: *i }
++            - { pkg: "example.com/app/internal/grpc$", desc: *i }
++            - { pkg: "example.com/app/internal/grpc/", desc: *i }
++```
++
++- `transport` lists handler directories (`handler`, `handlers`, `grpc`), and `core` lists service and store directories. Keep them disjoint: depguard checks a file against every rule whose globs match it, so a file in both would also be held to the other layer's deny list. Use directory globs only; a suffix glob such as `**/*_handler.go` would also match files inside `internal/service/`.
++- Rename the directories and `example.com/app` to the project's. A project that groups by feature (`internal/invoice/handler.go`, `internal/invoice/store.go`) can't separate layers by directory. Split each feature into `handler`/`store` subpackages first, or skip the rule and rely on review.
++
++Freshness tracks chi only (`upstream: go:github.com/go-chi/chi/v5`, `versions` is chi's range). Re-check the gin and echo idioms by hand when you bump `checked`.
+diff --git a/docs/conventions/go.md b/docs/conventions/go.md
+new file mode 100644
+index 0000000..22c6f45
+--- /dev/null
++++ b/docs/conventions/go.md
+@@ -0,0 +1,106 @@
++<!-- housekeeper pack go, versions ">=1.22", checked 2026-12-20 -->
++## Idioms
++
++- **Write to the module's `go` line.** Read `go` (and `toolchain`) in `go.mod` first, and use no feature above it:
++
++  | `go` line | Worth using |
++  |---|---|
++  | 1.22 | per-iteration loop variables (no `v := v`), `for i := range n`, method and wildcard `ServeMux` patterns |
++  | 1.23 | range-over-func iterators (`iter.Seq`, `slices.Collect`, `maps.Keys`) |
++  | 1.24 | generic type aliases, `t.Context()`, `for b.Loop()`, the `omitzero` JSON tag, `tool` directives in `go.mod` (no `tools.go`) |
++  | 1.25 | `wg.Go(func() { ... })`, `testing/synctest` |
++  | 1.26 | `new(expr)` (`Age: new(yearsSince(born))`), `errors.AsType[*NotFoundError](err)`, `go fix ./...` modernizers |
++  | 1.27 | generic methods (they can't implement interface methods), `encoding/json/v2`, the `goroutineleak` pprof profile |
++
++  Only 1.26 and 1.27 get security fixes; 1.25 left support in August 2026.
++- **Accept interfaces, return structs.** Constructors return the concrete type (`func NewStore(db *sql.DB) *Store`). The package that *uses* a dependency declares the small interface it needs, next to the code that calls it:
++
++  ```go
++  // package billing (the consumer)
++  type invoiceCounter interface {
++  	Count(ctx context.Context, customerID string) (int, error)
++  }
++  func NewService(invoices invoiceCounter) *Service { ... }
++  ```
++
++  `*store.Invoices` satisfies it implicitly; the store package never imports or names it. Tests pass a fake struct, not a generated mock of a 12-method interface.
++- **Errors are values; add context once per layer.** `return fmt.Errorf("load invoice %s: %w", id, err)`: lowercase, no "failed to", no trailing punctuation. Check with `errors.Is(err, ErrNotFound)` and `errors.AsType[*ValidationError](err)` (1.26; `errors.As` before). Declare sentinels as `var ErrNotFound = errors.New("invoice not found")` and error types for errors that carry data. Handle an error once: log it *or* return it.
++- **`%w` makes the wrapped error part of your API.** Callers may now `errors.Is` against it. Use `%v` deliberately when the cause is an implementation detail (a driver error behind a store). errorlint flags every `%v` of an error, so mark the deliberate ones: `//nolint:errorlint // driver errors are not part of the store's API`. The reason is required, and `nolintlint` rejects the comment without it. Wrap the error value whose type implements `error`, not a pointer to it: with `go 1.27`, vet flags `%w` of `&e` when `E` implements `error` ("defeats errors.Is"), since type assertions and `errors.Is` checks for `E` then fail.
++- **`panic` is for programmer errors**: impossible states and `Must*` helpers called at init (`regexp.MustCompile` at package level). Everything a caller or user can cause returns an `error`.
++- **`ctx context.Context` is the first parameter** of every function that does I/O, blocks or calls something that does. Pass it down and don't store it in a struct. Use `context.TODO()` where a caller doesn't have one yet, never `nil`. `defer cancel()` right after `WithTimeout`/`WithCancel`. Work that must outlive the request gets `context.WithoutCancel(ctx)` (1.21), not `context.Background()`, so it keeps the request's values.
++- **Every goroutine has an owner and an exit.** Whoever starts it waits for it: `errgroup.WithContext` (with `g.SetLimit(n)` for bounded fan-out), `wg.Go` (1.25) or `wg.Add` before the `go` statement. A goroutine blocked on a send nobody will receive leaks forever. Give the channel a buffer for every sender, or `select` on `ctx.Done()` next to the send.
++- **Packages are named for what they provide.** Use `invoice`, `postgres`, `httpapi`, not `utils`, `common`, `helpers`, `models` or `types`. Names don't stutter: `invoice.Service`, not `invoice.InvoiceService`; `store.New`, not `store.NewStore`. Keep code that other modules shouldn't import under `internal/`.
++- **Generics remove real duplication**: one algorithm or container used with several types. A function called with one type stays concrete. Reach for `slices`, `maps` and `cmp` before writing a helper.
++
++## LLM anti-patterns
++
++- **Java-style interfaces on the producer side:** `type InvoiceService interface` beside `type invoiceServiceImpl struct`, with a constructor returning the interface. Also `IStore` names, one interface per struct and mockgen for everything.
++- **Error handling without information:**
++  - bare `return err` through five layers, so the log says `sql: no rows in result set` with no call site;
++  - `log.Printf(...); return err`, so the error is logged at every level;
++  - `err.Error() == "not found"` or `strings.Contains(err.Error(), ...)`;
++  - `err == ErrNotFound` on errors that may be wrapped;
++  - `fmt.Errorf("...: %v", err)` where callers need `errors.Is`;
++  - `errors.New(fmt.Sprintf(...))`.
++- **`panic(err)` or `log.Fatal`** outside `main` and init. `log.Fatal` exits without running deferred calls.
++- **Context misuse:**
++  - `ctx` stored in a struct field;
++  - `context.Background()` inside a request path, which drops cancellation and deadlines;
++  - `ctx` not first, or missing on a function that queries a database;
++  - `context.WithValue` carrying dependencies (the DB, a logger, config) or using a `string` key.
++- **Fire-and-forget goroutines:**
++  - `go send(email)` in a handler using `r.Context()`, which is cancelled once the handler returns;
++  - a worker loop with no stop signal;
++  - `time.Sleep` to "wait" for a goroutine;
++  - `wg.Add(1)` inside the goroutine (vet's `waitgroup` check).
++- **Pre-1.22 noise in new code:** `v := v` in loops, `interface{}` instead of `any`, `ioutil`, `sort.Slice` where `slices.SortFunc` fits, hand-written `contains`/`keys`/`min` helpers. `go fix ./...` (1.26) rewrites most of these.
++- **Generic abstractions with one caller:** `Repository[T any]` interfaces, `Map/Filter/Reduce` helper packages, type parameters on a function used with one type.
++- **Getters and Java naming:** `GetName()` for an exported field, `utils.go`, `constants.go`, `Manager`/`Helper` types, and `init()` that opens connections or reads files.
++
++## When not to
++
++- A producer-side interface is right when several implementations are the point (`io.Reader`, a plugin or driver contract, a library's extension point) or when a package deliberately exports only behaviour.
++- Return an error unwrapped when the wrapper adds nothing a caller or reader needs (a one-line forwarding method).
++- `panic` is fine for violated invariants inside a package that recovers at its boundary (parsers often do), and in tests.
++- On an older `go` line, keep its idioms: no `wg.Go` below 1.25, no `errors.AsType` below 1.26.
++- CLIs, libraries and workers without handler and store packages skip the domain pack's depguard layering rule; keep the rest of the config.
++
++## Checks
++
++golangci-lint v2, from its official pre-commit repo, plus `go vet` as a `repo: local` hook:
++
++```yaml
++# .pre-commit-config.yaml
++repos:
++  - repo: https://github.com/golangci/golangci-lint
++    rev: v2.16.0
++    hooks:
++      - id: golangci-lint   # runs `golangci-lint run --new-from-rev HEAD --fix`
++  - repo: local
++    hooks:
++      - id: go-vet
++        name: go vet
++        entry: go vet ./...
++        language: system
++        pass_filenames: false
++        types: [go]
++```
++
++**Existing violations:** golangci-lint's native new-issues mode. The `golangci-lint` hook passes `--new-from-rev HEAD`, so only issues in the uncommitted change fail; in CI, run `golangci-lint run --new-from-merge-base=origin/main` to check a whole branch the same way. Use the `golangci-lint-full` hook once the backlog is gone. `go vet` has none: add it once vet is clean, and until then the `govet` linter covers the same analyzers in new-issues mode.
++
++The `standard` linters plus `errorlint` (`==` on errors, non-wrapping verbs), `containedctx` (context in a struct) and `nolintlint` (every `//nolint` names its linter and gives a reason):
++
++```yaml
++# .golangci.yml, next to go.mod
++version: "2"
++linters:
++  default: standard # errcheck, govet, ineffassign, staticcheck, unused
++  enable: [errorlint, containedctx, nolintlint]
++  settings:
++    nolintlint: { require-explanation: true, require-specific: true }
++```
++
++- The hook uses `language: golang`, so pre-commit builds golangci-lint at `rev`. Keep `rev` in step with the version CI uses.
++- `--fix` rewrites files during the commit; review the diff it leaves before committing again.
++- `go vet` runs the full vet suite (`printf`, `copylocks`, `lostcancel`, `waitgroup`, `hostport`), and some checks follow the `go` line.
++- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one. Keep every depguard rule in this one `.golangci.yml`.
+diff --git a/docs/conventions/gorm.md b/docs/conventions/gorm.md
+new file mode 100644
+index 0000000..9096af3
+--- /dev/null
++++ b/docs/conventions/gorm.md
+@@ -0,0 +1,37 @@
++<!-- housekeeper pack gorm, versions ">=1.25 <2", checked 2026-12-27 -->
++Builds on [go.md](go.md). The sources are the unversioned official docs at gorm.io (last updated 2026-10-04); each claim was kept only where it holds for the v1.25 API (`TranslateError` and `ErrDuplicatedKey` exist in 1.25). Generics API claims (v1.30+) are left out.
++
++## Idioms
++
++- Check `.Error` on every finisher (`First`, `Create`, `Save`, `Updates`, `Delete`, `AutoMigrate`). Test not-found with `errors.Is(err, gorm.ErrRecordNotFound)`. ([error handling](https://gorm.io/docs/error_handling.html))
++- Set `TranslateError: true` in `gorm.Config`, then detect unique and foreign-key violations with `errors.Is(err, gorm.ErrDuplicatedKey)` and `gorm.ErrForeignKeyViolated`, not driver error strings or codes. ([error handling](https://gorm.io/docs/error_handling.html))
++- `Updates` with a struct skips zero values (`0`, `""`, `false`). Use a map or `Select(...)` to write a zero value on purpose. ([update](https://gorm.io/docs/update.html))
++- `Save` writes every field, and when no row matches the primary key it inserts, so it acts as an upsert. Use `Updates` when you mean to update an existing row. ([update](https://gorm.io/docs/update.html))
++- A struct in `Where` ignores zero-value fields. Use a map, or name the field (`Where(&User{Name: "a"}, "Age")`), when zero is a real filter. ([query](https://gorm.io/docs/query.html))
++- `First` orders by primary key and `Take` doesn't order; both return `ErrRecordNotFound` on no match. `Find` never returns it, so use `Limit(1).Find` only when "no row" isn't an error. ([query](https://gorm.io/docs/query.html))
++- `Preload` runs one extra query per association (`IN (...)`). `Joins` uses a single query and fits one-to-one associations. Load associations for a list once, not per row. ([preload](https://gorm.io/docs/preload.html))
++- Nested associations need explicit paths (`Preload("Orders.Items")`): `clause.Associations` loads one level only. ([preload](https://gorm.io/docs/preload.html))
++- Wrap multi-step writes in `db.Transaction(func(tx *gorm.DB) error {...})` and use `tx` inside, never the outer `db`. Return an error to roll back. ([transactions](https://gorm.io/docs/transactions.html))
++- Pass the request context with `db.WithContext(ctx)`. ([context](https://gorm.io/docs/context.html))
++- `AutoMigrate` returns an error and does not drop columns. On SQLite, GORM rebuilds the table for column changes, since `ALTER COLUMN` and `DROP COLUMN` are unsupported. ([migration](https://gorm.io/docs/migration.html))
++
++## LLM anti-patterns
++
++- **Unchecked results:** `db.Create(&m)` or `db.AutoMigrate(&m)` with the error dropped, then using `m` as if it saved. ([error handling](https://gorm.io/docs/error_handling.html))
++- **`Save` after a partial load** or on a struct whose key is unset, overwriting columns with zero values or inserting a new row. ([update](https://gorm.io/docs/update.html))
++- **`Delete(&Model{})` or `Updates` with no condition:** GORM refuses with `ErrMissingWhereClause`. Don't bypass it with `Where("1 = 1")` or `AllowGlobalUpdate` for a single-row operation. ([delete](https://gorm.io/docs/delete.html))
++- **Reusing a chained `*gorm.DB`:** conditions pile up across calls (`age > 10 AND age > 20`). Start a new chain from `db` per query, or use `Session(&gorm.Session{})`. ([method chaining](https://gorm.io/docs/method_chaining.html))
++- **Lookups inside a loop or serializer** (one query per row) instead of one `Preload` or `Joins`. ([preload](https://gorm.io/docs/preload.html))
++- **Write steps on `db` inside a `Transaction` closure,** which commit outside the transaction. ([transactions](https://gorm.io/docs/transactions.html))
++- **Checking for duplicates with a prior `First`** and treating that as the guarantee. The unique index is the guarantee, so keep a `ErrDuplicatedKey` branch on the write. ([error handling](https://gorm.io/docs/error_handling.html))
++
++## When not to
++
++- A struct `Where` is fine when every field is known non-zero. Plain `Save` is fine for a row just loaded in the same request, where you do want all fields written. ([update](https://gorm.io/docs/update.html))
++- `SkipDefaultTransaction: true` is a measured performance option, not a default, because it removes the implicit transaction around writes. ([transactions](https://gorm.io/docs/transactions.html))
++
++## Checks
++
++No GORM-specific linter. Use the project's golangci-lint with `errcheck` (in the go pack's standard set) to catch dropped `.Error` values. Use `go vet ./...` as in the go pack.
++
++**Existing violations:** changed files only, via `golangci-lint run --new-from-rev HEAD`.
+diff --git a/docs/conventions/principles.md b/docs/conventions/principles.md
+new file mode 100644
+index 0000000..42fba0c
+--- /dev/null
++++ b/docs/conventions/principles.md
+@@ -0,0 +1,44 @@
++<!-- housekeeper pack principles -->
++## Principles
++
++Each line is what the principle asks of a diff. The limits are under `When not to`.
++
++- **KISS:** pick the most direct design that handles the cases that actually exist. A reader should follow the control flow without jumping across files.
++- **DRY:** one *rule* in one place. A tax rate, a status transition or a permission check lives in a single function. Similar-looking code is not a rule.
++- **YAGNI:** build for the current task. No flags, plugin hooks, config keys or parameters for callers that don't exist yet.
++- **SOLID:**
++  - **S:** a module changes for one reason. Split when two unrelated changes keep touching the same unit, not when it gets long.
++  - **O:** add a case by adding code next to the others (a dict entry, a new handler), not by editing a shared `if` chain in five places.
++  - **L:** a subclass honours the parent's contract. If it has to raise `NotImplementedError` or ignore arguments, it shouldn't be a subclass.
++  - **I:** callers depend on the few methods they use. Pass the narrow thing (a session, a function) rather than a whole service object.
++  - **D:** high-level code receives its collaborators (session, client, clock, settings) instead of constructing or importing globals. That is the test seam.
++- **Separation of concerns:** transport, business rules and persistence change for different reasons, so they live in different places. Business rules don't know about HTTP status codes or SQL.
++- **Least surprise:** names say what the code does. Functions don't mutate their arguments or hit the network unless the name says so. Follow the project's existing patterns for naming, layout, error shape and libraries over your preferred ones; a check missing from the code you model on is a bug.
++
++## When not to
++
++- **DRY:** don't merge code that looks alike but changes for different reasons, such as two validators that happen to share three lines today. Wait for three real uses before extracting a helper. A wrong abstraction costs more than duplication.
++- **SOLID (O, D):** no interface, `Protocol` or abstract base for a single implementation, unless it's a test seam you actually use or a process boundary (external API, message queue, payment provider).
++- **SRP:** don't split a 30-line cohesive function into five one-caller helpers. Extract when a piece has its own name in the domain, or a second caller.
++- **YAGNI:** it doesn't excuse skipping things the task already implies: input validation, transactions, error handling at boundaries.
++- **KISS:** simple doesn't mean flattening the project's layering. A handler that writes SQL "because it's shorter" breaks the structure the next change relies on.
++- **Least surprise:** if the project's convention for naming, layout, error shape and libraries is worse than the textbook, follow the convention and raise it separately. A check missing from the code you model on is a bug, not a convention. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
++
++## Comments
++
++- Comment *why*: a constraint, a workaround with its ticket, a non-obvious invariant. Never restate *what* the next line does.
++- No commented-out code. Delete it; git keeps history.
++- Docstrings only on public APIs (exported functions, library entry points, anything whose reference docs are generated from them). Skip them on private helpers whose name and types already say it.
++- No banner comments, section dividers or `# end of function`.
++- Don't leave notes to the reviewer or narrate the change (`# changed to use the new service`). That belongs in the commit message.
++
++```python
++# Bad
++# Get the user by id
++user = repo.get(user_id)
++
++# Good
++# Stripe retries for 3 days; dedupe on event id, not on payload.
++if events.seen(event.id):
++    return
++```
+diff --git a/docs/flows/article-ownership.md b/docs/flows/article-ownership.md
+new file mode 100644
+index 0000000..e0597c1
+--- /dev/null
++++ b/docs/flows/article-ownership.md
+@@ -0,0 +1,36 @@
++# Flow: article and comment ownership
++
++Only the author may change or remove an article or a comment. The flow starts at an authenticated write request and ends at a 2xx or a 403/404.
++
++Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentDelete`), `articles/models.go`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| authenticated | article created | `POST /api/articles` | `ArticleCreate` |
++| article | article updated | `PUT /api/articles/:slug` by the author | `ArticleUpdate` |
++| article | article deleted | `DELETE /api/articles/:slug` by the author | `ArticleDelete` |
++| article | comment added | `POST /api/articles/:slug/comments` by any authenticated user | `ArticleCommentCreate` |
++| comment | comment deleted | `DELETE /api/articles/:slug/comments/:id` by the comment's author | `ArticleCommentDelete` |
++| article or comment | unchanged (403) | a non-owner attempts update or delete | the handlers above |
++| article or comment | unchanged (404) | the slug or id does not exist | the handlers above |
++
++Terminal states: deleted.
++
++## Invariants
++
++- The owner check compares the record's `AuthorID` to the current user's id, before any change is applied.
++- Anonymous callers never reach these write routes (`AuthMiddleware(true)`).
++- A new write endpoint on user-owned data adds the same check, ideally from one shared helper (gap G1).
++- Slugs are unique. Creation retries on `ErrDuplicatedKey`.
++
++## Idempotency and retries
++
++- Steps that can run twice: delete (second run returns 404), update (safe).
++- Retried by: the client.
++- On failure halfway: `ArticleCreate` retries a duplicate slug up to 2 times, then returns 422.
++
++## External systems
++
++- None.
+diff --git a/docs/flows/auth-session.md b/docs/flows/auth-session.md
+new file mode 100644
+index 0000000..8a90c40
+--- /dev/null
++++ b/docs/flows/auth-session.md
+@@ -0,0 +1,42 @@
++# Flow: auth session
++
++A user registers or logs in and receives a JWT. Later requests carry it in `Authorization: Token <jwt>` (or `access_token`), and `AuthMiddleware` turns it into the current user for the handler.
++
++Code: `users/middlewares.go`, `users/routers.go` (`UsersRegistration`, `UsersLogin`, `UserUpdate`), `users/models.go` (`setPassword`, `checkPassword`), `common/utils.go` (`GenToken`, `JWTSecret`). Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| anonymous | registered (token issued) | `POST /api/users` with unique username and email | `users/routers.go` `UsersRegistration` |
++| anonymous | authenticated (token issued) | `POST /api/users/login` with right credentials | `UsersLogin` |
++| anonymous | rejected (401) | login with an unknown email or wrong password | `UsersLogin` |
++| any request | anonymous | no token, or `AuthMiddleware(false)` with an invalid token | `AuthMiddleware` |
++| any request | authenticated | valid HS256 token with a user `id` | `AuthMiddleware` |
++| any request | rejected (401) | no or invalid token on `AuthMiddleware(true)` routes | `AuthMiddleware` |
++| authenticated | authenticated | `PUT /api/user` (email, username, password, bio, image) | `UserUpdate` |
++
++Terminal states: registered, rejected. Tokens last 24 hours and are never revoked.
++
++## Invariants
++
++- Passwords are stored only as bcrypt hashes.
++- A token is accepted only when signed with an HMAC method and not expired.
++- Login returns the same `credentials: invalid` answer for an unknown email and a wrong password.
++- Registration enforces unique username and email, with a 409 on a violation, including the race caught by the unique index.
++- Write routes are registered after `AuthMiddleware(true)` in `hello.go`.
++- A request with `AuthMiddleware(false)` and no valid token has `my_user_model.ID == 0`, and handlers treat that as anonymous.
++
++## Idempotency and retries
++
++- Steps that can run twice: login (safe, issues a new token), registration (second attempt returns 409).
++- Retried by: the client.
++- On failure halfway: a failed registration save leaves no user row.
++
++## Money and time rules
++
++- Time: tokens expire 24 hours after issue (`exp`, Unix seconds).
++
++## External systems
++
++- None.
+-- 
+2.56.1
+

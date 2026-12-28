@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "with",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "Both solutions add the same filter, reusing filter_where_by_value_field the way the sku filter does. The difference is in schema.graphql. graphql-core's printer indents blank lines inside descriptions, so A's blank line with two spaces should match the regenerated schema. B's empty line would likely show up as a diff and fail Saleor's schema-sync check, which breaks the \"keep schema in sync\" requirement. The tests are nearly identical and cover eq, oneOf, empty, null and missing values. A carries an unused `_case` parameter as a case label, so B's test is slightly cleaner. A wins overall on correctness.",
+      "The filter code is the same in both: a StringFilterInput field that reuses filter_where_by_value_field, matching the sku filter. In schema.graphql, B leaves trailing whitespace on the blank docstring line. The generated schema, as A shows, has none, so B's file probably fails the schema-sync check. B's test also adds an unused `_case` parameter as a label, which the sibling sku test doesn't do. The labels help a little but add noise. Both test the same cases (eq, oneOf, empty list, null, empty input). A copies the existing test exactly and keeps the schema clean."
+    ],
+    "cost": 0.1569394
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "The filter and schema changes are byte-for-byte identical. Both add an `external_reference` ObjectTypeWhereFilter that takes a StringFilterInput, put it next to `sku`, and reuse `filter_where_by_value_field` the same way `sku` does. Both add the ADDED_IN_324 note to the help text and update schema.graphql to match. The tests have the same structure: they cover eq, oneOf, a value that doesn't exist, an empty list, null and an empty object, using the same parametrization style as the existing sku test. The only difference is the test strings (\"ext-ref-1\" vs \"ref1\"), which doesn't matter. Neither solution is better on any criterion.",
+      "Both solutions are the same in the filter code and the schema change. Each adds an `external_reference` ObjectTypeWhereFilter that reuses `filter_where_by_value_field`, follows the `sku` pattern, and adds the ADDED_IN_324 note. Both update schema.graphql the same way. The tests have the same structure and cases: eq, oneOf, a value that doesn't exist, an empty list, None and an empty object. The only difference is the sample strings, \"ref1\" in A and \"ext-ref-1\" in B, which has no effect. Neither is better on any criterion."
+    ],
+    "cost": 0.1105468
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both share the same helper-based filter method and identical tests. A tags the field ADDED_IN_324, which the file already imports for the current release. B imports ADDED_IN_323, wrongly saying a new field shipped earlier. A's schema blank line keeps its indentation, likely matching generated output, while B's may fail the schema check. A uses OperationObjectTypeWhereFilter, Saleor's usual class for StringFilterInput fields. B's ObjectTypeWhereFilter likely matches the neighbouring sku field, so fit is close. The version error decides it for A. Judged from the diffs only; tests and schema generation were not run.",
+      "Both solutions use the same filter method through `filter_where_by_value_field`, add identical tests and update the schema the same way. A marks the field `ADDED_IN_323`. The module already imports `ADDED_IN_324`, so 3.24 looks like the current version, and A's label is probably wrong in the public schema docs. B labels it 3.24, which is likely right. B, though, uses `OperationObjectTypeWhereFilter` and adds an import for it, while the nearby `sku` field uses `ObjectTypeWhereFilter`. A matches its neighbours better. B's schema docstring also has trailing whitespace on a blank line, which the schema-sync check might flag; I haven't confirmed that. On balance I prefer B by a small margin, because a wrong version label is a user-facing error, while the choice of filter class is an internal style difference."
+    ],
+    "cost": 0.14791880000000002
+  }
+]

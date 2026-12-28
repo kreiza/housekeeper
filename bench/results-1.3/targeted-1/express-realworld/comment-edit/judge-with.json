@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "with",
+      "reuse": "with",
+      "simplicity": "with",
+      "readability": "with",
+      "tests": "tie",
+      "overall": "with"
+    },
+    "reasoning": [
+      "I prefer B overall. A wins on correctness because it handles more edge cases. It rejects whitespace-only bodies with 422. It also returns 404 for a non-numeric id, which Number() turns into NaN; in B, Prisma would probably throw on NaN and give a 500. B wins on fit and reuse. It moves the author include and the response mapping into shared helpers used by both addComment and updateComment, instead of copying about 30 lines. It finds the comment with a single findFirst filtered by id and article slug, which matches how deleteComment looks comments up. It also keeps the import list in alphabetical order. A loads the comment by id and then compares slugs in code, which works but is less direct. Neither solution adds tests. A's edge cases matter less to me than B's removal of duplicated code, which is what a reviewer here would push back on.",
+      "Both put logic in the service and handle 401/403/404/422 and updatedAt. B is a bit more robust: it returns 404 for a non-numeric id, where A passes NaN to Prisma and likely gets a 500, and it rejects whitespace-only bodies. But B copies the author include and response mapping from addComment, which risks the 'same shape as creation' contract drifting. A puts both in commentInclude/mapComment and reuses them in create and update. A's findFirst with an article-slug filter is also more concise and matches deleteComment. Neither solution adds tests. A's shared code is the better choice in review, though the NaN case is worth a follow-up fix."
+    ],
+    "cost": 0.1269788
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "tie",
+      "reuse": "with",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "A is more robust. It sets `updatedAt` explicitly, so the timestamp reflects the edit even if the schema has only `@default(now())` and no `@updatedAt`. B depends on that schema attribute, which this diff doesn't show. A also guards against a non-numeric id, which would otherwise make Prisma throw and return a 500. It rejects whitespace-only bodies and returns its 404 in the API's error format, while B returns an empty `{}`. B checks the body before checking the author, so a non-owner sending an empty body gets 422 instead of 403. B's reuse is better: it pulls the response mapping into a `commentResponse` helper shared with `addComment`, where A copies the mapping. Neither solution adds tests. A's correctness edge outweighs B's reuse.",
+      "I pick B, narrowly, because it handles more edge cases. A non-numeric id becomes NaN; B guards that and returns 404, while in A Prisma likely throws a validation error, giving a 500. B also rejects whitespace-only and non-string bodies, and it sets updatedAt explicitly, so the timestamp updates even if the schema lacks @updatedAt. A is better on reuse and fit. It pulls the response mapping out into commentResponse, shares it with addComment, and keeps addComment's validate-first order and the existing 404 style. B copies the whole response mapping, which is the main thing against it. A's typed helper is a modest refactor, but a reasonable one. Neither adds tests."
+    ],
+    "cost": 0.1263108
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "with",
+      "reuse": "with",
+      "simplicity": "with",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "with"
+    },
+    "reasoning": [
+      "Both implement the same service logic correctly: 422 when the body is blank, 404 when the comment isn't in that article, 403 when the user isn't the author, and an explicit updatedAt. A also turns a non-numeric id into a 404, where B would likely pass NaN to Prisma and return a 500. B's behaviour here matches what the existing deleteComment route already does. A puts id validation and an HttpException import in the controller, so some request handling leaks into the route layer. It also copies addComment's include and response mapping line for line. B pulls both out into shared helpers and refactors addComment to use them, which removes the duplication and the `any`. Its inline mapper type is verbose, though. Neither solution adds tests. On balance, B's cleaner reuse outweighs A's slightly better handling of malformed ids.",
+      "Both implement the core behaviour the same way: 422 for a blank body, a lookup scoped by slug so a comment on another article is a 404, 403 for non-authors, and updatedAt set by hand. A pulls the author include and the comment mapper into shared helpers used by addComment and updateComment, which also removes an `any`. Its inline mapper type is long. B copies about 25 lines of include and mapping from addComment, and validates in the controller with HttpException. B does handle a non-numeric id (NaN, which in A probably becomes a Prisma 500 instead of a 404), a small correctness edge. Neither adds tests. A's reuse and lack of duplication outweigh B's NaN guard."
+    ],
+    "cost": 0.13049480000000002
+  }
+]

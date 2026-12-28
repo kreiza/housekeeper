@@ -1,0 +1,32 @@
+diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
+index 2915827..0e9c269 100644
+--- a/docs/architecture/gaps.md
++++ b/docs/architecture/gaps.md
+@@ -11,7 +11,7 @@ Next id: G5
+ 
+ ### G1: Routes build queries and commit inline
+ 
+-- **Where:** `backend/app/api/routes/items.py:21-113`, `backend/app/api/routes/users.py:42-51`, `users.py:95-100`, `users.py:228-231`
++- **Where:** `backend/app/api/routes/items.py` (`read_item`, `delete_item`, `create_item`, `update_item`'s lookup; the list query and the update now go through `crud`), `backend/app/api/routes/users.py:42-51`, `users.py:95-100`, `users.py:228-231`
+ - **What's wrong:** handlers call `session.exec(select(...))`, `session.get`, `session.add`, `session.delete` and `session.commit()` themselves, while `crud.py` only covers part of the work. This is placement debt against the backend-service and fastapi packs, and the `import-linter` contract lists both files under `ignored_imports`, so it can't catch new inline queries in them.
+ - **Suggested change:** move each query into a `crud` function and have the routes call it. Remove the matching `ignored_imports` line in `backend/pyproject.toml` as each route file is done.
+ - **Area or risk:** auth (`users.py` password and delete paths), otherwise low risk
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 0c4989e..3e8f3db 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -30,12 +30,13 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
+ |---|---|---|
+ | `SessionDep`, `CurrentUser`, `TokenDep` | `backend/app/api/deps.py` | Any route that needs a DB session or the logged-in user |
+ | `get_current_active_superuser` | `backend/app/api/deps.py` | Routes only superusers may call (as `dependencies=[Depends(...)]`) |
+-| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item reads and writes. New queries go here, not in routes |
++| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item`, `get_items`, `update_item` | `backend/app/crud.py` | User and item reads and writes. New queries go here, not in routes |
+ | `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWT creation and password hashing. Never hash or sign elsewhere |
+ | `settings` | `backend/app/core/config.py` | The one typed config object. Don't read `os.environ` |
+ | `engine`, `init_db` | `backend/app/core/db.py` | Engine creation and the first superuser |
+ | `Message`, `UserPublic`, `ItemPublic`, `*Public` and `*Create` / `*Update` models | `backend/app/models.py` | Request and response shapes |
+ | `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | Email sending and reset tokens |
++| `Tags`, `normalize_tags` | `backend/app/models.py` | Item tag type: trims, lowercases, dedupes, sorts and limits tags (1-30 chars, max 10) |
+ | `get_datetime_utc` | `backend/app/models.py` | Timezone-aware timestamps on models |
+ | `create_random_user`, `user_authentication_headers`, `random_email` | `backend/tests/utils/` | Test data |
+ | `client`, `superuser_token_headers`, `normal_user_token_headers`, `db` | `backend/tests/conftest.py` | Backend test fixtures |

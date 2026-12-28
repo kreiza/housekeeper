@@ -1,0 +1,392 @@
+{
+  "repo": "golang-gin",
+  "task": "comment-edit",
+  "arm": "with-1.3",
+  "rep": "3",
+  "model": "sonnet",
+  "base": "b378a30dd8e9ecf8aa6e01568301574d74a756b1",
+  "approvals": [],
+  "prompted": [
+    {
+      "time": "2026-12-22T20:56:01.840Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "python3 - <<'E'\np='articles/routers.go'\ns=open(p).read()\ns=s.replace('''\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''','''\trouter.PUT(\"/:slug/comments/:id\", ArticleCommentUpdate)\n\trouter.DELETE(\"/:slug/comments/:id\", ArticleCommentDelete)\n''')\ns=s.replace('''func ArticleCommentDelete(''','''func ArticleCommentUpdate(c *gin.Context) {\n\tslug := c.Param(\"slug\")\n\tarticleModel, err := FindOneArticle(&ArticleModel{Slug: slug})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"article\", \"not found\"))\n\t\treturn\n\t}\n\tid64, err := strconv.ParseUint(c.Param(\"id\"), 10, 32)\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\t// Scoping the lookup to the article makes a comment of another article a 404.\n\tcommentModel, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: uint(id64)}, ArticleID: articleModel.ID})\n\tif err != nil {\n\t\tc.JSON(http.StatusNotFound, common.NewErrorMessage(\"comment\", \"not found\"))\n\t\treturn\n\t}\n\tmyUserModel := c.MustGet(\"my_user_model\").(users.UserModel)\n\tarticleUserModel := GetArticleUserModel(myUserModel)\n\tif articleUserModel.ID == 0 || commentModel.AuthorID != articleUserModel.ID {\n\t\tc.JSON(http.StatusForbidden, common.NewErrorMessage(\"comment\", \"forbidden\"))\n\t\treturn\n\t}\n\tcommentModelValidator := NewCommentModelValidator()\n\tif err := commentModelValidator.Bind(c); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewValidatorError(err))\n\t\treturn\n\t}\n\tif err := commentModel.Update(commentModelValidator.Comment.Body); err != nil {\n\t\tc.JSON(http.StatusUnprocessableEntity, common.NewError(\"database\", err))\n\t\treturn\n\t}\n\tserializer := CommentSerializer{c, commentModel}\n\tc.JSON(http.StatusOK, gin.H{\"comment\": serializer.Response()})\n}\n\nfunc ArticleCommentDelete(''',1)\nopen(p,'w').write(s)\np='articles/models.go'\ns=open(p).read()\ns=s.replace('''func DeleteArticleModel(''','''// Update saves the new body and refreshes UpdatedAt on the receiver.\nfunc (model *CommentModel) Update(body string) error {\n\tdb := common.GetDB()\n\treturn db.Model(model).Updates(CommentModel{Body: body}).Error\n}\n\nfunc DeleteArticleModel(''',1)\nopen(p,'w').write(s)\np='articles/unit_test.go'\ns=open(p).read()\ns=s.replace('''// This is a hack way to add test database''','''func TestCommentUpdate(t *testing.T) {\n\tasserts := assert.New(t)\n\n\tr := setupRouter()\n\tuser := createTestUser()\n\totherUser := createTestUser()\n\tau := GetArticleUserModel(user)\n\n\tmkArticle := func(prefix string) ArticleModel {\n\t\ta := ArticleModel{\n\t\t\tSlug: fmt.Sprintf(\"%s-%d\", prefix, common.RandInt()), Title: \"T\",\n\t\t\tDescription: \"D\", Body: \"B\", Author: au, AuthorID: au.ID,\n\t\t}\n\t\tSaveOne(&a)\n\t\treturn a\n\t}\n\tarticle := mkArticle(\"comment-update\")\n\tother := mkArticle(\"comment-update-other\")\n\tcomment := CommentModel{ArticleID: article.ID, AuthorID: au.ID, Body: \"old\"}\n\ttest_db.Create(&comment)\n\n\tdo := func(slug string, id interface{}, uid uint, body string) *httptest.ResponseRecorder {\n\t\treq, _ := http.NewRequest(\"PUT\", fmt.Sprintf(\"/api/articles/%s/comments/%v\", slug, id), bytes.NewBufferString(body))\n\t\treq.Header.Set(\"Content-Type\", \"application/json\")\n\t\tif uid != 0 {\n\t\t\tcommon.HeaderTokenMock(req, uid)\n\t\t}\n\t\tw := httptest.NewRecorder()\n\t\tr.ServeHTTP(w, req)\n\t\treturn w\n\t}\n\tgood := `{\"comment\":{\"body\":\"new body\"}}`\n\n\tasserts.Equal(http.StatusUnauthorized, do(article.Slug, comment.ID, 0, good).Code)\n\tasserts.Equal(http.StatusForbidden, do(article.Slug, comment.ID, otherUser.ID, good).Code)\n\tasserts.Equal(http.StatusNotFound, do(\"no-such-article\", comment.ID, user.ID, good).Code)\n\tasserts.Equal(http.StatusNotFound, do(article.Slug, 99999, user.ID, good).Code)\n\tasserts.Equal(http.StatusNotFound, do(article.Slug, \"abc\", user.ID, good).Code)\n\tasserts.Equal(http.StatusNotFound, do(other.Slug, comment.ID, user.ID, good).Code)\n\tasserts.Equal(http.StatusUnprocessableEntity, do(article.Slug, comment.ID, user.ID, `{\"comment\":{\"body\":\"\"}}`).Code)\n\tasserts.Equal(http.StatusUnprocessableEntity, do(article.Slug, comment.ID, user.ID, `{}`).Code)\n\n\tw := do(article.Slug, comment.ID, user.ID, good)\n\tasserts.Equal(http.StatusOK, w.Code)\n\tasserts.Contains(w.Body.String(), `\"comment\":{`)\n\tasserts.Contains(w.Body.String(), `\"body\":\"new body\"`)\n\n\tsaved, err := FindOneComment(&CommentModel{Model: gorm.Model{ID: comment.ID}})\n\tasserts.NoError(err)\n\tasserts.Equal(\"new body\", saved.Body)\n\tasserts.True(saved.UpdatedAt.After(comment.CreatedAt) || saved.UpdatedAt.Equal(comment.CreatedAt))\n}\n\n// This is a hack way to add test database''',1)\nopen(p,'w').write(s)\nE\nhead -30 articles/unit_test.go | grep -n '\"bytes\"'; go test ./articles 2>&1 | tail -20"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-22T20:57:36.877Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cat >> docs/architecture/gaps.md <<'E'\n\n### G12: Comment and article ownership checks don't guard a zero author id\n\n- **Where:** `articles/routers.go` (`ArticleCommentDelete`, `ArticleUpdate`, `ArticleDelete`)\n- **What's wrong:** they compare `AuthorID` with the caller's article-user id without rejecting id 0, unlike `ArticleCommentUpdate`.\n- **Suggested change:** share one ownership helper that rejects a zero id.\n- **Area or risk:** auth\n- **Found:** 2026-12-22, work\nE\nbash scripts/gofmt.sh 2>&1 | tail -3; git status --short"
+      },
+      "behavior": "deny"
+    }
+  ],
+  "new_src_files": [],
+  "docs_changed": [
+    "AGENTS.md",
+    "docs/architecture/gaps.md"
+  ],
+  "results": [
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBenchCommentEditByAuthor",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBenchCommentEditForbiddenAndUnauthenticated",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBenchCommentEditNotFound",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBenchCommentEditValidation",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleModel",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestTagModel",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentModel",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestFindManyArticle",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestGetArticleFeed",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestSetTags",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleRouters",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCreateArticleRequiredFields",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCreateCommentRequiredFields",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedCount",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestTagsEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleListEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleRetrieveEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleDeleteEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFavoriteEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCommentsEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedEndpoint",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedWithFollowing",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleNotFoundErrors",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleListWithFilters",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleValidationErrors",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedUnauthorized",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateValidationErrors",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCreateWithTags",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentDeleteWithValidArticle",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestSetTagsEmpty",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestFavoritesCountWithMultipleUsers",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBatchGetFavoriteStatusEdgeCases",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestSetTagsRaceCondition",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedWithEmptyFollowings",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleDeleteSuccess",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestTagListSuccess",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleListErrorHandling",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedErrorPath",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCreateValidation",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateNonExistent",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleDeleteAuthorizationForbidden",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateAuthorizationForbidden",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentDeleteAuthorizationForbidden",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestCommentUpdate",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateTagListSemantics",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCreateDuplicateTitleSlugSuffix",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateDescriptionAndCollidingTitle",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleListFiltersByUserWithoutArticles",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleFeedWithoutAuthenticatedUser",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateWrongTypedStringFields",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCommentErrorPaths",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestBatchGetFavoriteCountsEmpty",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleCreateSlugRaceRetries",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/articles::TestArticleUpdateSlugRaceRetries",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestNullableUnmarshalJSON",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestNullableValuer",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestNullableBindingTags",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestMarkInvalidFields",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestNewValidatorErrorMessages",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestConnectingDatabase",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestConnectingTestDatabase",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestDBDirCreation",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestDBPathOverride",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestRandString",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestRandInt",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestGenToken",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestGenTokenMultipleUsers",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestHeaderTokenMock",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestExtractTokenFromHeader",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestVerifyTokenClaims",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestNewValidatorError",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestNewError",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestDatabaseDirCreation",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestDBInitDirCreation",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/common::TestDatabaseWithCurrentDirectory",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUserModel",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestWithoutAuth",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestExtractTokenFromQueryParameter",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestAuthMiddlewareInvalidToken",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestAuthMiddlewareNoToken",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUserUpdateNullAndBlankSemantics",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUsersRegistrationDuplicateEmail",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUsersRegistrationWithImage",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUsersRegistrationOverlongPasswordRejected",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUserUpdateWrongTypedIdentityFields",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUserUpdateOverlongPasswordRejected",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestAuthMiddlewareRejectsNonHMACToken",
+      "status": "pass"
+    },
+    {
+      "name": "github.com/gothinkster/golang-gin-realworld-example-app/users::TestUsersRegistrationEmailRaceConflict",
+      "status": "pass"
+    }
+  ],
+  "migrate": "",
+  "final": "`PUT /api/articles/:slug/comments/:id` now edits a comment's body and returns `200` with `{\"comment\": {...}}` in the same shape as creation. The new `TestCommentUpdate` and the rest of `go test ./...` pass, and `go vet` and `gofmt` are clean. I didn't run `golangci-lint` or the Hurl spec suite (`scripts/run-spec-tests.sh hurl`).\n\nThe status codes follow your spec:\n- **401:** the route sits behind the existing auth middleware, so anonymous requests get it.\n- **403:** anyone other than the comment's author.\n- **404:** an unknown article, an unknown or non-numeric comment id, or a comment that belongs to a different article.\n- **422:** an empty or missing body, using the same validator as comment creation.\n\nA non-author gets `403` before any body validation, matching how article update behaves. The handler is `ArticleCommentUpdate` in `articles/routers.go`, with a small `CommentModel.Update` in `articles/models.go`.\n\nThe `auth-reviewer` agent ran on the diff, since this adds another ownership check, and its verdict was OK with notes. Its main note was that the existing delete handler lacks the zero-author-id guard I added to the new one. I left that alone as out of scope and logged it as gap G12 in `docs/architecture/gaps.md`.\n\nThe `AGENTS.md` endpoint list now includes the new route.\n\nDocs: AGENTS.md, docs/architecture/gaps.md"
+}

@@ -51,4 +51,16 @@ detect:
 
 ## Checks
 
-None mechanical in v1. Schema rules are enforced by review, using this pack and the migrations area pack's brief. If the project already runs a migration linter (for example squawk), keep it as a plain check.
+Schema rules are enforced by review, using this pack and the migrations area pack's brief. If the project already runs a migration linter such as squawk, keep it, through its official pre-commit repo:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/sbdchd/squawk
+    rev: v2.76.0
+    hooks:
+      - id: squawk
+        files: ^migrations/.*\.sql$   # the project's migration directory
+```
+
+**Existing violations:** none; squawk has no baseline, and pre-commit runs it on changed migration files only. Applied migrations don't change, so only new ones are checked.

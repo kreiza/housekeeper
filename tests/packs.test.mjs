@@ -5,13 +5,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
-import { loadPacks, validatePacks, detectPacks, composeOrder } from "../plugins/housekeeper/skills/clean-init/scripts/packs.mjs";
+import { loadPacks, validatePacks, detectPacks, composeOrder } from "../scripts/packs.mjs";
 
 const fx = (n) => fileURLToPath(new URL(`./fixtures/${n}/`, import.meta.url));
-const cli = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/scripts/cli.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../scripts/cli.mjs", import.meta.url));
 let dir;
 
 const TECH = "## Idioms\nx\n## LLM anti-patterns\nx\n## When not to\nx\n## Checks\nx\n";
+const structure = (n) => `## Structure\n\n${Array.from({ length: n }, (_, i) => `- line ${i + 1}`).join("\n")}\n\n`;
+const DOMAIN = `## Priorities\nx\n${structure(10)}## Relax\nx\n## LLM anti-patterns\nx\n`;
 function pack(name, fm, body) {
   writeFileSync(join(dir, `${name}.md`), `---\nid: ${name}\n${fm}\nsummary: s\n---\n${body}`);
 }
@@ -63,14 +65,12 @@ test("composeOrder adds ancestors first", () => {
   assert.deepEqual(out, ["python-x", "fastapi-x"]);
 });
 
-test("cli check-packs and detect", () => {
+test("cli check-packs", () => {
   const bad = spawnSync("node", [cli, "check-packs", fx("packs-bad")], { encoding: "utf8" });
   assert.equal(bad.status, 1);
   assert.match(bad.stdout, /extends unknown pack/);
   const good = spawnSync("node", [cli, "check-packs", dir], { encoding: "utf8" });
   assert.equal(good.status, 0);
-  const det = spawnSync("node", [cli, "detect", "--root", fx("fastapi-billing"), "--packs", dir], { encoding: "utf8" });
-  assert.equal(JSON.parse(det.stdout).packs[1].id, "python-x");
   assert.equal(spawnSync("node", [cli, "bogus"], { encoding: "utf8" }).status, 2);
 });
 
@@ -128,7 +128,7 @@ test("technology packs need upstream, a real checked date and a parseable versio
   assert.match(mk(fm({ versions: '"^1.2"' })), /versions/);
   assert.match(mk(fm({ upstream: '"pip:x"' })), /upstream/);
   assert.match(mk(fm({ upstream: "maven:only-group" })), /upstream/);
-  assert.equal(mk("", "domain", "## Priorities\nx\n## Relax\nx\n## LLM anti-patterns\nx\n"), "");
+  assert.equal(mk("", "domain", DOMAIN), "");
   assert.equal(mk("", "area", "## Review brief\nx\n## Sensitive paths\nx\n"), "");
   assert.equal(mk("", "universal", "## Principles\nx\n## When not to\nx\n"), "");
 });
@@ -143,7 +143,7 @@ test("F5: applies items must be non-empty strings", () => {
 });
 
 test("F5: upstream/checked/versions are only for technology packs", () => {
-  const domain = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, body: "## Priorities\nx\n## Relax\nx\n## LLM anti-patterns\nx\n", lines: 10 };
+  const domain = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, body: DOMAIN, lines: 30 };
   assert.deepEqual(validatePacks([domain]), []);
   for (const key of ["upstream", "checked", "versions"]) {
     assert.match(validatePacks([{ ...domain, [key]: "x" }]).join("\n"), new RegExp(`${key} is only allowed on technology packs`));
@@ -167,4 +167,82 @@ test("tool kind and github upstream are valid; unknown kind is not", () => {
   assert.equal(errs.length, 2, errs.join("\n"));
   assert.match(errs[0], /^u\.md: kind must be one of language, framework, library, tool/);
   assert.match(errs[1], /^v\.md: upstream "github:helm"/);
+});
+
+test("domain pack without Structure is rejected", () => {
+  const p = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, body: "## Priorities\nx\n## Relax\nx\n## LLM anti-patterns\nx\n", lines: 10 };
+  assert.match(validatePacks([p]).join("\n"), /missing section "Structure"/);
+});
+
+test("Structure longer than 20 lines is rejected", () => {
+  const p = { id: "d-x", path: "d-x.md", layer: "domain", summary: "s", extends: [], detect: {}, lines: 40 };
+  const body = (n) => `## Priorities\nx\n${structure(n)}## Relax\nx\n## LLM anti-patterns\nx\n`;
+  assert.match(validatePacks([{ ...p, body: body(21) }]).join("\n"), /Structure must be 10–20 lines/);
+  assert.match(validatePacks([{ ...p, body: body(9) }]).join("\n"), /Structure must be 10–20 lines/);
+  assert.deepEqual(validatePacks([{ ...p, body: body(20) }]), []);
+  assert.deepEqual(validatePacks([{ ...p, body: body(10) }]), []);
+});
+
+test("loadPacks skips the generated INDEX.md", () => {
+  const d = mkdtempSync(join(tmpdir(), "packs-index-"));
+  try {
+    writeFileSync(join(d, "INDEX.md"), "<!-- generated -->\n| id |\n");
+    assert.deepEqual(loadPacks(d), []);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("pack bodies don't reference 1.2 machinery", () => {
+  const d = mkdtempSync(join(tmpdir(), "packs-machinery-"));
+  try {
+    const tech = "layer: technology\nkind: language\nversions: 3.x\nupstream: pypi:x\nchecked: 2026-12-20\n";
+    const body = TECH.replace("## Checks\nx\n", "## Checks\nExisting violations go in `.housekeeper/baselines/ruff.json`.\n");
+    writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${body}`);
+    assert.match(validatePacks(loadPacks(d)).join("\n"), /a-x\.md: references removed 1\.2 machinery/);
+    const ok = TECH.replace("## Checks\nx\n", "## Checks\nUse the production profile, the restricted profile and `profile: production`.\n");
+    writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${ok}`);
+    assert.deepEqual(validatePacks(loadPacks(d)), []);
+    writeFileSync(join(d, "a-x.md"), `---\nid: a-x\n${tech}summary: s\n---\n${TECH.replace("## Checks\nx\n", "## Checks\nRecord why in the profile.\n")}`);
+    assert.match(validatePacks(loadPacks(d)).join("\n"), /references removed 1\.2 machinery \("in the profile"\)/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test("every technology pack's Checks has a pre-commit yaml block and an Existing violations line", () => {
+  const real = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
+  const bad = [];
+  for (const p of loadPacks(real).filter((p) => p.layer === "technology")) {
+    const checks = p.body.split(/^## Checks\s*$/m)[1]?.split(/^## /m)[0] ?? "";
+    const yaml = [...checks.matchAll(/^```yaml\n([\s\S]*?)^```/gm)].some((m) => /repos:|- repo:/.test(m[1]));
+    const existing = /^\*\*Existing violations:\*\*/m.test(checks);
+    if (!yaml || !existing) bad.push(`${p.path}${yaml ? "" : " (no pre-commit yaml)"}${existing ? "" : " (no Existing violations line)"}`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test("thin-CRUD exceptions still keep storage calls out of the handler", () => {
+  const real = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
+  const bad = [];
+  for (const p of loadPacks(real).filter((p) => p.layer === "technology" || p.id === "backend-service")) {
+    const prose = p.body.replace(/^```[\s\S]*?^```/gm, "");
+    for (const line of prose.split("\n").filter((l) => /thin[- ]crud/i.test(l))) {
+      if (!/\bnever\b/i.test(line)) bad.push(`${p.path}: ${line.slice(0, 60)}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+  const backend = loadPacks(real).find((p) => p.id === "backend-service");
+  assert.match(backend.body, /Thin CRUD may skip the service layer\.\*\*[^\n]*never calls the session, the ORM's query API or SQL itself/);
+});
+
+test("thin-CRUD exceptions are recorded in the component doc, not a decision record", () => {
+  const real = fileURLToPath(new URL("../plugins/housekeeper/skills/clean-init/packs/", import.meta.url));
+  const bad = [];
+  for (const p of loadPacks(real)) {
+    for (const line of p.body.split("\n").filter((l) => /thin[- ]crud/i.test(l))) {
+      if (/decision record|docs\/decisions/i.test(line)) bad.push(`${p.path}: ${line.trim().slice(0, 70)}`);
+    }
+  }
+  assert.deepEqual(bad, []);
 });

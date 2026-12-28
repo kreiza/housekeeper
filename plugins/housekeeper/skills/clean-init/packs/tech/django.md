@@ -66,22 +66,38 @@ detect:
 
 ## Checks
 
-Ruff (ratchet, extends the python pack's config):
+Ruff runs in the python pack's `ruff-check` hook; this pack only extends its config:
 
 ```toml
 [tool.ruff.lint]
 extend-select = ["DJ"]  # DJ001 null=True on string fields, DJ003 locals() in render, DJ006/DJ007 ModelForm exclude/__all__, DJ008 no __str__, DJ012 model member order, DJ013 @receiver not outermost
 ```
 
-System checks, **plain**, against the production settings module. Security findings are warnings, so `--fail-level WARNING` is what makes them fail. Silence deliberate exceptions in `SILENCED_SYSTEM_CHECKS` with a comment (e.g. `security.W008` when TLS ends at the proxy). CI must supply dummy env values for required secrets.
+System checks against the production settings module, and import-linter **only where the project uses service modules**. Both run through the project's runner and check the whole project:
 
-```json
-{ "name": "django-check-deploy", "cmd": ["python", "manage.py", "check", "--deploy", "--fail-level", "WARNING", "--settings", "<project_pkg>.settings.production"] }
+```yaml
+  - repo: local
+    hooks:
+      - id: django-check-deploy
+        name: django check --deploy
+        entry: uv run python manage.py check --deploy --fail-level WARNING --settings <project_pkg>.settings.production
+        language: system
+        pass_filenames: false
+        types: [python]
+      - id: import-linter
+        name: import-linter
+        entry: uv run lint-imports
+        language: system
+        pass_filenames: false
+        types: [python]
 ```
 
-Point `--settings` at whatever module production loads (one `settings.py` reading env vars works too).
+**Existing violations:** ruff, as in the python pack. `check --deploy` has none: it must pass today, so silence deliberate exceptions in `SILENCED_SYSTEM_CHECKS` with a comment (e.g. `security.W008` when TLS ends at the proxy). import-linter's native baseline is `ignored_imports`: one line per existing violation, deleted as it's fixed.
 
-import-linter, **only where the project uses service modules**. Views may use their own app's models and managers, but reach other apps through those apps' `services`/`selectors`. **Native baseline:** existing violations go in `ignored_imports`; `allowed_imports` holds the intended same-app access, one line per app: add a line when you add an app.
+- Security findings are warnings, so `--fail-level WARNING` is what makes them fail. CI must supply dummy env values for required secrets. Point `--settings` at whatever module production loads (one `settings.py` reading env vars works too).
+- Use the project's runner (`uv run`, `poetry run`). Bare `lint-imports` works only where the project venv is active, because the package must be importable.
+
+Views may use their own app's models and managers, but reach other apps through those apps' `services`/`selectors`. `allowed_imports` holds the intended same-app access, one line per app: add a line when you add an app.
 
 ```toml
 [tool.importlinter]
@@ -102,11 +118,6 @@ ignored_imports = [
 ]
 ```
 
-```json
-{ "name": "import-linter", "cmd": ["lint-imports"] }
-```
-
-- Use the project's runner: `["uv", "run", "lint-imports"]` or `["poetry", "run", "lint-imports"]`. Bare `lint-imports` works only where the project venv is active, because the package must be importable.
 - `ignored_imports` and `allowed_imports` need import-linter ≥ 2.18. On older versions, use `ignore_imports` for both lists and set `unmatched_ignore_imports_alerting = "none"` in that contract: an app whose views never import its own models leaves its `allowed_imports` line unmatched, which fails the contract.
 - Apps at the repo root instead of under one package: `root_packages = ["billing", "accounts"]` and patterns like `"*.views"`, `"billing.** -> billing.**"`.
 - Add DRF modules to `source_modules` if they're separate (`"<project_pkg>.*.api"`, `"<project_pkg>.*.viewsets"`).
