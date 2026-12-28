@@ -14,14 +14,14 @@ housekeeper is the colleague who *has* looked. It writes down how your project i
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/benchmark-dark.svg">
-    <img alt="Blind judge preferences with and without housekeeper: overall 22 to 6, reuse 16 to 0, fit 20 to 4, simplicity 17 to 2, readability 18 to 2, correctness 4 to 7, tests 5 to 8." src="assets/benchmark-light.svg" width="720">
+    <img alt="Blind judge preferences with and without housekeeper: overall 21 to 6, reuse 13 to 1, fit 15 to 4, simplicity 12 to 2, readability 14 to 3, correctness 6 to 4, tests 9 to 10." src="assets/benchmark-light.svg" width="720">
   </picture>
   <br>
-  <sub>housekeeper 1.2. Blind A/B on 5 open-source repos (Python, Go, TypeScript; from starter apps to a 300k-line platform), 30 pairs. Same model, same prompt.<br>
-  An AI judge saw both diffs without knowing which was which. <a href="bench/results/REPORT.md">Full report</a>.</sub>
+  <sub>housekeeper 1.3. Blind A/B on 5 open-source repos (Python, Go, TypeScript; from starter apps to a 300k-line platform), 30 pairs. Same model, same prompt.<br>
+  An AI judge saw both diffs without knowing which was which. <a href="bench/results-1.3/REPORT.md">Full report</a> (1.2 scored 22–6: <a href="bench/results/REPORT.md">report</a>).</sub>
 </p>
 
-Read the bottom two rows too: housekeeper doesn't make the agent more *correct*, and plain Claude wrote slightly better tests. What it changes is where the code goes and what it reuses. In 1.2 it cost about 1.6× as much per task. The 1.3 numbers come with the benchmark re-run.
+Read the bottom two rows too: housekeeper barely changes whether the code is *correct*, and the tests are a wash. What it changes is where the code goes and what it reuses. It isn't free: 1.3 cost about 2.6× as much per task as plain Claude (1.2 was 1.6×), mostly reading docs and running reviews before writing.
 
 ## Same task, same model, real output
 
@@ -137,11 +137,11 @@ housekeeper doesn't plan. [superpowers](https://github.com/obra/superpowers) doe
 
 ## What it won't do
 
-- **Make the model smarter.** Correctness was a wash in the 1.2 benchmark. housekeeper changes where code goes, not whether it works.
+- **Make the model smarter.** Correctness was close to a wash in the benchmark. housekeeper changes where code goes, not whether it works.
 - **Enforce safeguards outside Claude Code.** Other agents get the skills, the docs, the reviewer checklists and the checks, but nothing prompts them before an edit: the approval step there is a strongly worded instruction.
 - **Stop a determined script.** Claude Code's ask rules cover its edit tools, not every shell command that could write a file. The reviewer and your approval of the plan are the backstop.
 - **Rewrite your codebase uninvited.** The audit writes a plan, and you decide what runs.
-- **Come free.** In 1.2 it cost about 1.6× per task. Most of it goes on looking before writing, and on reviews when sensitive code is involved.
+- **Come free.** In 1.3 it cost about 2.6× per task. Most of it goes on looking before writing, and on reviews when sensitive code is involved.
 
 <details>
 <summary>Agent support</summary>

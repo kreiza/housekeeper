@@ -1,8 +1,10 @@
 # Changelog
 
-## 1.3.0 (2026-12-22)
+## 1.3.0 (2026-12-27)
 
 **Docs first, Markdown only.** The plugin is now skills, packs and templates, all Markdown. It ships no hooks and no scripts, and needs no Node. What it writes into a repo is documentation a team would keep anyway.
+
+**Benchmark:** 21 of 30 blind pairs won against plain Claude on 5 repos (1.2: 22), at about 2.6× the cost per task. Reuse wins rose from 8 to 13 after the `AGENTS.md` Reuse map was added. Known: agents often skip the conventions files, and the gin comment-edit task still copies a zero-id lookup bug; both are for 1.3.1.
 
 - **Setup writes plain docs.** `docs/architecture/` (an overview with "Where things live", one doc per component, `security.md`, `testing.md`, `gaps.md`), flow docs for the sensitive paths, decision records for deliberate choices that look wrong, and `docs/conventions/<tech>.md` for the stack. `AGENTS.md` becomes a short index of them. Setup proposes create, extend or link for each file, so existing architecture docs and ADRs are extended, never duplicated.
 - **Pack layers land where they're used.** Technology packs, domain packs and `principles` are copied to `docs/conventions/`, with a header line recording the pack (and, for technologies, its range and `checked` date); re-running setup uses it to offer updates. `clean-work` reads every conventions file before writing code. `AGENTS.md` gains a Reuse map: up to 15 shared helpers, lookups and checks new work tends to re-invent, and `clean-work` extracts a sibling's inline block into one helper rather than copying it. Area packs fold into the reviewers. Setup warns when `.gitignore` hides the files it wrote. Each domain pack gains a `## Structure` section, so a game, a CLI or firmware gets its own vocabulary for layers.
