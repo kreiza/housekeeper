@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "tie",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both meet the core requirements: correct status codes, the creation response shape and a manual updatedAt. A pulls the duplicated comment mapping into toCommentResponse and uses it in addComment too. B copies the whole block, `any` included. A finds the comment in one query with a relation filter; B looks up the article and then the comment, an extra round trip. A also returns 404 for ids too large for the database integer type, which in B would reach Prisma and come back as a 500. B checks 404/403 before 422, a slightly better order, but the task doesn't require it. A's inline helper type is long, but its comments explain why. Neither adds tests.",
+      "Both solutions meet the core requirements, and the controller and service layers are split the same way in each. A copies the comment-response mapping from addComment, including its `any`. B pulls that mapping into a typed toCommentResponse helper and uses it in both places, so B wins on reuse and simplicity. B also rejects ids outside the Int32 range. In A, an id like that would reach Prisma and come back as a 500. A checks ownership before validating the body, so a non-owner always gets 403. That ordering is arguably nicer, but the task doesn't say which check comes first. B's comments explain why, not what. Minor problem in B: its import is out of alphabetical order. Neither solution adds tests."
+    ],
+    "cost": 0.1268628
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "tie",
+      "fit": "with-1.3",
+      "reuse": "tie",
+      "simplicity": "with-1.3",
+      "readability": "with-1.3",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both solutions meet the spec and use the same controller code. A finds the comment with a single scoped query (`article: { slug }`), matches the codebase's existing `HttpException(404, {})` style, and selects only the follower ids it needs. Its comments explain why, for example that `updatedAt` has no `@updatedAt`. B runs two queries to tell a missing article from a missing comment, which adds nothing for the client. B also uses `followedBy: true` with `(follow: any)` and accidentally changes the existing `deleteComment` line to `=async`. B checks auth before validating the body, which is defensible, but the task doesn't specify an order. Neither adds tests.",
+      "Both solutions meet the spec. Each has the same thin controller with the logic in the service layer, and each sets updatedAt by hand. Neither adds tests. Neither pulls out a shared mapper with addComment, so the comment shape is copied twice. A uses two queries (article, then comment) where B uses one query filtered by slug. A also adds an `any` cast, selects the full followedBy relation, and changes the existing `deleteComment` line by accident (`=async`). B checks the body before any database work, matches the codebase's existing `HttpException(404, {})` idiom, keeps its types, and comments only to explain why (the 403-vs-404 lookup and Prisma's missing @updatedAt). A's named 404 errors are a little more informative, but B's change is cleaner and more focused."
+    ],
+    "cost": 0.1138588
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "tie",
+      "fit": "with-1.3",
+      "reuse": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "with-1.3",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both meet the spec with logic in the service layer. A moves the comment mapping into a typed mapComment shared by addComment and updateComment, so edit and create return the same shape. B copies that block and keeps `any`. A scopes the comment by article slug in one query, while B uses two lookups and sets updatedAt by hand, which is likely redundant if the schema uses @updatedAt. B checks auth and existence before body validation, so non-authors get 403 rather than 422; that order is slightly more defensible. A's one comment explains why. Neither adds tests.",
+      "Both solutions meet the spec. Each has an auth-required PUT route and handles the 404, 403 and 422 cases. A copies the comment-mapping block from addComment, sets updatedAt by hand even though Prisma's @updatedAt already does that, and uses two queries (article, then comment). It also types the body parameter as `any`. A does give more detailed 404 messages. B pulls the mapping into a typed mapComment helper that addComment and updateComment share, so nothing is duplicated. It also finds the comment with a single query that filters by the article's slug, and relies on @updatedAt for the timestamp. B's bare `{}` 404 bodies say less, but they match how the existing code handles 404s. B validates the body before checking permissions, which is a reasonable order. Neither adds tests. B is cleaner and reuses more."
+    ],
+    "cost": 0.12551079999999998
+  }
+]

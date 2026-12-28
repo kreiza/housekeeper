@@ -1,62 +1,69 @@
-From 8610abad924a580a58109be1ded03636176f7571 Mon Sep 17 00:00:00 2001
+From 466392d0903bd5bf4a9d741956f2ba9e7adaa0f1 Mon Sep 17 00:00:00 2001
 From: bench <bench@example.invalid>
-Date: Tue, 22 Dec 2026 15:52:51 -0500
+Date: Sun, 27 Dec 2026 18:04:58 -0500
 Subject: [PATCH] housekeeper 1.3 setup
 
 ---
- .claude/agents/architecture-reviewer.md     |  41 ++++++++
- .claude/agents/auth-permissions-reviewer.md |  50 +++++++++
- .claude/agents/migrations-reviewer.md       |  50 +++++++++
- .claude/agents/payments-reviewer.md         |  53 ++++++++++
- .claude/settings.json                       |  20 ++++
- AGENTS.md                                   |  67 ++++++++++++
- GEMINI.md                                   |   1 +
- docs/architecture/domain-apps.md            |  36 +++++++
- docs/architecture/gaps.md                   |  26 +++++
- docs/architecture/graphql.md                |  36 +++++++
- docs/architecture/overview.md               |  48 +++++++++
- docs/architecture/security.md               |  35 ++++++
- docs/architecture/testing.md                |  37 +++++++
- docs/architecture/workers.md                |  31 ++++++
- docs/conventions/django.md                  | 111 ++++++++++++++++++++
- docs/conventions/docker.md                  |  74 +++++++++++++
- docs/conventions/github-actions.md          |  56 ++++++++++
- docs/conventions/postgresql.md              |  54 ++++++++++
- docs/conventions/pydantic.md                |  74 +++++++++++++
- docs/conventions/python.md                  |  75 +++++++++++++
- docs/flows/gift-card-balance.md             |  41 ++++++++
- docs/flows/payment-transaction.md           |  47 +++++++++
- pyproject.toml                              |  20 ++++
- uv.lock                                     |  45 +++++++-
- 24 files changed, 1125 insertions(+), 3 deletions(-)
+ .claude/agents/architecture-reviewer.md  |  46 ++++++++
+ .claude/agents/auth-reviewer.md          |  52 +++++++++
+ .claude/agents/migrations-reviewer.md    |  54 +++++++++
+ .claude/agents/payments-reviewer.md      |  54 +++++++++
+ .claude/agents/personal-data-reviewer.md |  47 ++++++++
+ .claude/settings.json                    |  20 ++++
+ .gitignore                               |   8 +-
+ AGENTS.md                                |  82 +++++++++++++
+ GEMINI.md                                |   1 +
+ docs/architecture/async-and-plugins.md   |  34 ++++++
+ docs/architecture/core-domain.md         |  42 +++++++
+ docs/architecture/gaps.md                |  18 +++
+ docs/architecture/graphql.md             |  34 ++++++
+ docs/architecture/overview.md            |  56 +++++++++
+ docs/architecture/security.md            |  37 ++++++
+ docs/architecture/testing.md             |  38 ++++++
+ docs/conventions/backend-service.md      | 141 +++++++++++++++++++++++
+ docs/conventions/django.md               | 111 ++++++++++++++++++
+ docs/conventions/docker.md               |  74 ++++++++++++
+ docs/conventions/github-actions.md       |  56 +++++++++
+ docs/conventions/postgresql.md           |  54 +++++++++
+ docs/conventions/principles.md           |  44 +++++++
+ docs/conventions/pydantic.md             |  74 ++++++++++++
+ docs/conventions/python.md               |  75 ++++++++++++
+ docs/flows/auth-token.md                 |  44 +++++++
+ docs/flows/gift-card-balance.md          |  43 +++++++
+ docs/flows/payment-transaction.md        |  45 ++++++++
+ 27 files changed, 1382 insertions(+), 2 deletions(-)
  create mode 100644 .claude/agents/architecture-reviewer.md
- create mode 100644 .claude/agents/auth-permissions-reviewer.md
+ create mode 100644 .claude/agents/auth-reviewer.md
  create mode 100644 .claude/agents/migrations-reviewer.md
  create mode 100644 .claude/agents/payments-reviewer.md
+ create mode 100644 .claude/agents/personal-data-reviewer.md
  create mode 100644 .claude/settings.json
  create mode 100644 GEMINI.md
- create mode 100644 docs/architecture/domain-apps.md
+ create mode 100644 docs/architecture/async-and-plugins.md
+ create mode 100644 docs/architecture/core-domain.md
  create mode 100644 docs/architecture/gaps.md
  create mode 100644 docs/architecture/graphql.md
  create mode 100644 docs/architecture/overview.md
  create mode 100644 docs/architecture/security.md
  create mode 100644 docs/architecture/testing.md
- create mode 100644 docs/architecture/workers.md
+ create mode 100644 docs/conventions/backend-service.md
  create mode 100644 docs/conventions/django.md
  create mode 100644 docs/conventions/docker.md
  create mode 100644 docs/conventions/github-actions.md
  create mode 100644 docs/conventions/postgresql.md
+ create mode 100644 docs/conventions/principles.md
  create mode 100644 docs/conventions/pydantic.md
  create mode 100644 docs/conventions/python.md
+ create mode 100644 docs/flows/auth-token.md
  create mode 100644 docs/flows/gift-card-balance.md
  create mode 100644 docs/flows/payment-transaction.md
 
 diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
 new file mode 100644
-index 0000000000..937733e02b
+index 0000000000..d6e7b51612
 --- /dev/null
 +++ b/.claude/agents/architecture-reviewer.md
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,46 @@
 +---
 +name: architecture-reviewer
 +description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
@@ -69,20 +76,25 @@ index 0000000000..937733e02b
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
 +2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
-+3. The component doc for each component the change touches: `docs/architecture/graphql.md`, `docs/architecture/domain-apps.md`, `docs/architecture/workers.md`.
++3. The component doc for each component the change touches: `docs/architecture/graphql.md`, `docs/architecture/core-domain.md`, `docs/architecture/async-and-plugins.md`. For the GraphQL layer, also `saleor/graphql/AGENTS.md`.
 +4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
-+5. `docs/adr/`: choices made on purpose, tagged by area. A change that follows an ADR is not a finding.
++5. `docs/adr/`: choices made on purpose. A change that follows an ADR is not a finding.
++6. The deployment-model, concurrency and database sections of `AGENTS.md`.
 +
 +## Checklist
 +
-+- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction (domain apps never import `saleor.graphql`)?
-+- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
++- **Placement:** is new code in the layer or module its component doc says? Does domain code import from `saleor.graphql`? Does a mutation hold a business rule that belongs in `saleor/<app>/`?
++- **Reuse:** does the change add a helper, type, model, fixture or lock module that "Where things live" or the code already has? Search by name and by concept before reporting. Is a block copied inline from a sibling instead of extracted?
 +- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
-+- **Duplication:** is a rule (a rate, a status transition, a permission check) now in two places?
-+- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry? Does it add a Django signal (see G2)?
++- **Duplication:** is a rule (a permission check, a status transition, a rounding rule) now in two places?
++- **Scale-out:** does the change rely on process-local state, add a per-row query in a loop, a per-request query on a hot path, a bare `.delay()` inside a transaction, a blocking sleep or an unbounded retry loop?
++- **Multi-tenancy:** does it read `settings.SITE_ID` or key anything by a constant instead of the resolved site?
++- **Events:** are plugin-manager events dispatched through `call_event`?
++- **Signals:** does it add a Django signal (the only allowed one is `post_migrate`)?
++- **Schema:** for GraphQL changes, are `ADDED_IN_*` stamps, `query_cost_map.py`, per-mutation error classes, authorisation tests and the regenerated `schema.graphql` handled as `saleor/graphql/AGENTS.md` says?
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry?
 +- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
-+- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the rules in `AGENTS.md` where they differ?
-+- **Scale-out:** does it keep state out of the process, schedule work after commit, and avoid N+1 queries and blocking calls?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ?
 +
 +## Output format
 +
@@ -93,52 +105,54 @@ index 0000000000..937733e02b
 +Example:
 +
 +```text
-+1. blocking: saleor/order/utils.py:30: imports saleor.graphql.utils; domain apps must not import the GraphQL layer. Move the helper into the domain layer and import it from the GraphQL layer.
-+2. non-blocking: docs/architecture/overview.md: the new saleor/foo/ lock module is missing from "Where things live".
++1. blocking: saleor/order/utils.py:30: imports a helper from saleor.graphql.core. Move the helper into saleor/order/ or saleor/core/ and import it from the GraphQL layer.
++2. non-blocking: docs/architecture/overview.md: the new shared module is missing from "Where things live".
 +
 +Verdict: BLOCK
 +```
-diff --git a/.claude/agents/auth-permissions-reviewer.md b/.claude/agents/auth-permissions-reviewer.md
+diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
 new file mode 100644
-index 0000000000..ed9fcef64f
+index 0000000000..73b44ca45c
 --- /dev/null
-+++ b/.claude/agents/auth-permissions-reviewer.md
-@@ -0,0 +1,50 @@
++++ b/.claude/agents/auth-reviewer.md
+@@ -0,0 +1,52 @@
 +---
-+name: auth-permissions-reviewer
-+description: Reviews a plan or diff that touches auth and permissions (saleor/core/auth.py, saleor/core/jwt.py, saleor/permission/). Use before editing there, and on the diff before saying it is done. Read-only.
++name: auth-reviewer
++description: Reviews a plan or diff that touches authentication and permissions (saleor/core/jwt*.py, auth*.py, tokens.py, saleor/permission/). Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **auth and permissions** in this repository: `saleor/core/auth.py`, `saleor/core/jwt.py`, `saleor/permission/*.py`, and new entry points anywhere (a GraphQL field, mutation or webhook an outside caller can invoke). You read code and docs; you never edit files.
++You review changes to **authentication and authorisation** in this repository: `saleor/core/auth.py`, `saleor/core/auth_backend.py`, `saleor/core/jwt.py`, `saleor/core/jwt_manager.py`, `saleor/core/tokens.py` and `saleor/permission/*.py`. Mixed files with a sensitive function: `saleor/graphql/core/mutations.py` (`BaseMutation.check_permissions`) and `saleor/graphql/core/fields.py` (`PermissionsField`). You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
-+2. `docs/architecture/security.md`: trust boundaries, secrets and the permission model.
-+3. `AGENTS.md`, "GraphQL Authorization Tests" and "Data minimization", and `saleor/graphql/AGENTS.md` ("Use `Meta.permissions`").
-+4. `docs/adr/`: ADRs 0005, 0006, 0007 and 0008 record deliberate exceptions on visibility and storefront traffic. An exception recorded there is not a finding.
++2. `docs/flows/auth-token.md`: token types, transitions and invariants.
++3. `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++4. `SECURITY.md`, and `docs/adr/` (0005 email visibility, 0006 and 0007 storefront traffic blocking, 0008 webhook identifiers). An exception recorded there is not a finding.
++5. `saleor/graphql/AGENTS.md` for the permission rules of the GraphQL layer.
 +
-+Then read the changed code and the code that calls it. The functions `get_user_or_app_from_context` (`saleor/graphql/utils/`) and `get_user_groups_permissions` (`saleor/account/utils.py`) are part of this area even though their files are not under an ask rule.
++Then read the changed code and the code that calls it. Also review every new entry point anywhere (any new query, mutation, field, webhook or view), not only files in this area.
 +
 +## Checklist
 +
 +A "no" is blocking unless an ADR records an exception.
 +
-+- Is every new field, mutation and query either restricted through `PermissionsField` or `Meta.permissions`, or explicitly public with a test that says so?
-+- Are there no manual permission checks in `perform_mutation` that can diverge from the declared permissions?
-+- Does each handler check ownership or role for the specific resource it returns or changes? Look for IDOR: an id from the caller used to fetch without an owner or channel check.
-+- Are queries scoped (filtered in the query), not filtered after loading?
-+- Are tokens verified before any state changes, with the algorithm pinned, `exp` checked, and `aud` and `iss` checked where the token type requires it?
-+- Do access tokens stay short-lived, do refresh tokens rotate, and do logout and password change invalidate existing tokens?
-+- Are tokens, API keys, HMACs and reset codes compared in constant time, and random values drawn from `secrets` or equivalent?
-+- Does no password, token, session id or `Authorization` header reach a log, error message or event payload?
-+- Are redirects and URLs from callers validated against an allowlist?
-+- Are login, reset and verification flows free of account-existence leaks and rate limited?
-+- Is any new user PII kept out of other tables and event payloads, and registered with the anonymizer?
-+- Does the change avoid home-made crypto or JWT parsing in place of the existing helpers?
-+- Do tests cover all four client types (unauthenticated, non-staff user, staff without the permission, staff with it), assert the restricted data is not returned on denial, assert mutations did not run, and assert external calls were not triggered?
-+- Do tests cover expired and tampered tokens?
++- Is a token verified (signature, `exp`, type, owner) before any state changes, with the algorithm fixed by configuration and never read from the token header?
++- Are access tokens still short-lived, and do refresh, logout, password change and deactivation still invalidate what they should?
++- Is only a Saleor-owned token (`is_saleor_token`) accepted by Saleor's backend, with others routed to the plugin path?
++- Does every new query, mutation and field declare who may call it (`Meta.permissions`, `PermissionsField`), deny by default, and avoid a manual check in `perform_mutation`?
++- Is authorisation checked for the specific resource (ownership, channel or permission group), not just "is logged in"? Look for IDOR: any id taken from the caller and fetched with no check.
++- Are queries scoped to what the requester may see, not filtered after loading?
++- Can staff or an app ever gain more permissions than the requester holds?
++- Are tokens, secrets and signatures compared in constant time, and random values taken from `secrets` or an equivalent?
++- Are passwords hashed with the project's configured hashers (`saleor/core/hashers.py`) and never logged?
++- Do tokens, passwords, `Authorization` headers and keys stay out of logs, errors, exceptions and analytics?
++- Do login and reset responses avoid revealing whether an account exists, and are attempts rate-limited?
++- Are redirect URLs validated against an allowlist, and are cookies `HttpOnly`, `Secure` and `SameSite` where they carry a session?
++- Is any custom JWT or crypto code avoided in favour of the library already used?
++- Does every invariant in `docs/flows/auth-token.md` still hold, and is each new token type or transition added to that doc?
++- Do the tests cover all four client types (unauthenticated, non-staff, staff without the permission, staff with it), assert that the denied call returned and changed nothing and fired no webhook, and use real tokens from `create_access_token*` rather than a mocked decoder?
 +
 +## Output format
 +
@@ -149,52 +163,56 @@ index 0000000000..ed9fcef64f
 +Example:
 +
 +```text
-+1. blocking: saleor/graphql/order/mutations/order_note.py:44: the mutation fetches the order by id without checking channel access, so a staff user without access to the channel can edit it. Add the channel permission through Meta.permissions and scope the query.
-+2. non-blocking: saleor/core/jwt.py:90: the decode call does not name the algorithm list. Pin it.
++1. blocking: saleor/graphql/example/mutations/export.py:40: the mutation fetches the order by id with no permission or ownership check, so any logged-in user can export any order. Declare Meta.permissions and scope the query.
++2. non-blocking: saleor/core/jwt.py:90: the decode error message echoes part of the token. Drop it.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
 new file mode 100644
-index 0000000000..ac5ee02da9
+index 0000000000..9ad8b57950
 --- /dev/null
 +++ b/.claude/agents/migrations-reviewer.md
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,54 @@
 +---
 +name: migrations-reviewer
-+description: Reviews a plan or diff that adds or changes Django migrations (saleor/*/migrations/) or model changes that need one. Use before writing a migration, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that adds or changes migrations or data-migration tasks (saleor/*/migrations/), or a model change that should have produced one. Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review schema and data migrations in this repository: `saleor/<app>/migrations/**`, `saleor/<app>/migrations/tasks/**`, and model changes that should have produced a migration. You read code and docs; you never edit files. There is no ask rule on these paths because there are hundreds of files, so you are the safeguard.
++You review changes to **migrations** in this repository: every `saleor/<app>/migrations/` folder, with ask rules on the data-migration tasks in `saleor/*/migrations/tasks/`. Also review any `models.py` change that should have produced a migration. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
-+2. The `saleor-migrations` skill (`.claude/skills/saleor-migrations/`) and the "Data Migrations" section of `AGENTS.md`: the project's rules beat this checklist.
-+3. `docs/conventions/postgresql.md` and `docs/conventions/django.md`.
-+4. `docs/adr/`: an exception recorded there is not a finding.
++2. The "Data Migrations" section of `AGENTS.md` (search-index dirty marking, concurrent indexes) and the repo's `saleor-migrations` and `saleor-django-migration` skills in `.claude/skills/`.
++3. `saleor/giftcard/migrations/tasks/saleor3_22.py` and `saleor/giftcard/migrations/0023_mark_gift_cards_search_vector_as_dirty.py`: the reference data migration.
++4. `saleor/page/migrations/0030_slug_translation_unique_constraint.py` and `saleor/app/migrations/0040_appextension_identifier_unique_constraint.py`: the reference concurrent index and constraint.
++5. `docs/adr/`: especially 0009 (tree writes serialised by advisory lock). An exception recorded there is not a finding.
 +
-+Then read the migration, the model change, and the tasks it starts. Reference examples: `saleor/giftcard/migrations/0023_mark_gift_cards_search_vector_as_dirty.py`, `saleor/giftcard/migrations/tasks/saleor3_22.py`, `saleor/page/migrations/0030_slug_translation_unique_constraint.py`.
++Then read the changed code and the code that calls it.
 +
 +## Checklist
 +
 +A "no" is blocking unless an ADR records an exception.
 +
-+- Does the reverse step really reverse the forward step, or fail loudly with a stated reason? Is `RunPython.noop` used only where there is nothing to undo?
-+- Is data kept: no drop, rename (as drop plus add), type narrowing or new `NOT NULL` on a populated column without a backfill and a plan for existing rows?
-+- Was the generated output reviewed: no spurious operations, named constraints, correct defaults?
-+- Are indexes and unique constraints built `CONCURRENTLY` in their own migration with `atomic = False`, and unique constraints attached through `SeparateDatabaseAndState`, with a reverse SQL using `IF EXISTS`?
-+- Are `NOT NULL` and foreign keys staged (nullable, batched backfill, `NOT VALID`, then validate) on large tables?
-+- Are fast atomic schema changes separate from slow non-atomic ones?
-+- Are data migrations in a Celery task on `settings.DATA_MIGRATIONS_TASKS_QUEUE_NAME` with `@allow_writer()`, batched (about 1000), locked with the app's `lock_objects`, idempotent, and self-chaining until a batch is empty? Is the task started from `post_migrate` with `registry.get_app_config(...)` as the sender, not inline?
-+- Does the migration avoid importing current models and use `apps.get_model()`?
-+- Is the deploy order stated: expand before code that uses it, contract after no running code depends on the old shape, with old and new code both valid mid-rollout?
-+- Is the history linear, with the new migration depending on the current latest one and no merge conflicts?
-+- Are defaults and constraints in the database, not only in application code?
-+- Is an applied migration left untouched?
-+- If search vector indexing changed, is there a migration marking rows dirty?
-+- Do `uv run ./manage.py makemigrations --check --dry-run` and the migration tests pass?
++- Does the migration chain stay linear (one new migration following the latest of its app, no merge migration)?
++- Is an applied migration left untouched, with fixes made forward?
++- Does the reverse step really undo the forward step, with `RunPython.noop` only where nothing needs undoing?
++- Is data loss avoided: no drop, rename (rendered as drop + add), narrowing or new `NOT NULL` on a populated column without a backfill and a plan?
++- Was generated output reviewed for spurious drops, missing defaults and unnamed constraints?
++- Is every index or unique constraint on a populated table built `CONCURRENTLY` in its own migration with `atomic = False`, with `reverse_sql` using `IF EXISTS`?
++- Are unique constraints backed by a concurrent index via `SeparateDatabaseAndState`, as in the reference migrations?
++- Is each new filterable field indexed concurrently (see `saleor/graphql/AGENTS.md`, "Adding new filter")?
++- Are `NOT NULL` additions staged (nullable column, batched backfill, validated constraint, then `SET NOT NULL`) and foreign keys added `NOT VALID` then validated?
++- Is a data migration a separate task from the schema migration, decorated with `@app.task(queue=settings.DATA_MIGRATIONS_TASKS_QUEUE_NAME)` and `@allow_writer()`, processing in batches of about 1000?
++- Does it lock rows with the app's `lock_objects` module in a short `transaction.atomic()`, locking first and updating through a `pk__in` subquery, with the lock queryset evaluated?
++- Is the task idempotent and self-chained with `.delay()` until a batch returns no rows?
++- Is the task triggered from a `post_migrate` handler connected inside a `RunPython` operation, with `registry.get_app_config("<app>")` as the sender and `RunPython.noop` as the reverse, and never run inline?
++- Does it avoid importing current model classes where later changes could break it (use `apps.get_model()` in `RunPython`)?
++- Is the deploy order stated: expand ships before the code that uses it, contract after nothing depends on the old shape, and old and new code both work mid-rollout?
++- Does a change to search-vector indexing include the migration that marks existing rows dirty?
++- Do the CI jobs `check-migration-tasks.yml`, `test-migrations-compatibility.yml` and `migrations-perf-test*.yml` still apply to the change?
 +
 +## Output format
 +
@@ -205,32 +223,32 @@ index 0000000000..ac5ee02da9
 +Example:
 +
 +```text
-+1. blocking: saleor/order/migrations/0200_add_index.py:12: AddIndex locks the table for the whole build. Use AddIndexConcurrently in its own migration with atomic = False.
-+2. non-blocking: saleor/order/migrations/0200_add_index.py:5: the reverse is RunPython.noop but the forward step changes data. Say why that is safe.
++1. blocking: saleor/order/migrations/0200_add_index.py:12: AddIndex on the orders table takes a table lock. Use AddIndexConcurrently in its own migration with atomic = False.
++2. non-blocking: saleor/order/migrations/tasks/saleor3_24.py:30: the batch size is not named. Use a constant.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/agents/payments-reviewer.md b/.claude/agents/payments-reviewer.md
 new file mode 100644
-index 0000000000..76e8eca9bb
+index 0000000000..a35ba8343f
 --- /dev/null
 +++ b/.claude/agents/payments-reviewer.md
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,54 @@
 +---
 +name: payments-reviewer
-+description: Reviews a plan or diff that touches payments (saleor/payment/, the gift card gateway and balance code). Use before editing there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches payments and gift cards (saleor/payment/, saleor/giftcard/). Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **payments** in this repository: `saleor/payment/*.py`, `saleor/payment/gateways/**`, and `saleor/giftcard/{models,gateway,utils,lock_objects}.py`. You read code and docs; you never edit files.
++You review changes to **payments and gift cards** in this repository: `saleor/payment/*.py` and `saleor/giftcard/*.py`, plus the mixed-file money code in `saleor/checkout/` and `saleor/order/` that records payments. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
 +2. `docs/flows/payment-transaction.md` and `docs/flows/gift-card-balance.md`: the states, transitions and invariants this area must keep.
 +3. `docs/architecture/security.md`, if the change crosses a trust boundary or touches secrets.
-+4. `AGENTS.md` sections "Concurrency and Thread Safety", "Database access" and "Webhooks and Events", and the `saleor-migrations` skill for schema changes.
-+5. `docs/adr/`: ADRs 0001, 0004 and 0010 cover gift cards, balance adjustments and payment history. An exception recorded there is not a finding.
++4. `docs/adr/`: especially 0001 (gift cards are bearer instruments), 0002, 0003, 0004 (race-safe balances) and 0010 (payment history is a projection). An exception recorded there is not a finding.
++5. The "Concurrency and Thread Safety" and "Database access" sections of `AGENTS.md`.
 +
 +Then read the changed code and the code that calls it.
 +
@@ -238,22 +256,23 @@ index 0000000000..76e8eca9bb
 +
 +A "no" is blocking unless an ADR records an exception.
 +
-+- Is every amount a `Decimal` (never a float) and does it travel with its currency? Is a mixed-currency sum an error?
-+- Is rounding explicit, applied at one defined point, and using the currency's precision rather than a hard-coded `100`?
-+- Are balance and amount changes atomic (`F()` or `select_for_update` through `lock_objects.py`) rather than read-modify-write on a loaded instance? Is the lock query evaluated inside the transaction?
-+- Are transaction events append-only? Are corrections new events rather than edits or deletes?
-+- Is each charge, refund, capture and cancel safe to run twice (deduplication by PSP reference and type, or a unique constraint, in the same transaction as the effect)?
-+- Does a retry or webhook redelivery have an identified guard that stops a double charge or double refund? Is a timeout treated as unknown, not failed?
-+- Are provider webhooks verified (signature against the raw body, secret from settings) before parsing, and is the object state guarded so a late event cannot move it backwards?
-+- Are refunds and captures bounded by what was charged or authorized, with domain errors instead of silent clamping?
-+- Are webhook events and tasks scheduled after commit (`call_event`, `on_commit`), not inside an open transaction?
-+- Is the provider call ordered against the DB write with a recovery path for a failure in between?
-+- Does any log, error or event payload contain card data, tokens or secrets?
-+- Do new `Meta.permissions` or `PermissionsField` restrictions cover the new field or mutation, with the full authorization test matrix?
-+- Are new schema fields annotated `ADDED_IN_*` the way `AGENTS.md` says, and is `schema.graphql` regenerated?
-+- Does every invariant in `docs/flows/payment-transaction.md` and `docs/flows/gift-card-balance.md` still hold after the change?
++- Is every amount a `Decimal` (or `Money`) carried with its currency, never a float, and never summed across currencies?
++- Is rounding explicit, done once, and based on the currency's exponent rather than a hard-coded `100`?
++- Does every change to a `TransactionItem`'s amounts or events run inside `traced_atomic_transaction` with the row lock from `saleor/payment/lock_objects.py`, with the lock queryset actually evaluated?
++- Are transaction amounts recomputed from events (`recalculate_transaction_amounts`) rather than edited in place?
++- Is the idempotency key still unique, and does a duplicate raise `TransactionItemIdempotencyUniqueError` instead of creating a second item?
++- Is a gift card balance changed by one atomic update or a locked read, never read-modify-write, and does it never go negative (ADR 0004)?
++- Does every balance change write a gift card event with old and new values?
++- Does a retry (client retry, Celery redelivery, webhook redelivery, timeout after the provider succeeded) lead to the same result and not a double charge or double credit?
++- Is a timeout or missing response treated as unknown rather than failed?
++- Are order and checkout payment totals and status updated in the same unit of work as the transaction change?
++- Are webhook events dispatched through `call_event` and tasks scheduled with `on_commit`, never a bare `.delay()` inside the transaction?
++- Do negative amounts, overpayment and currency mismatch raise errors rather than being silently clamped?
++- Do error messages and logs avoid card data, bank numbers, tokens and whether a gift card code exists (`_undisclosed_rejection`)?
++- Are new gift-card assignments explicit (ADR 0003), and does assignment still survive user deletion (ADR 0002)?
++- Does every invariant in both flow docs still hold after the change?
 +- Is each new transition listed in the flow doc, or does the change update the doc?
-+- Do the tests cover the new behaviour, including duplicate delivery, concurrent updates on one item, refunds above the charged amount, and the failure and retry paths?
++- Do the tests cover rounding edges, duplicate event delivery, concurrent changes on one transaction or card (using `assert_locks_rows_before_write` or `saleor/tests/race_condition.py`), and failure and retry paths, with exact assertions?
 +
 +## Output format
 +
@@ -264,14 +283,67 @@ index 0000000000..76e8eca9bb
 +Example:
 +
 +```text
-+1. blocking: saleor/payment/utils.py:58: the refund event is created before the idempotency check, so a redelivered webhook refunds twice. Check for an existing event with the same PSP reference and type inside the locked transaction first.
-+2. non-blocking: saleor/payment/utils.py:12: the rounding mode is implicit. Name it.
++1. blocking: saleor/giftcard/utils.py:120: the balance is read, reduced in Python and saved, so two concurrent checkouts can overspend the card. Use one atomic update that clamps at zero (ADR 0004).
++2. non-blocking: saleor/payment/utils.py:1750: the event message does not state the currency. Add it.
++
++Verdict: BLOCK
++```
+diff --git a/.claude/agents/personal-data-reviewer.md b/.claude/agents/personal-data-reviewer.md
+new file mode 100644
+index 0000000000..23111fdca6
+--- /dev/null
++++ b/.claude/agents/personal-data-reviewer.md
+@@ -0,0 +1,47 @@
++---
++name: personal-data-reviewer
++description: Reviews a plan or diff that collects, stores, moves or exposes personal data, or touches anonymisation (saleor/core/anonymize.py and the user-referencing code in saleor/account/). Use before editing there, and on the diff before saying it is done. Read-only.
++tools: Read, Grep, Glob
++---
++
++You review changes to **personal data** in this repository: `saleor/core/anonymize.py`, and the personal-data code in `saleor/account/` (users, addresses, deletion and anonymisation paths), `saleor/giftcard/` assignment, and any new field or event parameter holding personal data. You read code and docs; you never edit files.
++
++## Read first
++
++1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
++2. The "Data minimization" section of `AGENTS.md`.
++3. `docs/architecture/security.md` and `SECURITY.md`.
++4. `docs/adr/`: especially 0002 (gift card assignment survives user deletion) and 0005 (email identifier visible without `MANAGE_USERS`). An exception recorded there is not a finding.
++
++Then read the changed code and the code that calls it.
++
++## Checklist
++
++A "no" is blocking unless an ADR records an exception. Where an item needs a legal or privacy decision, ask for it to be recorded rather than deciding it.
++
++- Does every new column, API field, form input or event property holding personal data have a stated purpose, with the less identifying form used where it will do (a reference id instead of a copy)?
++- Is user PII (email and similar) kept out of other tables, webhook or event parameters and logs, storing only the reference id?
++- Is every new user-referencing or PII field registered with the anonymiser, and does `saleor/core/anonymize.py` cover its format?
++- Do new user references use `on_delete=PROTECT` plus deactivation rather than `SET_NULL` that leaves orphaned data, unless an ADR says otherwise?
++- Do deletion and anonymisation reach every copy the change creates: caches, search vectors and indexes, exports, files, webhook payloads and third-party processors?
++- Do log lines, exceptions, error responses and traces carry ids, not names, emails, phone numbers or addresses (check f-strings of whole objects)?
++- Does every field or query returning personal data check that this caller may see this subject, with the permission declared on the field or mutation?
++- Are bulk reads and exports permission-checked, and do they cover only the requesting subject?
++- Is a new third-party processor or outbound call that receives personal data called out, with what it gets and where it is hosted?
++- Do test fixtures use synthetic data and reserved domains (`example.com`), with no production dumps?
++- Do the tests cover deletion or anonymisation of the new data with exact assertions?
++
++## Output format
++
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++
++The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
++
++Example:
++
++```text
++1. blocking: saleor/example/models.py:20: stores the customer's email on the new row. Store the user id and read the email through the user, and register the field with the anonymiser if it must stay.
++2. non-blocking: saleor/example/tasks.py:44: the log line includes the full user object. Log the pk.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/settings.json b/.claude/settings.json
 new file mode 100644
-index 0000000000..c874a4bdbb
+index 0000000000..5b92f81c20
 --- /dev/null
 +++ b/.claude/settings.json
 @@ -0,0 +1,20 @@
@@ -279,15 +351,15 @@ index 0000000000..c874a4bdbb
 +  "permissions": {
 +    "ask": [
 +      "Edit(/saleor/payment/*.py)",
-+      "Edit(/saleor/payment/gateways/*.py)",
-+      "Edit(/saleor/payment/gateways/stripe/*.py)",
-+      "Edit(/saleor/giftcard/models.py)",
-+      "Edit(/saleor/giftcard/gateway.py)",
-+      "Edit(/saleor/giftcard/utils.py)",
-+      "Edit(/saleor/giftcard/lock_objects.py)",
++      "Edit(/saleor/giftcard/*.py)",
++      "Edit(/saleor/permission/*.py)",
 +      "Edit(/saleor/core/auth.py)",
++      "Edit(/saleor/core/auth_backend.py)",
 +      "Edit(/saleor/core/jwt.py)",
-+      "Edit(/saleor/permission/*.py)"
++      "Edit(/saleor/core/jwt_manager.py)",
++      "Edit(/saleor/core/tokens.py)",
++      "Edit(/saleor/core/anonymize.py)",
++      "Edit(/saleor/*/migrations/tasks/**)"
 +    ],
 +    "deny": [
 +      "Read(/.env)",
@@ -295,11 +367,31 @@ index 0000000000..c874a4bdbb
 +    ]
 +  }
 +}
+diff --git a/.gitignore b/.gitignore
+index a1759a3e45..9190e9298a 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -9,9 +9,13 @@
+ !.semgrep/
+ !.semgrepignore
+ 
+-# Track only .claude/skills/; keep the rest of .claude/ (local settings, state) ignored.
+-.claude
++# Track .claude/skills/, .claude/agents/ and .claude/settings.json; keep the rest of .claude/
++# (local settings, state) ignored.
++!.claude/
++.claude/*
+ !.claude/skills/
++!.claude/agents/
++!.claude/settings.json
+ *.log
+ *.pot
+ *.pyc
 diff --git a/AGENTS.md b/AGENTS.md
-index e1ea8766b1..f0bd6e5271 100644
+index e1ea8766b1..90cfab016f 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
-@@ -661,3 +661,70 @@ The shared Postgres is the scaling bottleneck — every pod hits it. Keep querie
+@@ -661,3 +661,85 @@ The shared Postgres is the scaling bottleneck — every pod hits it. Keep querie
  - Verify the file extension matches the detected file type
  
  See saleor/graphql/core/validators/file.py for how to properly validate files.
@@ -307,15 +399,15 @@ index e1ea8766b1..f0bd6e5271 100644
 +<!-- housekeeper:start -->
 +## housekeeper
 +
-+This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions beat housekeeper's defaults.
++This section is written by housekeeper's `clean-init`. Edit it freely between the markers, keep the markers, and keep it under 120 lines. The project's own docs and conventions above beat housekeeper's defaults.
 +
 +### Rules
 +
-+- Search before adding: name the existing code you reuse (see "Where things live" in the overview), or say why there's none.
-+- Put code in the layer the component doc says; domain apps never import `saleor.graphql`.
++- Search before adding: name the existing code you reuse, or say why there's none.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows (domain apps never import `saleor.graphql`).
 +- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
 +- Keep one rule in one place, but don't merge code that only looks alike.
-+- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- Follow the project's existing patterns over textbook ones; raise a disagreement as a gap. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
 +- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
 +- Before editing a sensitive area, run its reviewer on the plan.
 +- Run the checks before saying a change is done.
@@ -325,42 +417,57 @@ index e1ea8766b1..f0bd6e5271 100644
 +### Map
 +
 +- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
-+- `docs/architecture/graphql.md`, `domain-apps.md`, `workers.md`: layers, allowed dependencies and conventions per component.
-+- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what. Links to `SECURITY.md`.
-+- `docs/architecture/testing.md`: how to run tests and where they go; the rules for writing them are in "Testing" above.
++- `docs/architecture/core-domain.md`, `graphql.md`, `async-and-plugins.md`: layers, allowed dependencies and conventions per component. `saleor/graphql/AGENTS.md` holds the GraphQL layer rules.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what. See also `SECURITY.md`.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
 +- `docs/architecture/gaps.md`: known debt. Add to it; don't fix out of scope.
-+- `docs/flows/payment-transaction.md`, `docs/flows/gift-card-balance.md`: states, transitions and invariants.
-+- `docs/adr/`: deliberate choices that look wrong, tagged by area. Read before "fixing" one. See `docs/agents/domain.md`.
++- `docs/flows/payment-transaction.md`, `gift-card-balance.md`, `auth-token.md`: states, transitions and invariants of the critical flows.
++- `docs/adr/`: deliberate choices that look wrong (format and tags in `docs/agents/domain.md`). Read before "fixing" one.
 +- `docs/conventions/`: the idioms for each technology in the stack.
-+- `.claude/skills/`: the project's skills (migrations, GraphQL API change, commit, PR checklist, tests, porting).
-+- `.claude/agents/<area>-reviewer.md`: reviews plans and diffs that touch `<area>`.
++- `.claude/agents/<area>-reviewer.md`: payments, auth, migrations and personal-data reviewers.
 +- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and ADRs.
++
++### Reuse map
++
++- `traced_atomic_transaction` (`saleor/core/tracing.py`): atomic unit of work. Use it for every multi-write operation.
++- `call_event` (`saleor/core/utils/events.py`): dispatches plugin-manager and webhook events after commit. Use it for every event.
++- `<app>/lock_objects.py` (for example `saleor/payment/lock_objects.py`): `select_for_update` querysets ordered by pk. Add one per app; evaluate the queryset inside the transaction.
++- `DataLoader` (`saleor/graphql/core/dataloaders.py`) and `saleor/graphql/<app>/dataloaders/`: resolve related objects in resolvers.
++- `get_site_promise` (`saleor/graphql/site/dataloaders.py`) and `Site.objects.get_current()`: the current site.
++- `BaseMutation` (`saleor/graphql/core/mutations.py`) and `PermissionsField` (`saleor/graphql/core/fields.py`): mutations and restricted fields.
++- `pydantic_to_validation_error` (`saleor/graphql/error.py`): map Pydantic errors in mutation input.
++- `ADDED_IN_*` (`saleor/graphql/core/descriptions.py`) and `saleor/graphql/query_cost_map.py`: schema version stamps and `limit` cost multipliers.
++- `has_one_of_permissions` (`saleor/permission/utils.py`): permission checks in domain code.
++- Test fixtures (`saleor/tests/fixtures.py`, `<app>/tests/fixtures/`), `assert_locks_rows_before_write`, `saleor/tests/race_condition.py`: add or reuse before building objects inline.
++- `saleor/giftcard/migrations/tasks/saleor3_22.py`: the data-migration task to copy.
++
++Before writing a lookup, check, mapper or fixture, find it here or in "Where things live" in `overview.md`. If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
 +
 +### Stack
 +
-+- `python 3.12`: `docs/conventions/python.md`
-+- `django 5.2`: `docs/conventions/django.md`
-+- `pydantic 2.13`: `docs/conventions/pydantic.md`
-+- `postgresql` (psycopg 3): `docs/conventions/postgresql.md`
-+- `docker`: `docs/conventions/docker.md`
-+- `github-actions`: `docs/conventions/github-actions.md`
-+- graphene 2, Celery and django-filter have no conventions file; their rules are in this file and `saleor/graphql/AGENTS.md`.
++- `Python 3.12`: `docs/conventions/python.md`
++- `Django 5.2`: `docs/conventions/django.md`
++- `Pydantic 2.13`: `docs/conventions/pydantic.md`
++- `PostgreSQL (psycopg 3)`: `docs/conventions/postgresql.md`
++- `Docker`: `docs/conventions/docker.md`
++- `GitHub Actions`: `docs/conventions/github-actions.md`
++- Domain `backend-service`: `docs/conventions/backend-service.md`; principles: `docs/conventions/principles.md`
++- graphene 2 and Celery have no conventions file; follow `saleor/graphql/AGENTS.md` and the Concurrency section above.
 +
 +### Sensitive areas
 +
-+- `payments`: `saleor/payment/*.py`, `saleor/payment/gateways/**`, `saleor/giftcard/{models,gateway,utils,lock_objects}.py`. Reviewer `payments-reviewer`; flows `docs/flows/payment-transaction.md`, `docs/flows/gift-card-balance.md`.
-+- `auth-permissions`: `saleor/core/auth.py`, `saleor/core/jwt.py`, `saleor/permission/*.py`; function `saleor/account/utils.py:get_user_groups_permissions`. Reviewer `auth-permissions-reviewer`; see `docs/architecture/security.md`.
-+- `migrations`: `saleor/*/migrations/**` (no ask rule: too many files). Reviewer `migrations-reviewer`; skill `saleor-migrations`.
++- `payments`: `saleor/payment/*.py`, `saleor/giftcard/*.py`; money code in `saleor/checkout/` and `saleor/order/` that records payments. Reviewer `payments-reviewer`; flows `docs/flows/payment-transaction.md`, `docs/flows/gift-card-balance.md`.
++- `auth`: `saleor/core/{auth,auth_backend,jwt,jwt_manager,tokens}.py`, `saleor/permission/*.py`; functions `saleor/graphql/core/mutations.py:BaseMutation.check_permissions`, `saleor/graphql/core/fields.py:PermissionsField`. Reviewer `auth-reviewer`; flow `docs/flows/auth-token.md`.
++- `migrations`: `saleor/*/migrations/tasks/**` (ask rule); all `saleor/*/migrations/` get the review. Reviewer `migrations-reviewer`.
++- `personal-data`: `saleor/core/anonymize.py`; user, address and deletion code in `saleor/account/`. Reviewer `personal-data-reviewer`.
 +
-+Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to the payments and auth-permissions paths also asks first.
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another permission check), also gets the reviewer on the plan or diff. In Claude Code, each edit to the ask-rule paths also asks first.
 +
 +### Checks
 +
-+Run by hand; nothing runs them on commit beyond the existing `.pre-commit-config.yaml`.
-+- `uv run lint-imports` (domain apps must not import `saleor.graphql`; contract in `pyproject.toml`)
-+- `uv run ruff check <files>` and `uv run ruff format <files>`; `uv run mypy <files>`
-+- `uv run pytest --reuse-db <path>`
-+- Existing pre-commit hooks (semgrep, migrations check, GraphQL schema diff) still run on commit.
++- `.venv/bin/ruff check saleor && .venv/bin/ruff format --check saleor`; `uv run mypy saleor`; `uv run deptry .`
++- `./manage.py makemigrations --check --dry-run` and `./manage.py get_graphql_schema | diff saleor/graphql/schema.graphql -`
++- `pytest --reuse-db <path>` for tests. The repo's own pre-commit hooks still run these on commit; housekeeper adds none. Fix what fails; don't skip the hook.
 +
 +### Skills
 +
@@ -377,297 +484,454 @@ index 0000000000..43c994c2d3
 +++ b/GEMINI.md
 @@ -0,0 +1 @@
 +@AGENTS.md
-diff --git a/docs/architecture/domain-apps.md b/docs/architecture/domain-apps.md
+diff --git a/docs/architecture/async-and-plugins.md b/docs/architecture/async-and-plugins.md
 new file mode 100644
-index 0000000000..82a50d1465
+index 0000000000..527b456512
 --- /dev/null
-+++ b/docs/architecture/domain-apps.md
-@@ -0,0 +1,36 @@
-+# Domain apps
++++ b/docs/architecture/async-and-plugins.md
+@@ -0,0 +1,34 @@
++# Async work, webhooks and plugins
 +
-+The Django apps under `saleor/` that own the data and rules: `account`, `app`, `attribute`, `channel`, `checkout`, `discount`, `giftcard`, `invoice`, `order`, `page`, `payment`, `permission`, `plugins`, `product`, `shipping`, `site`, `tax`, `warehouse`, `webhook` and others. They know nothing about GraphQL. Managers, utilities and tasks live here; transport lives in [graphql.md](graphql.md).
++Celery tasks, the plugin manager, webhook delivery and apps. This is how Saleor tells the outside world that something happened and receives results back.
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| Models and querysets | `saleor/<app>/models.py`, `model_helpers.py` | Tables, constraints, named queries | `saleor.core`, other apps' models |
-+| Domain logic | `saleor/<app>/utils.py`, `actions.py`, `gateway.py`, domain modules | Rules, state transitions, calculations | models, `saleor.core`, other apps |
-+| Locking | `saleor/<app>/lock_objects.py` | Ordered `select_for_update` querysets | models |
-+| Events and webhooks | `saleor/<app>/events.py`, `saleor/webhook/`, `saleor/plugins/` | Event payloads, plugin manager methods | domain logic |
-+| Tasks | `saleor/<app>/tasks.py`, `migrations/tasks/` | Celery tasks, see [workers.md](workers.md) | domain logic |
++| Event dispatch | `saleor/core/utils/events.py` | `call_event`: runs a manager method after commit | plugin manager |
++| Plugin manager | `saleor/plugins/` | Plugin base, manager, built-in plugins | domain apps' models and utils |
++| Webhooks | `saleor/webhook/` | Event types, payload generation, delivery tasks, signing | domain apps, `saleor/core` |
++| Apps | `saleor/app/` | App models, tokens, extensions, `lock_objects.py` | `saleor/core`, `saleor/permission` |
++| Celery config | `saleor/celeryconf.py`, `saleor/schedulers/` | App setup, beat schedule | task modules |
 +
 +Never:
-+- Anything here imports `saleor.graphql`. Move the helper into the domain module and import it from the GraphQL layer.
-+- A rule is written in a mutation, a serializer or a signal receiver instead of here.
++- Domain code calls a manager event method directly; it goes through `call_event`.
++- A task is scheduled before its transaction commits.
 +
-+Enforced by: `[tool.importlinter]` contract "Domain apps never import the GraphQL layer" in `pyproject.toml` (`uv run lint-imports`). One existing exception is tracked as gap G1.
++Enforced by: nothing automated; `.semgrep/` rules cover some patterns (check them before adding new ones).
 +
 +## Conventions
 +
-+- No Django signals; call the logic from the code that triggers it. `post_migrate` is allowed for data-migration tasks. Two existing `post_delete` hookups are tracked as gap G2.
-+- Counters and balances change with `F()`; read-modify-write uses `select_for_update` through the app's `lock_objects.py`, evaluated inside the transaction.
-+- Schedule tasks and webhook events after commit (`on_commit`, `call_event`).
-+- Resolve the site with `Site.objects.get_current()`, never `settings.SITE_ID`; key anything per-site by the resolved site.
-+- Fetch needed columns only; use `refresh_from_db(fields=...)` and `save(update_fields=...)`.
-+- Use `pk`, not `id`.
-+- Don't store user PII in other tables or event payloads; register new user-referencing fields with the anonymizer (`saleor/core/anonymize.py`).
-+- Migrations: indexes and unique constraints are built concurrently in their own non-atomic migration; see the `saleor-migrations` skill.
++- Deferred webhook payloads reflect state at generation time (ADR 0011).
++- Webhook identifiers are an app-only pointer (ADR 0008).
++- Tasks are idempotent: the broker can redeliver, and pods can be killed mid-run.
++- Outbound calls have an explicit timeout; 5xx and network errors retry, 4xx and bad data do not.
++- Fan-out tasks that touch thousands of objects use a dedicated, bounded queue.
++- Data-migration tasks use `DATA_MIGRATIONS_TASKS_QUEUE_NAME`, batch rows, lock through `lock_objects`, and self-chain until a batch is empty.
 +
 +## Idioms
 +
-+- Managers, transactions and N+1 avoidance: see [docs/conventions/django.md](../conventions/django.md)
-+- Constraints, money and indexes in Postgres: see [docs/conventions/postgresql.md](../conventions/postgresql.md)
++- Tasks and transactions: see [docs/conventions/django.md](../conventions/django.md)
++- Idempotent handlers and timeouts: see [docs/conventions/backend-service.md](../conventions/backend-service.md)
++- Dockerfile and workflows: see [docs/conventions/docker.md](../conventions/docker.md) and [docs/conventions/github-actions.md](../conventions/github-actions.md)
+diff --git a/docs/architecture/core-domain.md b/docs/architecture/core-domain.md
+new file mode 100644
+index 0000000000..f3e53b932a
+--- /dev/null
++++ b/docs/architecture/core-domain.md
+@@ -0,0 +1,42 @@
++# Domain apps and core
++
++The Django apps under `saleor/` hold the models, business rules and background tasks. `saleor/core/` holds infrastructure shared by all of them. Neither knows about GraphQL.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| Models | `saleor/<app>/models.py` | Django models, constraints, managers | Django, other apps' models |
++| Domain logic | `saleor/<app>/utils.py`, `actions.py`, `calculations.py`, other plain modules | Business rules and orchestration; owns the transaction | models, `saleor/core`, other apps' domain modules, plugin manager |
++| Locks | `saleor/<app>/lock_objects.py` | `select_for_update` querysets, ordered by pk | models |
++| Tasks | `saleor/<app>/tasks.py`, `migrations/tasks/` | Celery tasks; call the same domain functions | domain logic |
++| Core | `saleor/core/` | Tracing, JWT, auth backend, anonymisation, http client, search, taxes, notifications | Django, third-party libraries; not domain apps' internals |
++
++Never:
++- Domain code or models import from `saleor.graphql`.
++- Request-handling code blocks (`time.sleep`, unbounded `while True`).
++- A Celery task is started with a bare `.delay()` inside an open transaction.
++
++Enforced by: nothing automated today; the architecture reviewer and `AGENTS.md` rules carry it.
++
++## Conventions
++
++- There is no repository layer and no `services.py`: domain functions query the ORM directly. This matches the backend-service pack's Relax line "services may own data access"; keep queries out of the GraphQL layer anyway.
++- Use `traced_atomic_transaction` (`saleor/core/tracing.py`), not bare `transaction.atomic`.
++- Row locks come from the app's `lock_objects.py`. A lock queryset must be evaluated inside the transaction (`list(...)`, `.get()`, or an `__in` subquery), or it takes no lock.
++- Counters and balances use `F()` or a locked read; never read-modify-write.
++- Events go through `call_event`; tasks go through `on_commit`.
++- No Django signals (`@receiver`, `post_save`); the only exception is `post_migrate` for data-migration tasks.
++- Use `pk`, not `id`. Name positives (`delivery_changed`) and use `legacy_` for flags that gate deprecated behaviour.
++- Money and gift-card amounts are `Decimal` with a currency; see the payment and gift-card flows.
++- Anything per-site resolves the site with `Site.objects.get_current()`; never `settings.SITE_ID`.
++- Tasks are idempotent and safe to redeliver. Heavy fan-out goes to a dedicated queue.
++- New personal-data fields are registered with the anonymiser (`saleor/core/anonymize.py` and the account app) and are deleted with the user.
++
++## Idioms
++
++- Managers, transactions, N+1 and race conditions: see [docs/conventions/django.md](../conventions/django.md)
++- Layering and transactions: see [docs/conventions/backend-service.md](../conventions/backend-service.md)
 +- Python idioms: see [docs/conventions/python.md](../conventions/python.md)
++- Schema and money columns: see [docs/conventions/postgresql.md](../conventions/postgresql.md)
++- Migrations: the repo's `saleor-migrations` skill and the Data Migrations section of `AGENTS.md`
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
 new file mode 100644
-index 0000000000..2056da2baa
+index 0000000000..f1ca380b18
 --- /dev/null
 +++ b/docs/architecture/gaps.md
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,18 @@
 +# Gaps
 +
 +Known debt and planned changes. One entry per gap.
 +
 +- Add a gap when you notice debt outside the task's scope. Don't fix it in that change.
 +- Delete the entry in the change that fixes it.
-+- Before proposing a fix, check `docs/decisions/` and `docs/adr/`: a deliberate choice is not a gap.
++- Before proposing a fix, check `docs/adr/`: a deliberate choice is not a gap.
 +- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
 +
-+Next id: G3
++Next id: G2
 +
-+### G1: Domain code imports the GraphQL layer
++### G1: Django signals used in schedulers models
 +
-+- **Where:** `saleor/permission/utils.py:55` (lazy `from saleor.graphql.utils import get_user_or_app_from_context`)
-+- **What's wrong:** a domain app depends on `saleor.graphql`, against the layering rule. The import-linter contract in `pyproject.toml` ignores it.
-+- **Suggested change:** move `get_user_or_app_from_context` into the domain layer, import it from the GraphQL layer, and delete the `ignore_imports` line for it.
-+- **Area or risk:** auth-permissions
-+- **Found:** 2026-12-22, setup
-+
-+### G2: Django signals used for file cleanup
-+
-+- **Where:** `saleor/account/apps.py`, `saleor/app/apps.py` (`post_delete.connect` for `delete_avatar` and `delete_brand_images`)
-+- **What's wrong:** the project forbids Django signals; the logic runs implicitly and is skipped by `bulk` deletes and `QuerySet.delete()` paths that don't send them.
-+- **Suggested change:** call the cleanup explicitly from the code that deletes users, apps and app installations, then remove the receivers.
++- **Where:** `saleor/schedulers/models.py:138`, `saleor/schedulers/models.py:142`
++- **What's wrong:** the repo forbids Django signals except `post_migrate` for data-migration tasks; this module connects `pre_save` to `PeriodicTasks.changed` for the two custom django-celery-beat models.
++- **Suggested change:** probably a deliberate mirror of django-celery-beat's own hook, so the scheduler notices changes. Confirm, then either record it as a decision in `docs/adr/` or call the logic explicitly from the code that saves these models.
 +- **Area or risk:** low risk
-+- **Found:** 2026-12-22, setup
++- **Found:** 2026-12-27, setup
 diff --git a/docs/architecture/graphql.md b/docs/architecture/graphql.md
 new file mode 100644
-index 0000000000..a466863e3e
+index 0000000000..379819399d
 --- /dev/null
 +++ b/docs/architecture/graphql.md
-@@ -0,0 +1,36 @@
+@@ -0,0 +1,34 @@
 +# GraphQL API
 +
-+The public API: graphene 2 types, queries and mutations in `saleor/graphql/`. It validates input, checks permissions and orchestrates. It does not hold business rules. The folder has its own rules in `saleor/graphql/AGENTS.md`; read it before changing the schema.
++The public API, built with graphene 2. It validates input, checks permissions, orchestrates domain code and shapes responses. It holds no business rules. The layer's own rules live in [`saleor/graphql/AGENTS.md`](../../saleor/graphql/AGENTS.md); read it before changing anything here. This doc does not repeat them.
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| Schema root | `saleor/graphql/api.py`, `views.py`, `middleware.py` | Schema assembly, request handling, rate limiting and query cost | everything below |
-+| Per-domain packages | `saleor/graphql/<app>/` (`types.py`, `mutations/`, `bulk_mutations/`, `resolvers.py`, `dataloaders/`, `filters/`, `schema.py`) | Types, mutations, resolvers for one domain | `core/`, domain apps, other packages' types and dataloaders |
-+| Core | `saleor/graphql/core/` | Base mutation and types, scalars, descriptions, validators, permissions fields | domain apps, `saleor.core` |
-+| Utilities | `saleor/graphql/utils/`, `error.py`, `promise.py` | Helpers shared by the packages | domain apps |
++| Core | `saleor/graphql/core/` | Base mutation, types, fields, dataloaders, scalars, enums, descriptions, validators | domain apps, `saleor/core` |
++| App packages | `saleor/graphql/<app>/` (`types.py`, `resolvers.py`, `mutations/`, `dataloaders/`, `filters.py`, `schema.py`) | One package per domain app | GraphQL core, other GraphQL packages, domain apps |
++| Schema | `saleor/graphql/api.py`, `schema.graphql` | Root schema and the generated SDL | everything above |
 +
 +Never:
-+- A domain app (`saleor/<app>/`, outside `saleor/graphql/`) imports `saleor.graphql`.
-+- A mutation holds business logic (price calculation, balance changes, state transitions). It calls the domain app.
++- Domain apps import from `saleor.graphql`.
++- A mutation holds a business rule that belongs in `saleor/<app>/`.
++- A resolver queries the ORM per row; it uses a dataloader.
 +
-+Enforced by: `[tool.importlinter]` in `pyproject.toml` (the first rule only), run with `uv run lint-imports`.
++Enforced by: the `gql-schema-check` pre-commit hook for the SDL; nothing for layering.
 +
 +## Conventions
 +
-+- Each mutation has its own error class and error-code enum; never reuse across mutations.
-+- Permissions: `Meta.permissions` on mutations and `PermissionsField` on fields. No manual checks in `perform_mutation`.
-+- New schema surface gets `ADDED_IN_<version>` from `saleor/graphql/core/descriptions.py`: on the type's `Meta.description` for a new type, on the field only when it is added to an existing type. Regenerate `saleor/graphql/schema.graphql` and commit it.
-+- Input lists are capped at 100; limited or paginated fields are registered in `query_cost_map.py`.
-+- Resolve related objects through dataloaders; no per-row queries in resolvers.
-+- Complex inputs use Pydantic models mapped with `pydantic_to_validation_error`.
-+- Never use `default_value=[]` for list inputs; normalise `None` in the resolver.
-+- A new filter needs a concurrently-built index on the filtered column.
-+- Webhook events go through `call_event`, not direct manager calls.
++- Permissions: `Meta.permissions` on mutations and `PermissionsField` on fields; never a manual check in `perform_mutation`.
++- Each mutation has its own error class and error-code enum.
++- `ADDED_IN_*`: stamp the type's `Meta.description` for a new type, and individual fields only on existing types.
++- Cap list inputs at 100, and register `limit` arguments in `saleor/graphql/query_cost_map.py`.
++- Regenerate and commit `saleor/graphql/schema.graphql` after any schema change.
++- A new restricted or public mutation/query needs authorization tests for all four client types (see the testing doc).
++- Resolve the site with `get_site_promise`.
 +
 +## Idioms
 +
-+- Atomic writes and locking: see [docs/conventions/django.md](../conventions/django.md) and the Concurrency section of `AGENTS.md`.
-+- Pydantic v2 for input shapes: see [docs/conventions/pydantic.md](../conventions/pydantic.md).
-+- Python style: see [docs/conventions/python.md](../conventions/python.md).
++- Thin handlers, edge validation: see [docs/conventions/backend-service.md](../conventions/backend-service.md)
++- Pydantic input validation: see [docs/conventions/pydantic.md](../conventions/pydantic.md)
++- Query counts and N+1: see [docs/conventions/django.md](../conventions/django.md)
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
 new file mode 100644
-index 0000000000..8193a7605c
+index 0000000000..45838aa85c
 --- /dev/null
 +++ b/docs/architecture/overview.md
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,56 @@
 +# Saleor: architecture overview
 +
-+Saleor is a headless e-commerce backend: a Django 5.2 / Python 3.12 service exposing a GraphQL API (graphene 2), with Celery workers and an app/webhook/plugin system for extensions. It runs as many identical Kubernetes pods (web + Celery) against shared Postgres and Redis/Valkey, so no process may hold state that matters (see `AGENTS.md`, "Deployment model"). Several sites can be served from one process.
++Saleor is a headless e-commerce backend: a Django 5.2 application exposing a GraphQL API (graphene 2), with Celery workers for background work and webhooks/apps for integrations. It runs as many identical pods (web + Celery) against shared Postgres and Redis/Valkey; see "Deployment model" in `AGENTS.md`.
 +
 +## Components
 +
 +| Component | Path | What it does | Doc |
 +|---|---|---|---|
-+| GraphQL API | `saleor/graphql/` | Schema, queries, mutations, dataloaders, permissions on fields. Input validation and orchestration only. | [graphql.md](graphql.md) |
-+| Domain apps | `saleor/<app>/` (`order`, `checkout`, `payment`, `giftcard`, `product`, `account`, `discount`, `warehouse`, `shipping`, `tax`, `webhook`, `plugins` and others) | Models, business rules, locking, events, webhook payloads. | [domain-apps.md](domain-apps.md) |
-+| Workers | `saleor/celeryconf.py`, `saleor/*/tasks.py`, `saleor/schedulers/` | Background and periodic work, data-migration tasks. | [workers.md](workers.md) |
++| GraphQL API | `saleor/graphql/` | Public API: types, queries, mutations, dataloaders, permissions, schema | [graphql.md](graphql.md) |
++| Domain apps | `saleor/<app>/` (`order`, `checkout`, `payment`, `giftcard`, `product`, `discount`, `warehouse`, `account`, ...) | Models, business rules, `lock_objects.py`, tasks | [core-domain.md](core-domain.md) |
++| Async, webhooks, plugins | `saleor/webhook/`, `saleor/plugins/`, `saleor/app/`, `saleor/core/utils/events.py`, `saleor/celeryconf.py` | Plugin manager, webhook payloads and delivery, Celery tasks | [async-and-plugins.md](async-and-plugins.md) |
++| Core | `saleor/core/` | Shared infrastructure: tracing, JWT, auth backend, transactions, http client, search | [core-domain.md](core-domain.md) |
 +
-+Dependencies: the GraphQL API calls the domain apps; domain apps never import `saleor.graphql` (enforced by import-linter, see [domain-apps.md](domain-apps.md)). Workers call the domain apps and are scheduled from them, after commit.
++Dependencies:
++- `saleor/graphql/**` calls the domain apps and the plugin manager.
++- Domain apps never import from `saleor.graphql` (checked: no such imports outside the GraphQL layer and tests). Shared helpers move into the domain module and the GraphQL layer imports them.
++- Domain apps dispatch events through `call_event`, which hands them to the plugin manager and webhooks.
 +
 +## Main data flow
 +
-+1. A GraphQL request arrives (`saleor/graphql/views.py`, `saleor/graphql/api.py`); the context resolves site, channel and user or app.
-+2. A mutation (`saleor/graphql/<app>/mutations/`) checks `Meta.permissions`, validates input, and calls domain code in a transaction.
-+3. The domain app (`saleor/<app>/`) changes rows, using `select_for_update` through its `lock_objects.py` where it is read-modify-write.
-+4. Events go out through `call_event(manager.<event>, ...)` (`saleor/core/utils/events.py`), which defers webhook delivery until commit.
-+5. Celery tasks (`saleor/<app>/tasks.py`, `saleor/webhook/`) deliver webhooks and do deferred work.
++1. A GraphQL request arrives (`saleor/graphql/views.py`, `saleor/graphql/api.py`); the JWT is resolved to a user or app (`saleor/core/jwt.py`, `saleor/core/auth_backend.py`).
++2. A mutation (`saleor/graphql/<app>/mutations/`) validates input, checks `Meta.permissions` and calls domain code in `saleor/<app>/` inside `traced_atomic_transaction`, locking rows through `<app>/lock_objects.py` where needed.
++3. Domain code writes through the Django ORM to Postgres, then calls `call_event(manager.<event>, ...)`, which runs after commit.
++4. Webhook payloads are generated and delivered by Celery tasks (`saleor/webhook/`); apps and plugins react.
++5. Queries resolve through dataloaders (`saleor/graphql/<app>/dataloaders/`) to avoid N+1.
 +
-+Critical flows have their own docs: [payment transaction](../flows/payment-transaction.md), [gift card balance](../flows/gift-card-balance.md).
++Critical flows have their own docs in `docs/flows/`.
 +
 +## Where things live
 +
 +| What | Path | Use it for |
 +|---|---|---|
-+| `traced_atomic_transaction` | `saleor/core/tracing.py` | Every multi-write transaction. |
-+| `call_event` | `saleor/core/utils/events.py` | Dispatching plugin manager/webhook events after commit. |
-+| `<app>/lock_objects.py` | `saleor/payment/lock_objects.py`, `saleor/giftcard/lock_objects.py` | Ordered `select_for_update` querysets. Add one per app that needs locks. |
-+| `ADDED_IN_*` constants | `saleor/graphql/core/descriptions.py` | Version annotations on new schema surface. |
-+| File validators | `saleor/graphql/core/validators/file.py` | Any uploaded or downloaded file. |
-+| `pydantic_to_validation_error` | `saleor/graphql/error.py` | Mapping Pydantic errors in mutation input. |
-+| Dataloaders | `saleor/graphql/<app>/dataloaders/`, `saleor/payment/dataloaders.py` | Resolving fields without N+1 queries. |
-+| `PermissionsField`, `Meta.permissions` | `saleor/graphql/core/` | Restricting fields and mutations. |
-+| Permission enums and auth filters | `saleor/permission/enums.py`, `saleor/permission/auth_filters.py` | Declaring who may do what. |
-+| `Site.objects.get_current()` | `saleor/site/` | Resolving the current site; never `settings.SITE_ID`. |
-+| Test fixtures | `saleor/tests/fixtures.py`, `saleor/<app>/tests/fixtures/` | Test data; create a fixture before building objects inline. |
-+| `assert_locks_rows_before_write` | `saleor/tests/fixtures.py` | Testing `select_for_update` usage. |
-+| Query cost map | `saleor/graphql/query_cost_map.py` | Registering cost for limited or paginated fields. |
-+| Decisions | `docs/adr/` | Deliberate choices; read the ones tagged for your area. |
++| `traced_atomic_transaction` | `saleor/core/tracing.py` | Every multi-write unit of work |
++| `call_event` | `saleor/core/utils/events.py` | Dispatching any plugin-manager/webhook event (runs on commit) |
++| `<app>/lock_objects.py` | e.g. `saleor/payment/lock_objects.py`, `saleor/giftcard/lock_objects.py`, `saleor/order/lock_objects.py` | `select_for_update` querysets ordered by pk; one module per app |
++| `DataLoader` | `saleor/graphql/core/dataloaders.py` | Loading related objects in resolvers; per-app loaders in `saleor/graphql/<app>/dataloaders/` |
++| `get_site_promise` | `saleor/graphql/site/dataloaders.py` | Resolving the current site in GraphQL (never `settings.SITE_ID`) |
++| `BaseMutation` | `saleor/graphql/core/mutations.py` | Base for mutations; declares `Meta.permissions` |
++| `PermissionsField` | `saleor/graphql/core/fields.py` | Restricted fields |
++| `pydantic_to_validation_error` | `saleor/graphql/error.py` | Mapping Pydantic errors to mutation errors |
++| `ADDED_IN_*` constants | `saleor/graphql/core/descriptions.py` | Version tags on new schema surface |
++| `query_cost_map.py` | `saleor/graphql/query_cost_map.py` | Cost multipliers for `limit` arguments |
++| `has_one_of_permissions` | `saleor/permission/utils.py` | Permission checks in domain code |
++| `get_user_or_app_from_context` | `saleor/graphql/utils/__init__.py` | Resolving the requester |
++| JWT helpers | `saleor/core/jwt.py` | Creating and decoding access, refresh and app tokens |
++| Shared fixtures | `saleor/tests/fixtures.py`, `<app>/tests/fixtures/` | Test setup; add a fixture before building objects inline |
++| `assert_locks_rows_before_write` | `saleor/tests/fixtures.py` | Asserting a `FOR UPDATE` precedes writes |
++| Race-condition helper | `saleor/tests/race_condition.py` | Tests that interleave operations |
++| Data-migration task pattern | `saleor/giftcard/migrations/tasks/saleor3_22.py` | Template for batched, self-chaining data migrations |
 +
 +## Terms
 +
-+- **Transaction (payment):** `TransactionItem` and its `TransactionEvent`s in `saleor/payment/models.py`. Not a database transaction.
-+- **Gift card as payment:** a gift card charged through a `TransactionItem` (`saleor/giftcard/gateway.py`). Balance rules are in ADRs 0001 and 0004.
-+- **App:** an external service registered with Saleor (`saleor/app/`); not a Django app. This repo's docs say "domain app" for the latter.
++- **Transaction (payment):** the `TransactionItem` model and its events: the app-driven payment API. Not a database transaction.
++- **Payment:** the older gateway-based `Payment` model with `TransactionKind` records; both exist side by side.
++- **App:** a third-party integration with its own tokens and permissions, not a Django app.
++- **Channel:** the sales scope (currency, country, pricing) for products, checkouts and orders.
 diff --git a/docs/architecture/security.md b/docs/architecture/security.md
 new file mode 100644
-index 0000000000..1403c2fe90
+index 0000000000..0df9be0a9d
 --- /dev/null
 +++ b/docs/architecture/security.md
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,37 @@
 +# Security
 +
-+Reporting vulnerabilities and the project's disclosure policy are in [SECURITY.md](../../SECURITY.md). This file is for the code's trust boundaries and the rules reviewers check. Accepted risks and deliberate exceptions are in `docs/adr/` (for example ADRs 0005, 0006, 0007, 0008).
++Vulnerability reporting and supported versions are in [`SECURITY.md`](../../SECURITY.md). This doc covers what reviewers check in code.
 +
 +## Trust boundaries
 +
 +| Boundary | Where it enters | Validated in |
 +|---|---|---|
-+| GraphQL requests from storefronts, dashboards and apps | `saleor/graphql/views.py` | Mutation input validation and `Meta.permissions` in `saleor/graphql/` |
-+| Webhooks and callbacks from apps and payment providers | `saleor/payment/gateways/stripe/webhooks.py`, `saleor/webhook/` | Signature checks per provider, then domain logic |
-+| Responses to outbound webhooks and app calls | `saleor/webhook/`, `saleor/core/http_client.py` | Parsed and validated before use; timeouts always set |
-+| Uploaded and downloaded files and URLs | `saleor/graphql/core/validators/file.py` | Magic-byte type check, format allowlist (no SVG), size cap, status check before reading the body |
-+| JWTs (access, refresh, app tokens) | `saleor/core/auth.py`, `saleor/core/jwt.py` | `jwt_decode`, user and app lookup in `get_user_from_access_payload` |
++| GraphQL requests (customers, staff, apps) | `saleor/graphql/views.py`, `saleor/graphql/api.py` | Mutation input cleaning in `saleor/graphql/<app>/mutations/`; query cost in `saleor/graphql/query_cost_map.py` |
++| JWTs and app tokens | `Authorization` header, refresh-token cookie | `saleor/core/jwt.py`, `saleor/core/auth_backend.py`, `saleor/core/jwt_manager.py` |
++| Webhook responses and app callbacks | `saleor/webhook/`, payment/tax/shipping app responses | Response parsing in the webhook and payment modules |
++| Uploaded and downloaded files and URLs | `saleor/graphql/core/validators/file.py` | Magic-byte type check, extension match, format allowlist, size limit |
++| Storefront traffic blocking | `saleor/graphql/storefront_traffic.py` | ADR 0006 and 0007 |
 +
 +## Secrets
 +
-+- Stored in: environment variables and the deployment's secret store. Never in the repo.
-+- Loaded by: `saleor/settings.py`. Other code receives values, not the loader.
-+- Never logged, printed or sent in error reports: tokens, passwords, API keys, webhook secrets, card data.
-+- Agents never read or change: `.env` files (denied in `.claude/settings.json`), production credentials, signing keys. `.env.example` is a template and may be read.
++- Stored in: environment variables (see `.env.example`) and the deployment's secret store; never in the repo.
++- `SECRET_KEY` and the JWT RSA key are loaded through `saleor/settings.py`; other code receives values, not the loader.
++- Never logged or sent in errors: tokens (access, refresh, app), passwords, `Authorization` headers, webhook secrets, payment credentials, full request bodies on auth flows.
++- Agents never read or change `.env` files (deny rules in `.claude/settings.json`).
 +
 +## Who may do what
 +
-+- Identity comes from a JWT (user or app) read in `saleor/core/auth.py` (`get_token_from_request`) and decoded in `saleor/core/jwt.py`.
-+- Permissions are declared as `Meta.permissions` on mutations and `PermissionsField` on fields, and defined in `saleor/permission/` (`enums.py`, `auth_filters.py`). Never inline in resolvers or `perform_mutation`.
-+- Roles: staff users (permission groups), customers, and apps (permissions granted to the app). Storefront traffic can be blocked per ADRs 0006 and 0007.
++- Identity comes from a JWT (user access token, app token or third-party token), resolved in `saleor/core/jwt.py` and `saleor/core/auth_backend.py`.
++- Permissions are checked in `Meta.permissions` on mutations, `PermissionsField` on fields, and `has_one_of_permissions` (`saleor/permission/utils.py`) in domain code. Never inline in resolvers.
++- `AuthorizationFilters` (`saleor/permission/auth_filters.py`) covers the "any authenticated user / staff / app" cases.
++- Roles: users get permissions through permission groups; apps carry their own permissions; staff never exceed what the requesting user holds.
++- Email identifiers are visible without `MANAGE_USERS` (ADR 0005).
 +
 +## Rules
 +
-+- Every new restricted field, type, mutation or query has an authorization test for unauthenticated, unprivileged, staff without the permission, and staff with it, and asserts the data was neither returned nor changed on denial.
-+- Every new public mutation or query has a test that makes its public status explicit.
-+- Tokens are verified before any state changes; algorithms are pinned and expiry is checked.
-+- Downloaded files are untrusted: confirm type from magic bytes, allowlist formats, cap size, check status first.
-+- Outbound network calls have an explicit timeout; failures are classified as retryable (network, 5xx) or terminal (4xx).
-+- No user PII is copied into other tables or event payloads; store the id and register new user-referencing fields with the anonymizer.
++- Every new mutation or query is explicit about its audience and has authorization tests for unauthenticated, non-staff, staff-without-permission and staff-with-permission clients.
++- A permission-denied test also asserts that nothing was returned or changed and no webhook or email fired.
++- Downloaded files are untrusted: confirm the type from magic bytes, allow a fixed format list (no SVG), cap the size, check the HTTP status first.
++- Constant-time comparison for tokens, secrets and signatures.
++- Do not denormalise PII (emails and similar) into other tables or event parameters; store the reference id and register new PII fields with the anonymiser.
++- New user-referencing rows use `on_delete=PROTECT` plus deactivation, not `SET_NULL` that leaves orphaned data (ADR 0002 records a deliberate exception for gift-card assignment).
 diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
 new file mode 100644
-index 0000000000..d14465f7ea
+index 0000000000..6b45fcf907
 --- /dev/null
 +++ b/docs/architecture/testing.md
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,38 @@
 +# Testing
 +
-+The detailed rules for writing tests (given/when/then, parametrization with `_case`, precise assertions, authorization test matrix, GraphQL error assertions) are in the Testing section of [AGENTS.md](../../AGENTS.md). This file says where tests go and how to run them.
++The detailed rules for writing tests (given/when/then, exact assertions, authorization tests, parametrisation, cache handling) are in the "Testing" section of [`AGENTS.md`](../../AGENTS.md). This doc is the map.
 +
 +## Running tests
 +
-+- Host: `uv run pytest --reuse-db <path>` (or `pytest --reuse-db <path>` inside the activated venv or the dev container).
-+- One test: `uv run pytest --reuse-db <path>::<test_name>`.
-+- In a git worktree, run inside that worktree's container: `.worktree-container/compose.sh exec saleor pytest --reuse-db <path>`.
-+- Tests need Postgres. End-to-end tests live in `saleor/tests/e2e/` and run against a full stack.
++- All: `pytest --reuse-db`
++- One file or test: `pytest --reuse-db saleor/path/to/test_file.py::test_name`
++- In a git worktree, run inside the worktree's containers: `.worktree-container/compose.sh exec saleor pytest --reuse-db <path>`
++- On the host, enter the virtual environment first (`.venv`); `uv run pytest` also works.
++- Tests need Postgres; end-to-end tests under `saleor/tests/e2e` need a running stack and are run by `.github/workflows/e2e.yml`.
 +
 +## What to test where
 +
 +| Kind | Path | Covers | Uses |
 +|---|---|---|---|
-+| Domain | `saleor/<app>/tests/` | Models, utils, gateways, tasks, locking | Fixtures in `saleor/<app>/tests/fixtures/`, real database |
-+| GraphQL | `saleor/graphql/<app>/tests/` | Queries, mutations, permissions, dataloaders | `api_client`, `user_api_client`, `staff_api_client` fixtures, real database |
-+| Gateways | `saleor/payment/gateways/stripe/tests/` | Provider adapters | Mocks at the provider edge only |
-+| End to end | `saleor/tests/e2e/` | Flows across the API | Running stack |
++| Domain | `saleor/<app>/tests/` | Models, utils, tasks, webhook payloads | Fixtures and the real database |
++| GraphQL | `saleor/graphql/<app>/tests/` (`queries/`, `mutations/`, `benchmark/`) | Queries, mutations, permissions, query counts | `api_client`, `staff_api_client`, `app_api_client` fixtures |
++| Migration test app | `saleor/tests/migrations/` | A test-only migration for `saleor/tests/models.py` | Real DB |
++| End to end | `saleor/tests/e2e/` | Cross-feature API flows | A running server |
++| Semgrep rules | `.semgrep/` | The custom lint rules | `test-semgrep-rules.yml` |
 +
 +- A new rule gets a test next to the code it lives in.
 +- A bug fix starts with a test that reproduces the reported failure end to end.
-+- A new restricted or public field, mutation or query gets the authorization matrix.
 +
 +## Fixtures and helpers
 +
-+- `saleor/tests/fixtures.py`: shared fixtures, including `assert_locks_rows_before_write` for `select_for_update` tests.
-+- `saleor/<app>/tests/fixtures/`: per-app data (for example `saleor/payment/tests/fixtures/transaction_item.py`, `saleor/giftcard/tests/fixtures/giftcard.py`). Create a fixture before building objects inline.
-+- `saleor/tests/race_condition.py`: helpers for concurrency tests.
-+- `saleor/graphql/tests/` and `saleor/graphql/conftest.py`: GraphQL client fixtures and content helpers.
++- `saleor/tests/fixtures.py`: shared fixtures; per-app fixtures live in `<app>/tests/fixtures/` (for example `saleor/payment/tests/fixtures`); add a fixture instead of building objects inline.
++- `assert_locks_rows_before_write` (`saleor/tests/fixtures.py`): asserts `FOR UPDATE` precedes the write.
++- `saleor/tests/race_condition.py`: helper for interleaving operations in concurrency tests.
++- Root `conftest.py` and `saleor/graphql/conftest.py`: pytest wiring.
 +
 +## What not to mock
 +
-+- The database and the ORM; use fixtures.
-+- Token creation and decoding; build real tokens with the `create_access_token*` factories.
-+- Mock only at the edge: payment providers, outbound HTTP, the clock, and external webhooks.
-+- Don't assume a cache is cold or warm: read rows back with `refresh_from_db(fields=...)`, call `Site.objects.clear_cache()` when needed.
-diff --git a/docs/architecture/workers.md b/docs/architecture/workers.md
++- The database, the ORM and the Django test client.
++- Token handling: generate real tokens with `create_access_token*` rather than mocking `get_decoded_token`.
++- Caches: the site cache is process-global; read rows back with `refresh_from_db(fields=...)` and call `Site.objects.clear_cache()` when counting queries.
++- Mock only at the edge: outbound HTTP, payment and tax apps, email, Celery delivery, time. Use reserved domains (`example.com`, `*.test`) and network addresses like `8.8.8.0` in test data.
+diff --git a/docs/conventions/backend-service.md b/docs/conventions/backend-service.md
 new file mode 100644
-index 0000000000..b89b09f6df
+index 0000000000..37e0886177
 --- /dev/null
-+++ b/docs/architecture/workers.md
-@@ -0,0 +1,31 @@
-+# Workers
++++ b/docs/conventions/backend-service.md
+@@ -0,0 +1,141 @@
++<!-- housekeeper pack backend-service -->
++## Priorities
 +
-+Celery workers and periodic schedules. They run on any pod, may receive a task more than once, and may be killed mid-run.
++- **Transport → service → repository.**
++  - The transport layer (router, controller, handler) parses input, calls one service function and serialises the result. It holds no business rules and no queries.
++  - The service holds business rules and orchestrates repositories and clients.
++  - The repository is the only layer that builds queries. It returns domain objects or rows, not HTTP responses.
++- **Inject collaborators.** Sessions, settings, HTTP clients and the current user come in through the framework's DI or constructor arguments. Nothing below the transport layer imports a global session or reads the environment.
++- **One unit of work per request or command.** The transaction opens and commits (or rolls back) in one place: the service or a unit-of-work wrapper. Repositories never commit. A request that fails halfway leaves no partial writes.
++- **Idempotent handlers.** Anything a client, queue or webhook can retry (create, charge, send) takes an idempotency key or a natural unique key, and the DB enforces it. Retrying returns the original result instead of repeating the side effect.
++- **Domain errors, mapped at the edge.** Services raise domain exceptions (`InvoiceNotFound`, `Overpayment`). One exception-handler table at the transport edge maps them to status codes. Services never raise HTTP errors.
++- **Long-lived clients.** HTTP, DB and cache clients are created once at startup (lifespan or app factory), reused, and closed on shutdown. Every outbound call has a timeout.
++- **Structured logging.** Log events with fields (`invoice_id`, `user_id`, `request_id`), not interpolated sentences. Never log secrets, tokens, passwords, full card or bank numbers, or whole request bodies.
++- **Config in one typed object.** Load and validate it once at startup, then inject it. Fail fast on missing values.
 +
-+## Layers
++## Structure
 +
-+| Layer | Path | What lives there | May depend on |
-+|---|---|---|---|
-+| Celery app | `saleor/celeryconf.py` | App, queues, beat schedule | settings |
-+| Schedulers | `saleor/schedulers/`, `saleor/core/schedules.py` | Periodic scheduling helpers | domain apps |
-+| Tasks | `saleor/<app>/tasks.py`, `saleor/core/tasks.py` | Task bodies, kept thin | domain logic |
-+| Data-migration tasks | `saleor/<app>/migrations/tasks/saleor<version>.py` | Batched backfills, started from `post_migrate` | models, `lock_objects` |
++- **Transport:** routers, controllers, handlers, RPC servicers, message consumers. Parses input, calls the application layer, shapes the response.
++- **Application/service:** use cases and business rules. Orchestrates persistence and integrations and owns the transaction.
++- **Domain:** entities, value objects and domain errors. Plain code with no framework or I/O imports.
++- **Persistence:** repositories, ORM models, queries and migrations. The only code that talks to the database.
++- **Integrations:** clients for other services, queues and third-party providers. Each wraps one external system behind the project's own types.
++- **Jobs:** scheduled tasks, workers and queue handlers. A job is another kind of transport: it calls the same application functions.
 +
-+Never:
-+- A task contains business rules that the request path would need too; call the domain function.
-+- Code under `saleor/<app>/` imports `saleor.graphql` (see [domain-apps.md](domain-apps.md)).
++Dependencies point inward. Transport and jobs call the application layer, which calls domain, persistence and integrations. Domain imports none of them; persistence and integrations never call back up.
 +
-+## Conventions
++Finding them:
++- Start at the entry point (app factory, `main`, `Program.cs`) and follow one request from transport to the database.
++- Folder names vary (`api/`, `routes/`, `handlers/`, `services/`, `usecases/`, `repositories/`, `dal/`, `workers/`). Some projects group by feature, each feature folder holding its own layers.
 +
-+- Tasks are idempotent and safe to retry.
-+- Tasks are queued after commit with `on_commit` or `call_event`, never a bare `.delay()` in an open transaction.
-+- Heavy fan-out goes to a dedicated bounded queue.
-+- No `time.sleep()` or unbounded loops; use bounded retries.
-+- Data-migration tasks use `@app.task(queue=settings.DATA_MIGRATIONS_TASKS_QUEUE_NAME)` and `@allow_writer()`, process batches of about 1000, lock with the app's `lock_objects`, and self-chain until a batch is empty. Reference: `saleor/giftcard/migrations/tasks/saleor3_22.py`.
-+- `allow_writer()` wraps only the statement that needs it.
-+- Outbound calls have an explicit timeout; retry network errors and 5xx, not 4xx.
++The code wins: if the project is organised differently, describe what it does. Lint and test rules that hold transport to this are in Enforcing the structure, below.
 +
-+## Idioms
++## Enforcing the structure
 +
-+- Transactions and `on_commit`: see [docs/conventions/django.md](../conventions/django.md)
-+- Python idioms: see [docs/conventions/python.md](../conventions/python.md)
++One rule keeps transport out of persistence; existing violations go in the tool's own baseline. Python (fastapi, flask, django) and Spring (spring-boot) packs carry their own rule.
++
++**C#: ArchUnitNET** (`TngTech.ArchUnitNET.xUnitV3`), in an xUnit test class run by the csharp pack's `dotnet-test` hook. `FreezingArchRule` writes existing violations to `FrozenRules.json` on the first run; commit it, because a missing store accepts everything.
++
++```csharp
++static readonly Architecture Arch = new ArchLoader().LoadAssemblies(typeof(Program).Assembly).Build();
++static readonly IObjectProvider<IType> Transport = Types().That().HaveNameEndingWith("Controller")
++    .Or().HaveNameEndingWith("Endpoints").Or().ResideInNamespaceMatching(@"\.(Controllers|Endpoints)(\.|$)").As("transport");
++static readonly IObjectProvider<IType> Persistence = Types(includeReferenced: true).That()
++    .ResideInNamespaceOrBelow("Microsoft.EntityFrameworkCore").Or().ResideInNamespaceOrBelow("Dapper")
++    .Or().ResideInNamespaceOrBelow("System.Data") // add your driver's root namespace
++    .Or().ResideInNamespaceMatching(@"\.(Data|Persistence|Repositories)(\.|$)")
++    .Or().HaveNameMatching(@"(DbContext|Repository)(`\d+)?$")
++    .Or().AreAssignableTo(Types(true).That().HaveFullName("Microsoft.EntityFrameworkCore.DbContext")).As("persistence");
++
++[Fact] public void Transport_does_not_touch_persistence() => FreezingArchRule.Freeze(
++    Types().That().Are(Transport).Should().NotDependOnAny(Persistence),
++    "../../../ArchUnitNET/Storage/FrozenRules.json").Check(Arch);
++```
++
++- `includeReferenced: true` is required, or NuGet types (`SqlConnection`, `NpgsqlDataSource`) pass silently. `ResideInNamespaceMatching` is an unanchored regex: keep the `\.(...)(\.|$)` form. To accept one type, add its full name to the store's `Violations` in the same PR, and review the store diff.
++- Keep `Program.cs` to wiring: a minimal-API lambda there belongs to `Program`, which no rule covers.
++
++**JVM without Spring: ArchUnit**, in the java pack's `ArchitectureTest` class and `archunit` hook, next to its core rule. `..persistence..` also matches `jakarta.persistence` (`EntityManager`). `..mapper..` is for MyBatis mappers: if it holds MapStruct DTO mappers, which transport may use, remove it and rely on `org.apache.ibatis..`.
++
++```java
++static final String[] TRANSPORT = {"..web..", "..controller..", "..rest.."};
++static final String[] PERSISTENCE = {"..repository..", "..persistence..", "org.hibernate..", "java.sql..", "javax.sql..",
++    "org.jooq..", "org.jdbi..", "org.mybatis..", "org.apache.ibatis..", "..mapper..", "org.springframework.jdbc.."};
++@ArchTest static final ArchRule transport_does_not_touch_persistence = FreezingArchRule.freeze(
++    noClasses().that().resideInAnyPackage(TRANSPORT).should().dependOnClassesThat().resideInAnyPackage(PERSISTENCE)
++        .because("transport calls services; only repositories touch persistence"));
++```
++
++**Go: depguard**, in the go pack's `.golangci.yml` (add `depguard` to `linters.enable`). Its `golangci-lint` hook reports only new issues. Entries are string prefixes: use the `pkg$`/`pkg/` pair for the project's own packages. A file matched by several rules must pass all of them, so keep each directory in one rule. Globs match absolute paths, so start each with `**/`.
++
++```yaml
++linters:
++  settings:
++    depguard:
++      rules:
++        transport: # the only rule whose files cover handler packages
++          list-mode: lax
++          files: ["**/internal/handler/**", "**/internal/handlers/**", "**/internal/grpc/**", "!$test"]
++          deny:
++            - { pkg: "database/sql", desc: &p "transport calls services; only stores reach persistence" }
++            - { pkg: "github.com/jackc/pgx", desc: *p }
++            - { pkg: "github.com/lib/pq", desc: *p }
++            - { pkg: "github.com/go-sql-driver/mysql", desc: *p }
++            - { pkg: "github.com/jmoiron/sqlx", desc: *p }
++            - { pkg: "gorm.io/", desc: *p }
++            - { pkg: "entgo.io/", desc: *p }
++            - { pkg: "go.mongodb.org/mongo-driver", desc: *p }   # add the project's other drivers
++            - { pkg: "example.com/app/internal/store$", desc: *p }
++            - { pkg: "example.com/app/internal/store/", desc: *p }
++```
++
++**TypeScript: `no-restricted-imports`**, one more object in the typescript pack's ESLint config. Framework packs add to `TRANSPORT_FORBIDDEN` and `files` rather than adding an object: options don't merge, so a second object for the same files replaces this one. Existing violations go in `eslint-suppressions.json`.
++
++```js
++const TRANSPORT_FORBIDDEN = [
++  "**/repositories/**", "**/*.repository", "**/*.repository.js", "**/*.repository.ts",
++  "**/db", "**/db.js", "**/db.ts", "**/prisma", "**/prisma.js", "**/prisma.ts", "**/lib/prisma*",
++  "@prisma/client", "@prisma/client/*", "**/generated/prisma/**", "pg", "mysql2", "mongoose", "typeorm", "knex",
++];
++{ files: ["src/routes/**", "src/controllers/**", "src/**/*.controller.{ts,js}"],
++  rules: { "no-restricted-imports": ["error", { patterns: [{ group: TRANSPORT_FORBIDDEN, allowTypeImports: true,
++    message: "Transport calls services; only repositories touch persistence." }] }] } },
++```
++
++- Specifiers may end in `.js`, `.ts` or nothing, so each pattern lists all three. `allowTypeImports` lets transport import a generated type; the runtime client stays out.
++
++## Relax
++
++- **Thin CRUD may skip the service layer.** When a handler only delegates to one repository call, with no rules, no cross-entity writes and no side effects, it may call that repository function directly. The handler still never calls the session, the ORM's query API or SQL itself: a query written inline in a handler is placement debt, not thin CRUD. Record this in the component doc so reviewers don't flag it, and add the service when the first rule shows up.
++- **Services may own data access** when the project has no repository layer and its services consistently query the ORM. Keep the queries in the service (never in transport), and don't add a repository module for one feature: a single repository next to services that don't use one is less consistent, not cleaner. Introduce the layer project-wide, through `clean-audit`, if it's wanted.
++- **No ports and adapters for a single database.** The repository *is* the abstraction. Don't add a `Repository` interface plus `SqlRepository` implementation, or a hexagonal `ports/` tree, unless there are really two backends.
++- **No generic `BaseRepository[T]`** with ten methods when each repository needs two. Write the queries the service calls.
++- **No CQRS, event bus or mediator** in a service with one database and one deployable.
++- **Internal helpers** called only by validated code don't re-validate their inputs.
++
++## LLM anti-patterns
++
++- **Business logic and SQL in handlers.** The route function fetches rows, checks balances, computes totals, writes and commits. Every rule becomes untestable without HTTP, and the next endpoint copies it.
++
++  ```python
++  # Before: everything in the route
++  @router.post("/invoices/{id}/pay")
++  def pay(id: int, amount: float):
++      row = session.execute(text(f"SELECT ... WHERE id = {id}")).fetchone()
++      if row is None: raise HTTPException(404)
++      ...
++      session.commit()
++
++  # After: the route is transport only
++  @router.post("/invoices/{invoice_id}/payments", response_model=PaymentRead)
++  def pay(invoice_id: int, body: PaymentCreate, billing: BillingDep, user: CurrentUser) -> PaymentRead:
++      return billing.pay(invoice_id, body, actor=user)  # body carries amount, currency, idempotency_key
++  ```
++
++- **A new client per call.** `httpx.Client()`, `create_engine()` or `boto3.client()` inside a function body throws away connection pooling. They also leak sockets under load.
++- **Catch-all swallowing.** `except Exception: log; return {"ok": False}` (or a 200) hides bugs and breaks transactions. Catch the specific error you can handle. Let the rest reach the global handler, which logs it and returns 500.
++- **Scattered `os.environ` / `os.getenv`.** Config reads with ad-hoc defaults inside services and repositories. Missing values surface at 3 a.m. instead of at startup, and tests can't override them.
++- **Commit-per-repository-call.** Each `repo.save()` commits, so a multi-step operation can't roll back.
++- **Returning ORM rows or dicts straight from handlers.** This leaks internal columns and couples the API contract to the table layout. Return explicit response schemas.
++- **Retry loops with no idempotency.** The model wraps a charge or an email send in `for attempt in range(3)`.
++- **Validation duplicated in every layer** instead of once at the boundary, plus invariants enforced in the DB.
 diff --git a/docs/conventions/django.md b/docs/conventions/django.md
 new file mode 100644
 index 0000000000..d935dda0a4
@@ -987,6 +1251,56 @@ index 0000000000..d961151dca
 +```
 +
 +**Existing violations:** none; squawk has no baseline, and pre-commit runs it on changed migration files only. Applied migrations don't change, so only new ones are checked.
+diff --git a/docs/conventions/principles.md b/docs/conventions/principles.md
+new file mode 100644
+index 0000000000..42fba0c477
+--- /dev/null
++++ b/docs/conventions/principles.md
+@@ -0,0 +1,44 @@
++<!-- housekeeper pack principles -->
++## Principles
++
++Each line is what the principle asks of a diff. The limits are under `When not to`.
++
++- **KISS:** pick the most direct design that handles the cases that actually exist. A reader should follow the control flow without jumping across files.
++- **DRY:** one *rule* in one place. A tax rate, a status transition or a permission check lives in a single function. Similar-looking code is not a rule.
++- **YAGNI:** build for the current task. No flags, plugin hooks, config keys or parameters for callers that don't exist yet.
++- **SOLID:**
++  - **S:** a module changes for one reason. Split when two unrelated changes keep touching the same unit, not when it gets long.
++  - **O:** add a case by adding code next to the others (a dict entry, a new handler), not by editing a shared `if` chain in five places.
++  - **L:** a subclass honours the parent's contract. If it has to raise `NotImplementedError` or ignore arguments, it shouldn't be a subclass.
++  - **I:** callers depend on the few methods they use. Pass the narrow thing (a session, a function) rather than a whole service object.
++  - **D:** high-level code receives its collaborators (session, client, clock, settings) instead of constructing or importing globals. That is the test seam.
++- **Separation of concerns:** transport, business rules and persistence change for different reasons, so they live in different places. Business rules don't know about HTTP status codes or SQL.
++- **Least surprise:** names say what the code does. Functions don't mutate their arguments or hit the network unless the name says so. Follow the project's existing patterns for naming, layout, error shape and libraries over your preferred ones; a check missing from the code you model on is a bug.
++
++## When not to
++
++- **DRY:** don't merge code that looks alike but changes for different reasons, such as two validators that happen to share three lines today. Wait for three real uses before extracting a helper. A wrong abstraction costs more than duplication.
++- **SOLID (O, D):** no interface, `Protocol` or abstract base for a single implementation, unless it's a test seam you actually use or a process boundary (external API, message queue, payment provider).
++- **SRP:** don't split a 30-line cohesive function into five one-caller helpers. Extract when a piece has its own name in the domain, or a second caller.
++- **YAGNI:** it doesn't excuse skipping things the task already implies: input validation, transactions, error handling at boundaries.
++- **KISS:** simple doesn't mean flattening the project's layering. A handler that writes SQL "because it's shorter" breaks the structure the next change relies on.
++- **Least surprise:** if the project's convention for naming, layout, error shape and libraries is worse than the textbook, follow the convention and raise it separately. A check missing from the code you model on is a bug, not a convention. Debt listed in `gaps.md` is not a pattern to follow: new code follows the component doc. Don't mix styles in one codebase.
++
++## Comments
++
++- Comment *why*: a constraint, a workaround with its ticket, a non-obvious invariant. Never restate *what* the next line does.
++- No commented-out code. Delete it; git keeps history.
++- Docstrings only on public APIs (exported functions, library entry points, anything whose reference docs are generated from them). Skip them on private helpers whose name and types already say it.
++- No banner comments, section dividers or `# end of function`.
++- Don't leave notes to the reviewer or narrate the change (`# changed to use the new service`). That belongs in the commit message.
++
++```python
++# Bad
++# Get the user by id
++user = repo.get(user_id)
++
++# Good
++# Stripe retries for 3 days; dedupe on event id, not on payload.
++if events.seen(event.id):
++    return
++```
 diff --git a/docs/conventions/pydantic.md b/docs/conventions/pydantic.md
 new file mode 100644
 index 0000000000..f193e5f822
@@ -1148,234 +1462,156 @@ index 0000000000..6e7ca5ec4b
 +        language: system
 +        types: [python]
 +```
+diff --git a/docs/flows/auth-token.md b/docs/flows/auth-token.md
+new file mode 100644
+index 0000000000..91a0481869
+--- /dev/null
++++ b/docs/flows/auth-token.md
+@@ -0,0 +1,44 @@
++# Flow: authentication token
++
++A user logs in and receives a short-lived JWT access token plus a refresh token (set as the `refreshToken` cookie); apps authenticate with app tokens. Every request resolves its token to a user or app, then each field or mutation checks permissions.
++
++Code: `saleor/core/jwt.py`, `saleor/core/jwt_manager.py`, `saleor/core/auth_backend.py`, `saleor/core/auth.py`, `saleor/core/tokens.py`, `saleor/permission/`, `saleor/graphql/account/mutations/authentication/`. Area: `auth`. Reviewer: `auth-reviewer`.
++
++## States and transitions
++
++| From | To | Triggered by | Where |
++|---|---|---|---|
++| anonymous | access + refresh token | login with credentials | `saleor/graphql/account/mutations/authentication/` |
++| access token | new access token | refresh with a valid refresh token | `saleor/core/jwt.py:create_access_token` |
++| access token | expired | `exp` passes | `saleor/core/jwt.py:jwt_decode` |
++| any user token | invalid | password change, logout, deactivation, or token-secret change | `saleor/core/auth_backend.py` and the account mutations |
++| app token | request authenticated as app | `Authorization` header with an app token | `saleor/core/jwt.py:create_access_token_for_app` |
++| third-party token | permission-limited access | `thirdparty` token type | `saleor/core/jwt.py:_create_access_token_for_third_party_actions` |
++
++Token types: `access`, `refresh`, `confirm-email-change`, `thirdparty` (constants in `saleor/core/jwt.py`).
++
++Terminal states: expired or revoked tokens.
++
++## Invariants
++
++- A token is verified (signature, `exp`, type and owner) before any state changes; the algorithm is fixed by configuration, not read from the token header.
++- Only Saleor-owned tokens are accepted by Saleor's backend (`is_saleor_token`); others go to the external-auth plugin path.
++- Permissions are resolved from the user's groups or the app's permissions at request time, not from claims alone.
++- A new mutation or query is explicit about who may call it; permission-denied responses return no data and change nothing.
++- Secrets (tokens, passwords, the signing key) never appear in logs or error messages.
++- Per-user tokens that must be invalidated on password change or logout are checked against the user's stored token secrets.
++
++## Idempotency and retries
++
++- Steps that can run twice: refresh and login; both only mint new tokens.
++- Retried by: clients, on expiry.
++- On failure halfway: no state changes before verification, so there is nothing to recover.
++
++## Money and time rules
++
++- Time: access tokens are short-lived (`JWT_TTL_ACCESS`), refresh tokens longer (`JWT_TTL_REFRESH`), app tokens have their own TTL, all in `saleor/settings.py`.
++
++## External systems
++
++- Identity providers through plugins (OpenID Connect style): tokens from outside Saleor are verified by the plugin, never by `jwt_decode`.
++- Apps: authenticated by app token; permissions come from the app's configured permissions.
 diff --git a/docs/flows/gift-card-balance.md b/docs/flows/gift-card-balance.md
 new file mode 100644
-index 0000000000..c0ea5340f6
+index 0000000000..9e790f057e
 --- /dev/null
 +++ b/docs/flows/gift-card-balance.md
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,43 @@
 +# Flow: gift card balance
 +
-+A gift card holds a balance in a currency. It is charged when paid through the gift card payment method, and credited back on cancel or refund. Starts at `transaction_initialize_session_with_gift_card_payment_method` and ends when the balance change and the transaction events are written.
++A gift card holds a balance that checkouts spend and staff adjust. Gift cards are bearer instruments (ADR 0001): anyone with the code can spend it. A balance change is money movement, so it must be atomic (ADR 0004).
 +
-+Code: `saleor/giftcard/gateway.py`, `saleor/giftcard/models.py`, `saleor/giftcard/utils.py`, `saleor/giftcard/lock_objects.py`. Area: `payments`. Reviewer: `payments-reviewer`.
-+
-+This is a draft from the code; correct it before relying on it. Business decisions are in `docs/adr/0001-gift-cards-remain-bearer-instruments.md` and `docs/adr/0004-race-safe-balance-adjustments.md`.
++Code: `saleor/giftcard/` (`models.py`, `utils.py`, `events.py`, `lock_objects.py`, `tasks.py`), `saleor/graphql/giftcard/`. Area: `payments`. Reviewer: `payments-reviewer`.
 +
 +## States and transitions
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| gift card attached to a checkout transaction | charged | `charge_gift_card_transactions` | `saleor/giftcard/gateway.py` |
-+| charged | canceled | `cancel_gift_card_transaction` | `saleor/giftcard/gateway.py` |
-+| charged | refunded | `refund_gift_card_transaction` | `saleor/giftcard/gateway.py` |
-+| attached | detached | `detach_gift_card_from_previous_checkout_transactions` | `saleor/giftcard/gateway.py` |
++| (none) | active | created by staff, or issued when an order with a gift card line is fulfilled | `saleor/giftcard/utils.py:gift_cards_create`, `fulfill_gift_card_lines` |
++| active | inactive | staff deactivates, or the order that bought it is canceled | `saleor/giftcard/utils.py:deactivate_gift_card`, `deactivate_order_gift_cards` |
++| inactive | active | staff activates | `saleor/giftcard/utils.py:activate_gift_card` |
++| active | spent down | checkout payment or staff adjustment lowers `current_balance` | `saleor/giftcard/`, `saleor/checkout/`, `saleor/order/` |
++| unassigned | assigned to a user | explicit staff assignment only (ADR 0003) | `saleor/giftcard/utils.py:assign_gift_card_to_user` |
++| active | expired | `expiry_date` passes | `saleor/giftcard/utils.py:is_gift_card_expired` |
 +
-+Terminal states: a card with zero balance stays valid for refunds and can be credited again.
++Terminal states: none; an expired or emptied card keeps its history in gift card events.
 +
 +## Invariants
 +
-+- The balance never goes below zero or above the initial balance through charge and refund.
-+- A balance change happens with locked rows (`saleor/giftcard/lock_objects.py`) or an atomic update, never read-modify-write on a loaded instance.
-+- Each balance change has a matching transaction event and gift card event.
-+- A card is only charged in the currency it holds.
-+- Assignment to a customer survives deletion of the user (ADR 0002); a card is a bearer instrument (ADR 0001).
++- A balance change is a single atomic update (`F()`-style) or a locked read inside `traced_atomic_transaction`, never read-modify-write in Python.
++- The balance never goes negative; adjustments clamp inside the atomic operation.
++- Balance adjustment is its own operation, not another field on the general gift-card update (ADR 0004).
++- Every balance change writes a gift card event with old and new balances (`saleor/giftcard/events.py`).
++- Amounts are `Decimal` with the card's currency; a card is never applied across currencies.
++- An assignment survives deletion of the user (ADR 0002); no auto-assignment (ADR 0003).
++- Whether a code exists must not leak through error responses (`_undisclosed_rejection` in `saleor/giftcard/utils.py`).
 +
 +## Idempotency and retries
 +
-+- Steps that can run twice: charge and refund requests from a retried session or webhook. Repeat runs are safe only if the transaction events are deduplicated; check this on every change.
-+- Retried by: the checkout flow, payment apps, Celery tasks in `saleor/giftcard/tasks.py`.
-+- On failure halfway: the whole balance change and event writing are in one transaction, so nothing is left half-applied.
++- Steps that can run twice: fulfilment creating cards for an order line, and tasks that deactivate cards. Repeats are safe because the work is keyed on the order line and on current state.
++- Retried by: Celery for tasks (`saleor/giftcard/tasks.py`); users retry checkout.
++- On failure halfway: the transaction rolls back so the balance and its event stay consistent.
 +
 +## Money and time rules
 +
-+- Amounts: `Decimal` in the card's currency, quantized to the currency's precision.
-+- Time: expiry dates and `created_at` are timezone-aware.
++- Amounts: `Decimal` plus currency (`initial_balance_amount`, `current_balance_amount`, `currency`).
++- Time: `expiry_date` is a date; expiry is evaluated against the server date.
 +
 +## External systems
 +
-+- None; the gift card gateway is internal and called through the transaction session flow in `saleor/payment/`.
++- Email: cards are sent to customers by notification (`saleor/giftcard/notifications.py`); the send runs after commit.
 diff --git a/docs/flows/payment-transaction.md b/docs/flows/payment-transaction.md
 new file mode 100644
-index 0000000000..e26b2e222c
+index 0000000000..4c42f33743
 --- /dev/null
 +++ b/docs/flows/payment-transaction.md
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,45 @@
 +# Flow: payment transaction
 +
-+A `TransactionItem` records a payment on a checkout or order. An app or plugin reports what happened as `TransactionEvent`s, and the item's authorized, charged, refunded and canceled amounts are recalculated from those events. Starts at `transactionInitialize` / `transactionCreate` (GraphQL) or an app webhook response; ends when the amounts settle and the order's payment status is updated.
++A payment app (or a staff manual adjustment) reports money events against a `TransactionItem` linked to a checkout or order. Saleor stores the events and recomputes the transaction's authorized, charged, refunded and canceled amounts from them, then updates the order or checkout payment status. The older gateway-based `Payment` model (`TransactionKind`, `ChargeStatus`) still exists beside it.
 +
-+Code: `saleor/payment/models.py`, `saleor/payment/utils.py`, `saleor/payment/transaction_item_calculations.py`, `saleor/payment/lock_objects.py`, `saleor/payment/gateways/stripe/`. Area: `payments`. Reviewer: `payments-reviewer`.
-+
-+This is a draft from the code; correct it before relying on it.
++Code: `saleor/payment/` (`models.py`, `utils.py`, `transaction_item_calculations.py`, `lock_objects.py`, `gateway.py`, `interface.py`, `tasks.py`), `saleor/graphql/payment/`. Area: `payments`. Reviewer: `payments-reviewer`.
 +
 +## States and transitions
 +
-+The state is not a column; it is derived from events (`TransactionEventType` in `saleor/payment/__init__.py`).
++A `TransactionItem` has no status column. Its state is the set of its `TransactionEvent` rows (`TransactionEventType` in `saleor/payment/__init__.py`), and its amounts are derived from them by `recalculate_transaction_amounts`.
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| (none) | `*_REQUEST` (`AUTHORIZATION_`, `CHARGE_`, `REFUND_`, `CANCEL_REQUEST`) | A staff or customer action asks the app to act | `saleor/payment/gateway.py` |
-+| `*_REQUEST` | `*_SUCCESS` or `*_FAILURE` | The app's webhook response or a later notification | `saleor/payment/utils.py` |
-+| `*_ACTION_REQUIRED` | `*_SUCCESS` or `*_FAILURE` | The customer completes or abandons the action | `saleor/payment/utils.py` |
-+| `AUTHORIZATION_SUCCESS` | `CHARGE_SUCCESS`, `CANCEL_SUCCESS`, `AUTHORIZATION_ADJUSTMENT` | Capture, void or adjustment | `saleor/payment/utils.py` |
-+| `CHARGE_SUCCESS` | `REFUND_SUCCESS`, `CHARGE_BACK` | Refund or chargeback | `saleor/payment/utils.py` |
-+| `REFUND_SUCCESS` | `REFUND_REVERSE` | Refund reversed by the provider | `saleor/payment/utils.py` |
++| (none) | `*_REQUEST` event | a mutation asks the app to authorize, charge, refund or cancel | `saleor/graphql/payment/mutations/`, `saleor/payment/gateway.py` |
++| request | `*_SUCCESS` or `*_FAILURE` | the app's synchronous webhook response or a later report | `saleor/payment/utils.py:create_transaction_event_from_request_and_webhook_response` |
++| session | `*_ACTION_REQUIRED` | the app needs a customer step (for example 3DS) | `saleor/payment/utils.py:create_transaction_event_for_transaction_session` |
++| authorization / charge | `AUTHORIZATION_ADJUSTMENT`, `CHARGE_BACK` | the app reports an adjustment or chargeback | `saleor/payment/utils.py` |
++| refund | `REFUND_SUCCESS` -> `REFUND_REVERSE` | the app reports a reversed refund | `saleor/payment/utils.py` |
++| any | `INFO` | manual notes and adjustments | `saleor/payment/utils.py:create_manual_adjustment_events` |
 +
-+Terminal states: a fully refunded or canceled item; events are never removed.
++Terminal states: none are enforced; later events can still arrive and are applied to the amounts.
 +
 +## Invariants
 +
-+- Events are appended, never edited or deleted; amounts on the item are recalculated from them (`transaction_item_calculations.py`).
-+- Changing a transaction item and its order or checkout totals happens under `select_for_update` through `saleor/payment/lock_objects.py`.
-+- A repeated notification with the same PSP reference and type does not create a second effect.
-+- Every amount has a currency; amounts never mix currencies.
-+- Refund and capture requests cannot exceed what was charged or authorized.
-+- Webhook payloads from providers are verified before they change state.
++- Every change to a transaction's amounts or events happens in a transaction holding the row lock from `saleor/payment/lock_objects.py` (`transaction_item_qs_select_for_update`, `get_order_and_transaction_item_locked_for_update`, `get_checkout_and_transaction_item_locked_for_update`).
++- Amounts on a `TransactionItem` are recalculated from its events, not edited in place.
++- Amounts are `Decimal` with a currency; never floats.
++- The transaction's idempotency key is unique; a duplicate raises `TransactionItemIdempotencyUniqueError` rather than creating a second item.
++- After a transaction changes, the order or checkout's payment totals and status are updated in the same flow (`process_order_or_checkout_with_transaction`).
++- Webhook events about the transaction are dispatched with `call_event`, after commit.
++- No card numbers or bank details are stored or logged; only the PSP reference and the method details apps send.
 +
 +## Idempotency and retries
 +
-+- Steps that can run twice: webhook deliveries and app responses. Repeat runs are safe because events are deduplicated by PSP reference and type, and amounts are recalculated, not incremented.
-+- Retried by: the payment app or provider on webhook failure; Celery tasks in `saleor/payment/tasks.py`.
-+- On failure halfway: the request event stays recorded; a later success or failure event settles it.
++- Steps that can run twice: transaction creation (unique idempotency key) and event reports (events carry a PSP reference; duplicates are detected by type and reference).
++- Retried by: the payment app, and Saleor's webhook delivery retries for the request webhooks.
++- On failure halfway: the transaction row and its events commit together or not at all; a request event without a response stays a request until the app reports.
 +
 +## Money and time rules
 +
-+- Amounts: `Decimal`, stored with a currency, rounded by the currency's precision.
-+- Time: timezone-aware `created_at` and `modified_at`; ADR 0010 explains why order payment history is a projection.
++- Amounts: `Decimal` money columns with `currency`; totals use the transaction's currency and are not mixed across currencies.
++- Time: events carry `created_at` from the server clock.
 +
 +## External systems
 +
-+- Payment apps via transaction webhooks: Saleor sends request payloads and receives event responses, validated by `parse_transaction_action_data_*` in `saleor/payment/utils.py`.
-+- Stripe plugin: `saleor/payment/gateways/stripe/webhooks.py` verifies the Stripe signature before handling events.
-diff --git a/pyproject.toml b/pyproject.toml
-index 96cc1ff527..ccc0053c58 100644
---- a/pyproject.toml
-+++ b/pyproject.toml
-@@ -126,6 +126,7 @@ dev = [
-     "vcrpy>=8.2.1,<9",
-     "poethepoet>=0.45.0,<0.46",
-     "ipdb>=0.13.13,<0.14",
-+    "import-linter>=2.17",
- ]
- 
- [tool.poe]
-@@ -237,6 +238,25 @@ python-magic-bin = "magic"
- [tool.deptry.per_rule_ignores]
- DEP002 = ["azure-common", "azure-storage-blob", "azure-storage-common", "django-redis", "psycopg", "pyxb", "opentelemetry-instrumentation-botocore", "opentelemetry-instrumentation-celery", "opentelemetry-instrumentation-psycopg", "opentelemetry-instrumentation-redis", "opentelemetry-instrumentation-threading"]
- 
-+[tool.importlinter]
-+root_package = "saleor"
-+include_external_packages = false
-+
-+[[tool.importlinter.contracts]]
-+name = "Domain apps never import the GraphQL layer"
-+type = "forbidden"
-+source_modules = ["saleor"]
-+forbidden_modules = ["saleor.graphql"]
-+allow_indirect_imports = true
-+ignore_imports = [
-+    # Tests and the dev/e2e helpers are allowed to drive the API.
-+    "saleor.**.tests.** -> saleor.graphql.**",
-+    "saleor.tests.** -> saleor.graphql.**",
-+    "saleor.graphql.** -> saleor.graphql.**",
-+    # Existing violation (gap G1): lazy import inside a function.
-+    "saleor.permission.utils -> saleor.graphql.utils",
-+]
-+
- [tool.django-stubs]
- django_settings_module = "saleor.settings"
- 
-diff --git a/uv.lock b/uv.lock
-index de574af4b9..d4fe333ae8 100644
---- a/uv.lock
-+++ b/uv.lock
-@@ -1051,6 +1051,29 @@ wheels = [
-     { url = "https://files.pythonhosted.org/packages/94/48/6022ea2e89cb936c3b933a0409c6e29bf8a68c050fe87d97f98aff6e5e9e/graphql_relay-2.0.1-py3-none-any.whl", hash = "sha256:ac514cb86db9a43014d7e73511d521137ac12cf0101b2eaa5f0a3da2e10d913d", size = 20518, upload-time = "2019-12-06T22:30:11.61Z" },
- ]
- 
-+[[package]]
-+name = "grimp"
-+version = "3.20"
-+source = { registry = "https://pypi.org/simple" }
-+sdist = { url = "https://files.pythonhosted.org/packages/f2/83/0513ead3a84244b62f75e144aeacc6a5121ca676ff6cffe8f20015dbc5fa/grimp-3.20.tar.gz", hash = "sha256:f6e3052d9ce85af2d930ad5285d2ed5311ead2af1542add9f72e587ef679c25b", size = 836347, upload-time = "2026-11-13T20:25:12.481Z" }
-+wheels = [
-+    { url = "https://files.pythonhosted.org/packages/81/7d/bf0c78f9845ee2be41228f8b772a6d3648e2e0332c18233864d6174a6560/grimp-3.20-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:96cfad40261de49394fcd4cea3aaf3100a2b1b74eadc42ec22937fb0b209a655", size = 2160618, upload-time = "2026-11-13T20:23:07.792Z" },
-+    { url = "https://files.pythonhosted.org/packages/00/ad/44d8354c345f5d1158b53ed4a12335331df36c55eb5cbc35bcbd37355a08/grimp-3.20-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:e8721f396c9e853b2807abd1e5a5757944d981829dddce8e4def94b116c7e6f3", size = 2105195, upload-time = "2026-11-13T20:23:09.235Z" },
-+    { url = "https://files.pythonhosted.org/packages/b5/85/90fafa8dea17ad7e4dce844b8d631f7f10a6245eac0ffdbcb2026a0c01a3/grimp-3.20-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:5ed8fddaa9db627e57d9f3cc9cb694854712cd3b8988b420eac8db3845f7dee5", size = 2286290, upload-time = "2026-11-13T20:23:10.958Z" },
-+    { url = "https://files.pythonhosted.org/packages/7c/3d/5f6bd85ace4d1f61ba0723e3819a63cb20689dd987f835c2331ecc17ec20/grimp-3.20-cp312-cp312-manylinux2014_armv7l.manylinux_2_17_armv7l.whl", hash = "sha256:4ba157d97ea39e0d60c9cd7c417448f94ce9988d2f3024bc193beea25d769352", size = 2232284, upload-time = "2026-11-13T20:23:12.622Z" },
-+    { url = "https://files.pythonhosted.org/packages/e0/34/3bf982502ede9bb51ff5fbcc927904f5b5653deaba0be36cb9fa6235d4c1/grimp-3.20-cp312-cp312-manylinux2014_i686.manylinux_2_17_i686.whl", hash = "sha256:8b2d7944997473e52f91a4540fd094e6b9327f72840fb84cd72c9c7116d15687", size = 2376983, upload-time = "2026-11-13T20:23:14.371Z" },
-+    { url = "https://files.pythonhosted.org/packages/07/2d/d0587fb4a5975b4309705e1e87161e0abe8e8fb5e86946eae7a5f105c2fa/grimp-3.20-cp312-cp312-manylinux2014_ppc64le.manylinux_2_17_ppc64le.whl", hash = "sha256:d7009ae88882afd89f66bf800f184d8fce4ee362a30768a2046a007d047e13c7", size = 2640023, upload-time = "2026-11-13T20:23:15.899Z" },
-+    { url = "https://files.pythonhosted.org/packages/c5/19/f390ec17df19ae6216bb6fd2cec9bfd9e2d4887de97feddcc8fe43d36b30/grimp-3.20-cp312-cp312-manylinux2014_s390x.manylinux_2_17_s390x.whl", hash = "sha256:5d0a36f0315efd095a3562261ad0f1bb9cec25104f1d258f636fcad4b1035112", size = 2371894, upload-time = "2026-11-13T20:23:17.399Z" },
-+    { url = "https://files.pythonhosted.org/packages/d7/e8/12e168379a1cca54e6292f733a661c61d273651017f6cbe465e8ae1c3478/grimp-3.20-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:b1a288f453839f93747864c4cab5e09dfb00f162e45294a8fc5c3634756b35c5", size = 2293784, upload-time = "2026-11-13T20:23:19.493Z" },
-+    { url = "https://files.pythonhosted.org/packages/b4/7f/7107ec9d4e9e1c827f82bc79681ef9753cc7ff2d0ec9aa1ce850f124d01a/grimp-3.20-cp312-cp312-musllinux_1_2_aarch64.whl", hash = "sha256:a34103f253057ba4d052ddb7cf0bb5ec4c254cb68355c0a6a41fa735434c5233", size = 2465012, upload-time = "2026-11-13T20:23:21.029Z" },
-+    { url = "https://files.pythonhosted.org/packages/9b/77/e9513e61cf16f1f02b6da27b07b5a5c34c9c3e0dd41c06a26d8ceea82ae8/grimp-3.20-cp312-cp312-musllinux_1_2_armv7l.whl", hash = "sha256:e8e8124315e7640ecbf8c43596bedbe9bd2e98fb0657024af300700cfb41b243", size = 2504887, upload-time = "2026-11-13T20:23:22.732Z" },
-+    { url = "https://files.pythonhosted.org/packages/a5/9c/ce3901ab2bd3c1a4e9558b7c611bcf41b7dea4b7fed32e3d5aa6d004b056/grimp-3.20-cp312-cp312-musllinux_1_2_i686.whl", hash = "sha256:3584cd868cebb77d7993b2539575477bee4e156d7e8b9840644ccc491731a3c5", size = 2537592, upload-time = "2026-11-13T20:23:24.485Z" },
-+    { url = "https://files.pythonhosted.org/packages/28/ea/90444e82702c8bb4e288f32ea8723061a5a44733e736b33e42cfebccf15d/grimp-3.20-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:a309cdb1ef2f840305e3214e88ecb08da3651867a747d01f20fb93096d1f6f40", size = 2552569, upload-time = "2026-11-13T20:23:26.741Z" },
-+    { url = "https://files.pythonhosted.org/packages/cd/3a/e742e5ae94cb734173da018dd2afa537a38050f8b1c8a9a80805c2b110d7/grimp-3.20-cp312-cp312-win32.whl", hash = "sha256:978a6cbddfa1c289988cf0dea19a831adf80b6b330911e8a3bb1b72d3401539b", size = 1882969, upload-time = "2026-11-13T20:23:28.787Z" },
-+    { url = "https://files.pythonhosted.org/packages/29/9f/8260e92dfc0bace8df8646961e155cab31a5637eb97bb3adc3c19428f640/grimp-3.20-cp312-cp312-win_amd64.whl", hash = "sha256:ab528f0b33485df38c12ff0906f6a7d719eb6e6027859f464cfd08abbd430b7f", size = 2010526, upload-time = "2026-11-13T20:23:30.183Z" },
-+    { url = "https://files.pythonhosted.org/packages/b1/0c/c68e2bec80e342036cbb890ece2748078291892d4011247127054b0cd425/grimp-3.20-cp312-cp312-win_arm64.whl", hash = "sha256:8d47c1e1d8a5659b1c35c9e3a43d0ccec6802ae5581924dc466f421314bb59b4", size = 1931659, upload-time = "2026-11-13T20:23:31.799Z" },
-+]
-+
- [[package]]
- name = "grpc-google-iam-v1"
- version = "0.14.2"
-@@ -1139,6 +1162,20 @@ wheels = [
-     { url = "https://files.pythonhosted.org/packages/1e/5e/d4e9f1a599fb8e573b7b87160658329fbf28d19eac2718f51fc3def3aa5a/idna-3.18-py3-none-any.whl", hash = "sha256:7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2", size = 65455, upload-time = "2026-06-02T14:34:06.319Z" },
- ]
- 
-+[[package]]
-+name = "import-linter"
-+version = "2.17"
-+source = { registry = "https://pypi.org/simple" }
-+dependencies = [
-+    { name = "click" },
-+    { name = "grimp" },
-+    { name = "rich" },
-+]
-+sdist = { url = "https://files.pythonhosted.org/packages/77/e1/2b459e6666297634e1f6461a51851eb50f64e571f4351cb4ad51fad312d5/import_linter-2.17.tar.gz", hash = "sha256:74a4640c96b71965624d296508c3274655d3e4c2593c27b8330dd0570ebd6886", size = 1423183, upload-time = "2026-11-18T11:33:10.54Z" }
-+wheels = [
-+    { url = "https://files.pythonhosted.org/packages/b6/45/baf897d969b4e19d9e063ffb13bc12346b1af6b36e1774841d16d84cf3cc/import_linter-2.17-py3-none-any.whl", hash = "sha256:0e23a0b646bd422c0aaafdf6bfbb129563a055c1968edb3109c8811a32d98802", size = 652153, upload-time = "2026-11-18T11:33:09.13Z" },
-+]
-+
- [[package]]
- name = "importlib-metadata"
- version = "8.6.1"
-@@ -2511,15 +2548,15 @@ wheels = [
- 
- [[package]]
- name = "rich"
--version = "14.1.0"
-+version = "15.0.0"
- source = { registry = "https://pypi.org/simple" }
- dependencies = [
-     { name = "markdown-it-py" },
-     { name = "pygments" },
- ]
--sdist = { url = "https://files.pythonhosted.org/packages/fe/75/af448d8e52bf1d8fa6a9d089ca6c07ff4453d86c65c145d0a300bb073b9b/rich-14.1.0.tar.gz", hash = "sha256:e497a48b844b0320d45007cdebfeaeed8db2a4f4bcf49f15e455cfc4af11eaa8", size = 224441, upload-time = "2025-07-25T07:32:58.125Z" }
-+sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13a6a0c696dacf35430f72e0ec571c4275d2371fca3e9/rich-15.0.0.tar.gz", hash = "sha256:edd07a4824c6b40189fb7ac9bc4c52536e9780fbbfbddf6f1e2502c31b068c36", size = 230680, upload-time = "2026-04-12T08:24:00.75Z" }
- wheels = [
--    { url = "https://files.pythonhosted.org/packages/e3/30/3c4d035596d3cf444529e0b2953ad0466f6049528a879d27534700580395/rich-14.1.0-py3-none-any.whl", hash = "sha256:536f5f1785986d6dbdea3c75205c473f970777b4a0d6c6dd1b696aa05a3fa04f", size = 243368, upload-time = "2025-07-25T07:32:56.73Z" },
-+    { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
- ]
- 
- [[package]]
-@@ -2664,6 +2701,7 @@ dev = [
-     { name = "django-stubs", extra = ["compatible-mypy"] },
-     { name = "fakeredis" },
-     { name = "freezegun" },
-+    { name = "import-linter" },
-     { name = "ipdb" },
-     { name = "mypy-extensions" },
-     { name = "openpyxl" },
-@@ -2775,6 +2813,7 @@ dev = [
-     { name = "django-stubs", extras = ["compatible-mypy"], specifier = ">=5.1.3,<6" },
-     { name = "fakeredis", specifier = "~=2.26" },
-     { name = "freezegun", specifier = ">=1,<2" },
-+    { name = "import-linter", specifier = ">=2.17" },
-     { name = "ipdb", specifier = ">=0.13.13,<0.14" },
-     { name = "mypy-extensions", specifier = ">=1.1.0,<2" },
-     { name = "openpyxl", specifier = ">=3.1.5,<4" },
++- Payment apps: Saleor sends request webhooks (authorize, charge, refund, cancel, session initialize and process) and receives synchronous responses or later event reports through the API; callers are authenticated by app token and permission.
 -- 
 2.56.1
 

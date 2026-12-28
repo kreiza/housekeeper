@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/api.md b/docs/architecture/api.md
+index a5d4306..a392b59 100644
+--- a/docs/architecture/api.md
++++ b/docs/architecture/api.md
+@@ -29,6 +29,7 @@ Enforced by: `no-restricted-imports` in `.eslintrc.json` for `src/app/routes/**/
+ - **Caller identity:** controllers pass `req.auth?.user?.id` to the service; services take `id: number` (or `id?: number` on optional-auth routes).
+ - **Responses are wrapped in the entity name** (`{ article }`, `{ comments }`) and use mappers for the shape.
+ - **Style:** the codebase uses `any` for query and body payloads. That is consistency debt (G6); new code types its inputs instead.
++- **Pagination:** `getArticles` and `getFeed` take the raw query and validate `limit` (integer 1-100, default 10) and `offset` (integer >= 0, default 0) in `parsePagination` (`article.service.ts`); invalid values throw a 422 naming the parameter.
+ - **Slugs:** an article's slug is derived from its title with `slugify`, and a duplicate title is rejected with 422.
+ 
+ ## Idioms

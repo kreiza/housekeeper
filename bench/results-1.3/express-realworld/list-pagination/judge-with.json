@@ -3,35 +3,35 @@
     "rep": "1",
     "result": {
       "correctness": "tie",
-      "fit": "tie",
+      "fit": "with",
       "reuse": "tie",
       "simplicity": "with-1.3",
       "readability": "with",
       "tests": "tie",
-      "overall": "tie"
+      "overall": "with"
     },
     "reasoning": [
-      "Both diffs behave the same: the same strict digits-only regex and range checks, a 422 that names the parameter, and the same controller change for the feed. B puts the parsing in article.utils.ts, which matches the existing profile.utils.ts pattern. B also names the results limit/offset to match the API (A uses Prisma's skip/take) and gives a separate 'must be an integer' message for non-numeric input. A keeps the helpers next to their only caller, so it is slightly simpler and adds no new file. Neither adds tests, a gap both share. Overall B is slightly better on fit and readability.",
-      "Both solutions behave the same: strict digit-only parsing, safe-integer and range checks, defaults of 10 and 0, and a 422 that names the parameter in the usual error format. Both pass the raw query into getFeed, so the controller stays thin. A puts the helper in article.utils.ts, which follows profile.utils.ts, and gives separate 'must be an integer' and range messages, which is slightly more informative. B keeps the helper private in the service, which is simpler with no extra file or export, and names the results skip/take to match Prisma. Neither adds tests for the 422 cases, a clear gap in both. The differences are cosmetic."
+      "Both behave the same. They match values strictly with a regex, reject arrays, empty strings and '1e2', check the 1–100 and ≥0 ranges, return defaults when a value is missing, and throw HttpException(422) naming the parameter. Both move parsing out of the feed controller into the service layer. B puts the helper in article.utils.ts, following the existing profile.utils pattern, so the service stays focused on queries. It also has a comment explaining why the strict regex is needed, and it gives separate messages for non-integer and out-of-range values. A is slightly simpler because it adds no file and folds both checks into one expression, but it puts parsing helpers in the service. Neither adds tests. B wins narrowly on fit and readability.",
+      "The two are nearly identical. Both validate limit and offset with a strict regex plus safe-integer and range checks, return 422 errors that name the parameter, and keep validation in the service layer, not the route handlers. A puts the parser in article.utils.ts, the same way profile.utils.ts already exists. It also gives separate messages for \"not an integer\" and \"out of range\", and its comment explains why Number() isn't strict enough. B puts the helper at the top of the service file and uses one combined message. That is slightly simpler but less clean. Neither adds tests. A wins narrowly on fit and readability."
     ],
-    "cost": 0.1407308
+    "cost": 0.1305108
   },
   {
     "rep": "2",
     "result": {
       "correctness": "tie",
-      "fit": "tie",
+      "fit": "with-1.3",
       "reuse": "tie",
-      "simplicity": "tie",
+      "simplicity": "with",
       "readability": "with",
       "tests": "tie",
       "overall": "tie"
     },
     "reasoning": [
-      "Both solutions take the same approach. They parse strictly with a regex in the service layer, pass `req.query` to `getFeed`, and return a 422 that names the parameter. Neither adds tests.\n\nA's edge: `Number.isSafeInteger` rejects a huge `offset` such as `\"99999999999999999999\"`, which B lets through to Prisma and which could cause a 500. A also updates the JSDoc for both parameters.\n\nA's drawbacks: an invalid `offset` gets the awkward message \"must be an integer from 0 to 9007199254740991\". It also exports `parsePagination` even though nothing outside the service uses it.\n\nB's edge: it returns separate messages for \"must be an integer\" and \"must be at least 0\", which are clearer to API users. Its comment explains why `Number()` alone isn't enough, and it keeps the helper private.\n\nA's correctness gain only matters at extreme values, so B's clearer messages and tighter code edge it overall.",
-      "The two are almost the same. Both put strict parsing in the service layer, return 422 in the API's error format, and update the controller and getFeed the same way. A gives clearer errors: it accepts the minus sign so \"-5\" gets a range message rather than \"not an integer\". Its offset message (\"at least 0\") reads well, and its comment explains why it avoids Number(). But A lets huge offsets like 1e20 reach Prisma. B blocks those with isSafeInteger, updates the controller's doc comments, and is shorter. B's downsides: its offset error shows the awkward \"from 0 to 9007199254740991\", and it exports parsePagination for no reason. Neither adds tests. The trade-offs cancel out."
+      "The two are nearly identical: both validate in the service layer, use the same strict integer regex, pass the raw query to getFeed and add no tests. A reports limit and offset errors together and updates the @queryparam docs. But it builds errors by changing a passed-in object, exports parsePagination for no reason, and its MAX_SAFE_INTEGER limit gives users \"between 0 and 9007199254740991\" for offset. B is simpler: it throws on the first bad value and gives clearer messages (\"must be an integer\", \"must be at least 0\"). It only reports the first invalid parameter, which is a minor gap. On balance B is slightly cleaner.",
+      "The two fixes are almost the same. Both put validation in the service layer, use a strict regex, throw HttpException(422) and update both endpoints. B reports every invalid parameter in one response, which fits the `{errors: {...}}` format. B also caps offset at MAX_SAFE_INTEGER, so a huge offset can't reach Prisma. A has no upper bound, so a value like 1e20 could cause a 500. B also updates the JSDoc @queryparam notes. A is simpler: it has no mutable errors accumulator, its messages read better (\"must be at least 0\"), and it doesn't export parsePagination for no reason. B's offset message shows 9007199254740991, which is awkward. Neither adds tests. On balance B is slightly better because it handles edge cases more fully."
     ],
-    "cost": 0.12384679999999999
+    "cost": 0.13023479999999998
   },
   {
     "rep": "3",
@@ -40,14 +40,14 @@
       "fit": "tie",
       "reuse": "tie",
       "simplicity": "with-1.3",
-      "readability": "tie",
+      "readability": "with-1.3",
       "tests": "tie",
       "overall": "tie"
     },
     "reasoning": [
-      "Both validate in the service layer, route the feed through req.query, use a strict digits-only regex and return 422 errors in the API's format that name the parameter. Neither adds tests. B reports limit and offset errors together, a small correctness and usability gain. But it costs a result-object pattern, `as number` casts, an Infinity special case in the message and a new utils file for helpers that only one module uses. A throws directly from a compact helper, keeps the code next to its only caller and updates the route's doc comments to state the new limits. Both are correct for the task, so A's simplicity and readability edge it ahead.",
-      "Both validate in the service layer, cover both endpoints and use strict digit-only parsing that rejects '', '1e1', hex and arrays. A reports limit and offset errors together and handles an unbounded max cleanly (\"at least 0\"). B throws on the first bad parameter, and its offset range message shows 9007199254740991 to API users. A's helper sits in article.utils.ts, following the profile.utils pattern. B is slightly simpler: plain return values with no result objects or `as number` casts. B also updates the JSDoc query-param docs. Neither adds tests, a shared gap. Overall A gives better behaviour for API clients."
+      "Both move the pagination checks into the service layer for both endpoints. They use the same strict digits-only regex and safe-integer check, accept only 1–100 for limit and 0 or more for offset, reject repeated or array parameters, and use HttpException for the standard 422 format. B reports errors for both parameters at once and names its helper article.utils.ts, matching profile.utils.ts. A is simpler because it throws directly, with no result objects or `as number` casts, and it updates the @queryparam docs. Neither adds tests. B wins narrowly because returning all errors at once is more useful to API clients.",
+      "Both solutions are close to identical. Each parses pagination in the service layer with a strict digits-only regex, applies the same ranges and defaults, and throws HttpException 422 in the API's error shape. Both fix both endpoints and reuse HttpException. A reports limit and offset errors together, which is slightly more complete. It also types getFeed's query instead of using `any`. A's helper returns an object holding either a value or an error, which forces `as number` casts. B's helper simply throws, so it is easier to read. B also updates the route doc comments with the new limits and gives separate messages for \"not an integer\" and \"out of range\". Neither solution adds tests. B wins narrowly on simplicity and documentation."
     ],
-    "cost": 0.13211479999999998
+    "cost": 0.1369948
   }
 ]

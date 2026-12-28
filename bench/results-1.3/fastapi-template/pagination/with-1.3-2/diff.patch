@@ -1,0 +1,94 @@
+diff --git a/backend/app/api/routes/items.py b/backend/app/api/routes/items.py
+index f0eb30e..4f802e5 100644
+--- a/backend/app/api/routes/items.py
++++ b/backend/app/api/routes/items.py
+@@ -1,7 +1,7 @@
+ import uuid
+ from typing import Any
+ 
+-from fastapi import APIRouter, HTTPException
++from fastapi import APIRouter, HTTPException, Query
+ from sqlmodel import col, func, select
+ 
+ from app.api.deps import CurrentUser, SessionDep
+@@ -12,7 +12,10 @@ router = APIRouter(prefix="/items", tags=["items"])
+ 
+ @router.get("/", response_model=ItemsPublic)
+ def read_items(
+-    session: SessionDep, current_user: CurrentUser, skip: int = 0, limit: int = 100
++    session: SessionDep,
++    current_user: CurrentUser,
++    skip: int = Query(0, ge=0),
++    limit: int = Query(100, ge=1, le=100),
+ ) -> Any:
+     """
+     Retrieve items.
+diff --git a/backend/app/api/routes/users.py b/backend/app/api/routes/users.py
+index 1748f58..3f459b2 100644
+--- a/backend/app/api/routes/users.py
++++ b/backend/app/api/routes/users.py
+@@ -1,7 +1,7 @@
+ import uuid
+ from typing import Any
+ 
+-from fastapi import APIRouter, Depends, HTTPException
++from fastapi import APIRouter, Depends, HTTPException, Query
+ from sqlmodel import col, delete, func, select
+ 
+ from app import crud
+@@ -34,7 +34,11 @@ router = APIRouter(prefix="/users", tags=["users"])
+     dependencies=[Depends(get_current_active_superuser)],
+     response_model=UsersPublic,
+ )
+-def read_users(session: SessionDep, skip: int = 0, limit: int = 100) -> Any:
++def read_users(
++    session: SessionDep,
++    skip: int = Query(0, ge=0),
++    limit: int = Query(100, ge=1, le=100),
++) -> Any:
+     """
+     Retrieve users.
+     """
+diff --git a/backend/tests/api/routes/test_items.py b/backend/tests/api/routes/test_items.py
+index 3e82cd0..5f89f9a 100644
+--- a/backend/tests/api/routes/test_items.py
++++ b/backend/tests/api/routes/test_items.py
+@@ -79,6 +79,17 @@ def test_read_items(
+     assert len(content["data"]) >= 2
+ 
+ 
++def test_read_items_invalid_pagination(
++    client: TestClient, superuser_token_headers: dict[str, str]
++) -> None:
++    for query in ("skip=-1", "limit=0", "limit=101", "limit=100000"):
++        response = client.get(
++            f"{settings.API_V1_STR}/items/?{query}",
++            headers=superuser_token_headers,
++        )
++        assert response.status_code == 422, query
++
++
+ def test_update_item(
+     client: TestClient, superuser_token_headers: dict[str, str], db: Session
+ ) -> None:
+diff --git a/backend/tests/api/routes/test_users.py b/backend/tests/api/routes/test_users.py
+index 9c4cdd5..85e525f 100644
+--- a/backend/tests/api/routes/test_users.py
++++ b/backend/tests/api/routes/test_users.py
+@@ -198,6 +198,16 @@ def test_retrieve_users(
+         assert "email" in item
+ 
+ 
++def test_retrieve_users_invalid_pagination(
++    client: TestClient, superuser_token_headers: dict[str, str]
++) -> None:
++    for query in ("skip=-1", "limit=0", "limit=101", "limit=100000"):
++        r = client.get(
++            f"{settings.API_V1_STR}/users/?{query}", headers=superuser_token_headers
++        )
++        assert r.status_code == 422, query
++
++
+ def test_update_user_me(
+     client: TestClient, normal_user_token_headers: dict[str, str], db: Session
+ ) -> None:

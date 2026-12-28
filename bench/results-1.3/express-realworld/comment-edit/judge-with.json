@@ -4,50 +4,50 @@
     "result": {
       "correctness": "with-1.3",
       "fit": "with",
-      "reuse": "with",
-      "simplicity": "with",
-      "readability": "with",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
       "tests": "tie",
       "overall": "tie"
     },
     "reasoning": [
-      "Both have the same handler, the same 422/404/403 order with a slug-scoped findFirst, set updatedAt by hand and pull out a shared response mapper. A returns 404 for a non-numeric or out-of-range :id. In B, Number('abc') sends NaN to Prisma, which throws a validation error and gives a 500 instead of the 404 the task asks for. A also rejects bodies that are only whitespace or aren't strings. B is cleaner: it pulls out commentInclude and uses it in both functions where A copies it, keeps the import in alphabetical order, checks the body the same way addComment does, and has shorter comments. Neither adds tests. Correctness outweighs B's small style gains, so A wins narrowly.",
-      "I pick A overall, though it's close. Both put the logic in the service layer and check things in the right order: 422 for the body, then 404 using the slug filter, then 403. Both set `updatedAt` explicitly. A pulls out both the include and the mapper and shares them with `addComment`, so nothing is duplicated. B shares only the mapper and copies the include block. B handles more edge cases: a body that is only whitespace, and a non-numeric or out-of-range id, which Prisma would otherwise turn into a 500. That earns B the correctness point. But existing endpoints already use `Number(req.params.id)` without that check. B also adds a `MAX_INT32` constant, wordier comments and an import out of alphabetical order. Neither solution adds tests. A is cleaner, fits the codebase better and follows its idioms."
+      "A is more robust. It checks the id strictly, so ids like 'abc' or ones past the Int range return 404 instead of a Prisma error and a 500. It also rejects bodies that are not strings or only whitespace. For the author it reuses the existing profileMapper. B fits the codebase better: it does Number(req.params.id) in the controller like deleteComment does, and filtering by article slug inside the query is neat. But B adds a new mapComment helper that repeats what profileMapper already does, rewrites addComment without being asked, and passes malformed ids straight to Prisma. A's comments explain why the code does things. A does copy the include block. Neither solution adds tests.",
+      "Both solutions meet the core requirements. Each checks the article and comment in the service layer and returns 404, 403 and 422 correctly, and each sets updatedAt by hand. B handles more edge cases: a malformed or out-of-range id gets a 404, where A's Number() lets Prisma fail with a 500. B also rejects a body that is only whitespace. That earns B the correctness point, though the id parsing and MAX_POSTGRES_INT add some complexity. A pulls the shared include and response mapping out of addComment, so creating and editing a comment share one code path. B uses the existing profileMapper but copies addComment's include block, and its new import is out of alphabetical order. A's mapComment arguably rebuilds what profileMapper already does. Neither adds tests. Overall, A is cleaner and fits the codebase better."
     ],
-    "cost": 0.13855080000000003
+    "cost": 0.13215480000000002
   },
   {
     "rep": "2",
     "result": {
       "correctness": "with-1.3",
       "fit": "tie",
-      "reuse": "with",
-      "simplicity": "with",
+      "reuse": "with-1.3",
+      "simplicity": "tie",
       "readability": "tie",
       "tests": "tie",
       "overall": "with-1.3"
     },
     "reasoning": [
-      "Comment.updatedAt has no @updatedAt in this schema, so B's update leaves updatedAt at the creation time and misses an explicit requirement. A sets it explicitly. A also returns 404 for a non-integer id, where B's NaN likely makes Prisma fail with a 500. B is the better-factored code: its typed commentResponse helper removes the response-mapping block that A copies from addComment, and its 422 check matches the existing idiom. Both put the logic in the service layer, follow the controller conventions and add no tests. Correctness decides it, so A wins overall.",
-      "B sets `updatedAt: new Date()` explicitly. Its comment says the schema's `Comment.updatedAt` has no `@updatedAt`, so Prisma won't refresh the field on its own. I didn't check the schema. If that comment is right, A never updates `updatedAt` and misses an explicit requirement. B also returns 404 for a non-integer id, where A would likely pass NaN to Prisma and get a 500. B also rejects bodies that are only whitespace. A is the cleaner refactor: it pulls out a shared `commentResponse` mapper and reuses it in `addComment`. B copies the mapping block instead. Both put the logic in the service layer, follow the same controller style and handle 403 the same way. Neither adds tests. A's reuse and simplicity gains don't make up for missing a stated requirement, so B wins overall."
+      "Both use the same flow: find the comment by id and article slug, return 404 if missing, 403 if the user isn't the author, then update. A handles more edge cases. A non-numeric id returns 404, while B passes NaN to Prisma and probably gets a 500. A also returns 422 for a body that is whitespace-only or not a string, where B would let Prisma fail on a non-string. A reuses the existing profileMapper. B pulls a commentResponse helper out of addComment, which removes the copy-paste, but it rewrites the profile mapping by hand inside that helper. A has a formatting slip (`deleteComment =async`) and repeats the response shape inline. Its code comment explains a real design choice (no author filter, so another user's comment gives 403, not 404). Neither adds tests. Since correctness matters most, A comes out ahead.",
+      "Both get the 401/403/404 order right. Each scopes the lookup by slug, so a comment on another article returns 404. B handles more edge cases. It rejects whitespace-only and non-string bodies with 422. It returns 404 for a non-numeric id, where A would pass NaN to Prisma and probably get a 500. B reuses the existing profileMapper and adds a comment explaining why there's no author filter. Against that, B puts the id check in the route handler and leaves a formatting slip (`deleteComment =async`). A pulls the shared response shape into commentResponse and refactors addComment to use it. That's tidy, but it adds a heavy Prisma payload type. Neither adds tests. Overall, B's more robust handling outweighs its minor fit problems."
     ],
-    "cost": 0.1282028
+    "cost": 0.12923079999999998
   },
   {
     "rep": "3",
     "result": {
       "correctness": "with",
       "fit": "tie",
-      "reuse": "with",
-      "simplicity": "tie",
+      "reuse": "with-1.3",
+      "simplicity": "with",
       "readability": "tie",
       "tests": "tie",
       "overall": "with"
     },
     "reasoning": [
-      "B sets updatedAt explicitly, noting the Comment model has no @updatedAt (the usual realworld schema uses @default(now())), so its updatedAt reflects the edit. A probably leaves it at creation time, missing a stated requirement. A handles a non-numeric id as 404 and guards req.body, where B may give a 500 for NaN ids. That edge case matters less. Both keep logic in the service layer and extract a shared mapper. B also shares the author include between addComment and updateComment, while A copies it, so B reuses more. Neither adds tests.",
-      "Both keep the queries and the author check in the service and return 422/404/403 correctly. A sets updatedAt explicitly and notes that the Comment model has no @updatedAt. If that holds, B's update leaves updatedAt unchanged, which breaks an explicit requirement. B does return 404 for a non-numeric id, where A probably gives a 500, but that is minor. A shares both the author include and the mapper between create and update. B shares only the mapper and writes a second, slightly different include. Neither solution adds tests."
+      "B sets updatedAt explicitly because, per its comment, the schema has no @updatedAt on Comment. A doesn't, so if that's true A fails the 'updatedAt reflects the edit' requirement. B also rejects whitespace-only bodies. A is stronger on robustness and reuse: it guards ids that aren't numbers or are too large (B gives a 500 on NaN), and its comment mapper reuses profileMapper. B's mapper rebuilds the profile shape by hand. A's MAX_INT4 guard is a bit speculative. B shares the include object between both functions instead of repeating it. Neither adds tests. The likely missed requirement in A outweighs its edge-case handling, so B wins overall. That depends on the schema claim, which I didn't check.",
+      "A sets updatedAt explicitly and notes the Comment schema has no @updatedAt (not checked against the schema). B never sets it, so its responses likely carry a stale updatedAt, breaking an explicit requirement. B handles non-integer or out-of-range ids as 404, where A's Number(id) can give NaN and a Prisma 500, but that edge is less central. B fits and reuses better: comment.mapper.ts mirrors article.mapper and reuses profileMapper. A's local mapper rebuilds the profile fields by hand, though it does share the include object rather than repeating it. A is simpler, with no MAX_INT4 guard. Neither adds tests. Missing a stated requirement outweighs B's better structure, so A wins overall."
     ],
-    "cost": 0.1351388
+    "cost": 0.14155879999999998
   }
 ]

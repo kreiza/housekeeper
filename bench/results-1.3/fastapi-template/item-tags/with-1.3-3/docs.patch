@@ -1,38 +1,32 @@
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
-index 0ebf850..1570eff 100644
+index 2915827..0e9c269 100644
 --- a/docs/architecture/gaps.md
 +++ b/docs/architecture/gaps.md
-@@ -11,7 +11,7 @@ Next id: G3
+@@ -11,7 +11,7 @@ Next id: G5
  
- ### G1: Handlers run queries and commits inline
+ ### G1: Routes build queries and commit inline
  
--- **Where:** `backend/app/api/routes/users.py` (`read_users`, `update_user_me`, `update_password_me`, `delete_user_me`, `delete_user`), `backend/app/api/routes/items.py` (all handlers)
-+- **Where:** `backend/app/api/routes/users.py` (`read_users`, `update_user_me`, `update_password_me`, `delete_user_me`, `delete_user`), `backend/app/api/routes/items.py` (all handlers except `read_items`)
- - **What's wrong:** route handlers call `session.exec(select(...))`, `session.get`, `session.add`, `session.delete` and `session.commit()` themselves instead of calling `crud.py`, so persistence is spread over the transport layer. `crud.py` is used for users but bypassed for items.
- - **Suggested change:** move the queries and writes into `crud.py` (or a service), leave handlers to parse input and map errors. New code follows this now; clean up existing handlers through `clean-audit`.
- - **Area or risk:** low risk (touches auth-adjacent handlers, so run the auth reviewer on the change)
-@@ -19,8 +19,8 @@ Next id: G3
- 
- ### G2: Ownership and superuser checks repeated in each item handler
- 
--- **Where:** `backend/app/api/routes/items.py:56`, `:89`, `:109`; the superuser or owner branch in `read_items` (`:21`); `backend/app/api/routes/users.py:170`
--- **What's wrong:** `not current_user.is_superuser and item.owner_id != current_user.id` is copied in three handlers, and the list query is written twice for the superuser and normal cases. Forgetting one copy in a new handler is an access-control bug.
-+- **Where:** `backend/app/api/routes/items.py:56`, `:89`, `:109`; `backend/app/api/routes/users.py:170`
-+- **What's wrong:** `not current_user.is_superuser and item.owner_id != current_user.id` is copied in three handlers. Forgetting one copy in a new handler is an access-control bug.
- - **Suggested change:** one dependency or helper in `api/deps.py` (or `crud.py`) that loads the item and enforces ownership, used by `read_item`, `update_item`, `delete_item`.
- - **Area or risk:** auth
- - **Found:** 2026-12-27, setup
+-- **Where:** `backend/app/api/routes/items.py:21-113`, `backend/app/api/routes/users.py:42-51`, `users.py:95-100`, `users.py:228-231`
++- **Where:** `backend/app/api/routes/items.py` (`read_item`, `delete_item`, `create_item`, `update_item`'s lookup; the list query and the update now go through `crud`), `backend/app/api/routes/users.py:42-51`, `users.py:95-100`, `users.py:228-231`
+ - **What's wrong:** handlers call `session.exec(select(...))`, `session.get`, `session.add`, `session.delete` and `session.commit()` themselves, while `crud.py` only covers part of the work. This is placement debt against the backend-service and fastapi packs, and the `import-linter` contract lists both files under `ignored_imports`, so it can't catch new inline queries in them.
+ - **Suggested change:** move each query into a `crud` function and have the routes call it. Remove the matching `ignored_imports` line in `backend/pyproject.toml` as each route file is done.
+ - **Area or risk:** auth (`users.py` password and delete paths), otherwise low risk
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
-index 2ead7bd..1faa841 100644
+index 0c4989e..3e8f3db 100644
 --- a/docs/architecture/overview.md
 +++ b/docs/architecture/overview.md
-@@ -28,7 +28,8 @@ Critical flows have their own docs: [login session](../flows/login-session.md),
- | What | Path | Use it for |
+@@ -30,12 +30,13 @@ Critical flows have their own docs in `docs/flows/`: [login-session](../flows/lo
  |---|---|---|
- | `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Database session and authentication or superuser checks in any route |
--| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item persistence; `update_user` hashes a new password |
-+| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item`, `get_items` | `backend/app/crud.py` | User and item persistence; `update_user` hashes a new password; `get_items` lists items by owner and tag with a matching count |
-+| `Tag`, `Tags` | `backend/app/models.py` | Validated, normalized tag types for item payloads and the `tag` query filter |
- | `get_password_hash`, `verify_password`, `create_access_token` | `backend/app/core/security.py` | All password and token work |
- | `settings` | `backend/app/core/config.py` | Typed settings; the only place env vars are read |
- | `engine`, `init_db` | `backend/app/core/db.py` | Database engine and first-superuser seeding |
+ | `SessionDep`, `CurrentUser`, `TokenDep` | `backend/app/api/deps.py` | Any route that needs a DB session or the logged-in user |
+ | `get_current_active_superuser` | `backend/app/api/deps.py` | Routes only superusers may call (as `dependencies=[Depends(...)]`) |
+-| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item reads and writes. New queries go here, not in routes |
++| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item`, `get_items`, `update_item` | `backend/app/crud.py` | User and item reads and writes. New queries go here, not in routes |
+ | `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWT creation and password hashing. Never hash or sign elsewhere |
+ | `settings` | `backend/app/core/config.py` | The one typed config object. Don't read `os.environ` |
+ | `engine`, `init_db` | `backend/app/core/db.py` | Engine creation and the first superuser |
+ | `Message`, `UserPublic`, `ItemPublic`, `*Public` and `*Create` / `*Update` models | `backend/app/models.py` | Request and response shapes |
+ | `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | Email sending and reset tokens |
++| `Tags`, `normalize_tags` | `backend/app/models.py` | Item tag type: trims, lowercases, dedupes, sorts and limits tags (1-30 chars, max 10) |
+ | `get_datetime_utc` | `backend/app/models.py` | Timezone-aware timestamps on models |
+ | `create_random_user`, `user_authentication_headers`, `random_email` | `backend/tests/utils/` | Test data |
+ | `client`, `superuser_token_headers`, `normal_user_token_headers`, `db` | `backend/tests/conftest.py` | Backend test fixtures |

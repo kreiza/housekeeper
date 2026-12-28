@@ -1,0 +1,14 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 2ead7bd..d00cdd6 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -28,7 +28,8 @@ Critical flows have their own docs: [login session](../flows/login-session.md),
+ | What | Path | Use it for |
+ |---|---|---|
+ | `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Database session and authentication or superuser checks in any route |
+-| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item persistence; `update_user` hashes a new password |
++| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item`, `get_items` | `backend/app/crud.py` | User and item persistence; `update_user` hashes a new password; `get_items` lists items with the owner and tag filters and the filtered count |
++| `Tags`, `normalize_tag` | `backend/app/models.py` | Item tag type (trim, lowercase, dedupe, sort, 1–30 chars, max 10) and the normalizer the `?tag=` filter reuses |
+ | `get_password_hash`, `verify_password`, `create_access_token` | `backend/app/core/security.py` | All password and token work |
+ | `settings` | `backend/app/core/config.py` | Typed settings; the only place env vars are read |
+ | `engine`, `init_db` | `backend/app/core/db.py` | Database engine and first-superuser seeding |

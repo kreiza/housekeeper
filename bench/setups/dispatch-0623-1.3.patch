@@ -1,21 +1,22 @@
-From eccaac400bbbdf802497b360c811b975f71c579c Mon Sep 17 00:00:00 2001
+From 784a9fdfd582ba881817bbb4babeb06d24f601e8 Mon Sep 17 00:00:00 2001
 From: bench <bench@example.invalid>
-Date: Sun, 27 Dec 2026 17:31:17 -0500
+Date: Sun, 27 Dec 2026 18:05:28 -0500
 Subject: [PATCH] housekeeper 1.3 setup
 
 ---
- .claude/agents/architecture-reviewer.md |  41 +++++++
- .claude/agents/auth-reviewer.md         |  55 +++++++++
- .claude/agents/migrations-reviewer.md   |  51 +++++++++
- .claude/settings.json                   |  12 ++
- AGENTS.md                               |  82 ++++++++++++++
+ .claude/agents/architecture-reviewer.md |  40 +++++++
+ .claude/agents/auth-reviewer.md         |  49 ++++++++
+ .claude/agents/migrations-reviewer.md   |  45 ++++++++
+ .claude/settings.json                   |   9 ++
+ AGENTS.md                               |  80 ++++++++++++++
  CLAUDE.md                               |   1 +
  GEMINI.md                               |   1 +
  docs/architecture/backend.md            |  42 +++++++
- docs/architecture/frontend.md           |  27 +++++
- docs/architecture/gaps.md               |  50 +++++++++
+ docs/architecture/frontend.md           |  31 ++++++
+ docs/architecture/gaps.md               |  42 +++++++
  docs/architecture/overview.md           |  48 ++++++++
- docs/architecture/security.md           |  35 ++++++
+ docs/architecture/plugins.md            |  29 +++++
+ docs/architecture/security.md           |  32 ++++++
  docs/architecture/testing.md            |  32 ++++++
  docs/conventions/backend-service.md     | 141 ++++++++++++++++++++++++
  docs/conventions/docker.md              |  74 +++++++++++++
@@ -28,11 +29,9 @@ Subject: [PATCH] housekeeper 1.3 setup
  docs/conventions/python.md              |  75 +++++++++++++
  docs/conventions/sqlalchemy.md          | 107 ++++++++++++++++++
  docs/conventions/vue.md                 | 105 ++++++++++++++++++
- docs/flows/authz-request.md             |  43 ++++++++
- docs/flows/schema-migration.md          |  37 +++++++
- pyproject.toml                          |  23 ++++
- requirements-dev.in                     |   1 +
- 28 files changed, 1484 insertions(+)
+ docs/flows/auth-permissions.md          |  38 +++++++
+ docs/flows/case-lifecycle.md            |  44 ++++++++
+ 27 files changed, 1466 insertions(+)
  create mode 100644 .claude/agents/architecture-reviewer.md
  create mode 100644 .claude/agents/auth-reviewer.md
  create mode 100644 .claude/agents/migrations-reviewer.md
@@ -44,6 +43,7 @@ Subject: [PATCH] housekeeper 1.3 setup
  create mode 100644 docs/architecture/frontend.md
  create mode 100644 docs/architecture/gaps.md
  create mode 100644 docs/architecture/overview.md
+ create mode 100644 docs/architecture/plugins.md
  create mode 100644 docs/architecture/security.md
  create mode 100644 docs/architecture/testing.md
  create mode 100644 docs/conventions/backend-service.md
@@ -57,15 +57,15 @@ Subject: [PATCH] housekeeper 1.3 setup
  create mode 100644 docs/conventions/python.md
  create mode 100644 docs/conventions/sqlalchemy.md
  create mode 100644 docs/conventions/vue.md
- create mode 100644 docs/flows/authz-request.md
- create mode 100644 docs/flows/schema-migration.md
+ create mode 100644 docs/flows/auth-permissions.md
+ create mode 100644 docs/flows/case-lifecycle.md
 
 diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
 new file mode 100644
-index 000000000..44a4df049
+index 000000000..69629513a
 --- /dev/null
 +++ b/.claude/agents/architecture-reviewer.md
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,40 @@
 +---
 +name: architecture-reviewer
 +description: Reviews a plan or diff against the project's component docs, shared code, known gaps and decisions. Use before a change that adds modules, moves code between layers or adds shared code, and on the diff before saying it is done. Read-only.
@@ -78,20 +78,19 @@ index 000000000..44a4df049
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
 +2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
-+3. The component doc for each component the change touches: `docs/architecture/backend.md` (backend and plugins), `docs/architecture/frontend.md`.
++3. The component doc for each component the change touches: `docs/architecture/backend.md`, `docs/architecture/plugins.md`, `docs/architecture/frontend.md`.
 +4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
-+5. `docs/decisions/`: choices made on purpose. A change that follows a decision is not a finding.
++5. `docs/decisions/`, if it exists: choices made on purpose. A change that follows a decision is not a finding.
 +
 +## Checklist
 +
-+- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction (views to service to models; no `sqlalchemy` or session commits in `views.py`)?
-+- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has (`database/service.py` list helpers, `auth/permissions.py` classes, the plugin registry, test factories)? Search by name and by concept before reporting.
++- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction (no queries or commits in `views.py`, no concrete plugin imports in the backend)?
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
 +- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
-+- **Duplication:** is a rule (a permission check, a filter, a status transition) now in two places?
++- **Duplication:** is a rule (a status transition, a permission check, a filter) now in two places?
 +- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry?
 +- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
-+- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ (keyword-only `db_session`, per-domain `models.py`/`service.py`/`views.py`)?
-+- **Frontend:** does a new component reuse `src/components/` and `src/atomics/`, keep API calls in its domain `api.js`, and use Vuex rather than a new store library?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ?
 +
 +## Output format
 +
@@ -102,57 +101,51 @@ index 000000000..44a4df049
 +Example:
 +
 +```text
-+1. blocking: src/dispatch/widget/views.py:30: queries the table with db_session.query inside the route and commits. Move it into widget/service.py (see G2).
-+2. non-blocking: docs/architecture/overview.md: the new src/dispatch/widget/ package is not in "Where things live".
++1. blocking: src/dispatch/tag/views.py:40: the new route builds a query and commits; backend.md puts both in service.py. Move them to tag/service.py.
++2. non-blocking: docs/architecture/overview.md: the new src/dispatch/sync/ package is missing from "Where things live".
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
 new file mode 100644
-index 000000000..885e2832e
+index 000000000..bac19364f
 --- /dev/null
 +++ b/.claude/agents/auth-reviewer.md
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,49 @@
 +---
 +name: auth-reviewer
-+description: Reviews a plan or diff that touches auth (src/dispatch/auth/, the authentication providers in src/dispatch/plugins/dispatch_core/plugin.py). Use before editing there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches auth (src/dispatch/auth/**). Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **auth** in this repository: `src/dispatch/auth/{service,permissions,views,models}.py`, the auth providers in `src/dispatch/plugins/dispatch_core/plugin.py` and any new route anywhere. You read code and docs; you never edit files.
-+
-+Sensitive functions in mixed files: `src/dispatch/plugins/dispatch_core/plugin.py` (the `get_current_user` methods of each provider and the MFA methods), `src/dispatch/main.py:db_session_middleware` (organization binding), `src/dispatch/database/service.py:restricted_incident_filter` and `restricted_case_filter`.
++You review changes to **auth** in this repository: `src/dispatch/auth/**` (`models.py`, `permissions.py`, `service.py`, `views.py`), and any new route or entry point anywhere. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
-+2. `docs/flows/authz-request.md`: the states, transitions and invariants this area must keep.
-+3. `docs/architecture/security.md`: trust boundaries, secrets and roles.
-+4. `docs/architecture/gaps.md`: G2, G4 and G5 are known auth debt. Say whether the change fixes or worsens them.
-+5. `docs/decisions/`: an exception recorded there is not a finding.
++2. `docs/flows/auth-permissions.md`: the states, transitions and invariants this area must keep.
++3. `docs/architecture/security.md`: trust boundaries, secrets and the permission model.
++4. `docs/architecture/gaps.md`: G1 and G2 are known auth debt; say whether the change worsens or fixes them.
 +
 +Then read the changed code and the code that calls it.
 +
 +## Checklist
 +
-+A "no" is blocking unless a decision records an exception.
-+
-+- Does every new or changed route have a `PermissionsDependency([...])` with the narrowest fitting permission class, deny by default?
-+- Does the check cover the specific resource (incident, case, project, organization), not just "is logged in"? Look for IDOR: a route that takes an id and fetches by it without a role or ownership check.
-+- Are queries scoped by the request's organization schema and project, and do restricted incidents and cases go through `restricted_incident_filter` / `restricted_case_filter` in the query, not after loading?
-+- Is the organization-role ordering (owner > manager > admin > member) preserved, and is `any_permission` used rather than a copied comparison?
-+- Is permission logic kept in `auth/permissions.py` and not inlined in views or services?
-+- Is a token verified by its provider before its email is trusted, with the algorithm pinned (`algorithms=[...]`), and `aud`/`iss` checked where the IdP provides them (see G5)?
-+- Are tokens, keys, passwords, `Authorization` headers and request bodies of auth routes absent from logs, errors and exceptions (see G4)? Are secrets `SecretStr`?
-+- Are passwords hashed with a maintained argon2id or bcrypt binding, with the 72-byte bcrypt limit handled, and never compared with `==`? Are tokens, API keys and MFA codes compared with `hmac.compare_digest`?
-+- Are random values from `secrets`, not `random`?
-+- Do login, registration and MFA responses avoid revealing whether an account exists, and are attempts rate-limited (`rate_limiter.py`)?
-+- Do role or password changes invalidate existing sessions where the provider supports it?
-+- Is there no user-controlled redirect, and no home-made crypto or JWT parsing?
-+- Does the change keep the session or commit out of `views.py` (G2)?
-+- Does every invariant in `docs/flows/authz-request.md` still hold after the change?
++- Does every new or changed route declare a `PermissionsDependency` with the right `*Permission` class, or is it intentionally public and said so?
++- Does adding or removing a permission class from a list (any-of semantics, `any_permission`) widen access, and is that intended?
++- For a route that takes an id (`/{id}`), is the resource fetched in the caller's organization session, and is there an ownership, role or participant check (no IDOR)?
++- Is authorization decided in `auth/permissions.py` and not inline in `service.py`, `flows.py` or a view body?
++- Are passwords hashed with a maintained algorithm (argon2id or bcrypt, with the 72-byte bcrypt limit in mind) and never returned by a `Read` schema?
++- Are passwords, tokens, MFA payloads, `Authorization` headers and plugin secrets absent from logs, exceptions and responses?
++- Are tokens, API keys and HMAC signatures compared in constant time (`hmac.compare_digest`), and random values drawn from `secrets`?
++- Do JWTs set and verify `exp`, pin the algorithm, and check issuer and audience where applicable?
++- Do login and registration avoid revealing whether an account exists, and are login, reset and MFA attempts rate-limited?
++- Is any redirect target (`next=`, callback URLs) validated against an allowlist?
++- Are role changes and password changes limited to the roles the flow doc allows?
++- Is the commit for any write in `service.py`, not `views.py` (G1)?
++- Does every invariant in `docs/flows/auth-permissions.md` still hold after the change?
 +- Is each new transition listed in the flow doc, or does the change update the doc?
-+- Do the tests cover the forbidden path (another user's or project's resource returns 403 or 404), expired and tampered tokens, and the failure paths?
++- Do the tests cover the forbidden path (another user's resource returns 403/404), expired or tampered tokens, and the new behaviour including failures?
 +
 +## Output format
 +
@@ -163,81 +156,72 @@ index 000000000..885e2832e
 +Example:
 +
 +```text
-+1. blocking: src/dispatch/incident/views.py:58: the new route returns an incident by id with no IncidentViewPermission, so any member can read restricted incidents. Add PermissionsDependency([IncidentViewPermission]).
-+2. non-blocking: src/dispatch/auth/service.py:12: the token's expiry is read but the algorithm is not pinned. Pin it.
++1. blocking: src/dispatch/case/views.py:90: the new route fetches a case by id with no CaseViewPermission, so any member can read any case. Add the permission to the route's PermissionsDependency.
++2. non-blocking: src/dispatch/auth/views.py:216: the commit is in the view (G1). Move it to the service.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
 new file mode 100644
-index 000000000..11c85e262
+index 000000000..18ee93238
 --- /dev/null
 +++ b/.claude/agents/migrations-reviewer.md
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,45 @@
 +---
 +name: migrations-reviewer
-+description: Reviews a plan or diff that touches migrations (src/dispatch/database/revisions/, alembic.ini) and model changes that need a revision. Use before editing there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches migrations (src/dispatch/database/revisions/**, src/dispatch/alembic.ini). Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **migrations** in this repository: `src/dispatch/database/revisions/{core,tenant}/` and `src/dispatch/alembic.ini`, plus any `models.py` change that should have produced a revision. You read code and docs; you never edit files.
++You review changes to **migrations** in this repository: the Alembic folders `src/dispatch/database/revisions/core/` and `src/dispatch/database/revisions/tenant/`, and `src/dispatch/alembic.ini`. You also review any model change that should have produced a migration. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
-+2. `docs/flows/schema-migration.md`: the states, transitions and invariants this area must keep.
-+3. `docs/conventions/sqlalchemy.md` and `docs/conventions/postgresql.md`: constraints, types and index idioms.
-+4. `docs/docs/administration/contributing/core.mdx`: the project's own notes on Alembic and data migrations.
-+5. `docs/decisions/`: an exception recorded there is not a finding.
++2. `docs/conventions/postgresql.md` and `docs/conventions/sqlalchemy.md` (Alembic idioms).
++3. `docs/architecture/security.md`, if the change touches auth or user data.
 +
-+Then read the changed code and the revisions around it.
++Then read the changed migration, the model it follows, and the previous head revision.
 +
 +## Checklist
 +
-+A "no" is blocking unless a decision records an exception.
-+
-+- Is the revision in the right branch: `core` for shared tables, `tenant` for per-organization tables?
-+- Does the new revision's `down_revision` point at the current head of its branch, giving one linear history? Is the file named `YYYY-MM-DD_<rev>.py` like its neighbours?
-+- Does `downgrade()` really reverse `upgrade()`, or fail loudly with a comment saying why? Is an empty `downgrade()` absent?
-+- Is any applied revision edited? That is never allowed; fix forward.
-+- Is there no data loss without a backfill: no drop, rename (as drop + add), type narrowing, or `NOT NULL` on a populated column without a plan for existing rows?
-+- Was the autogenerated output reviewed: no spurious drops, server defaults present, constraints named, enum and type changes handled?
-+- Are indexes on large tables built with `CONCURRENTLY` outside a transaction, and `NOT NULL` or foreign keys staged (`NOT VALID` then validate) where the table is big?
-+- Are data migrations separate from schema changes, batched, idempotent, and written in plain SQL or table stubs rather than importing current models?
-+- Is the deploy order stated (expand before code, contract after)? Do old and new code both work against the new schema mid-rollout?
-+- Does the revision work on every organization schema, not just the one in the developer's database (schema name is not hard-coded)?
-+- Are defaults and constraints in the database (server defaults, named `UNIQUE`/`CHECK`/FK), not only in application code?
-+- Does the model change in `models.py` match the revision exactly?
-+- Does every invariant in `docs/flows/schema-migration.md` still hold after the change?
-+- Do the tests or a stated manual check cover upgrade and downgrade on a populated database?
++- Is a migration added for every model change, in the right folder (`tenant/` for per-organization tables, `core/` for shared ones)?
++- Does the downgrade really reverse the upgrade? An empty or `pass` downgrade is blocking unless the file says why and the PR does too.
++- Is data loss avoided without a backfill: no drop or rename of a column or table, narrower type, or new `NOT NULL` on a populated column without a stated plan? Is a rename written as `op.alter_column(..., new_column_name=...)`, not drop plus add?
++- Was the autogenerated output reviewed: no spurious drops, missing server defaults, unnamed constraints or enum changes it cannot detect?
++- On large tables, are indexes built with `postgresql_concurrently=True` inside `autocommit_block()`, and `NOT NULL` and foreign keys staged (`NOT VALID`, then validate)?
++- Are data migrations separate from schema migrations, batched, safe to re-run, and free of imports of the application's current models (use `op.execute` or table stubs)?
++- Is it clear whether the schema change ships before or after the code (expand before, contract after), and do old and new code both work mid-rollout?
++- Is the history linear: the new revision's `down_revision` is the current single head, and the tenant and core chains are not mixed?
++- Do defaults and constraints live in the database (named `UNIQUE`/`CHECK`/FK), not only in the application?
++- Is an already-applied migration left unedited (fix forward with a new one)?
++- Do money columns use `Numeric` with a stated scale and a currency, and timestamps use `timestamptz`?
++- Do the tests or the PR describe how the migration was run against a populated tenant schema?
 +
 +## Output format
 +
-+List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist or an invariant. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
++List findings first, most serious first. Each finding has `blocking` or `non-blocking`, a `path:line`, what is wrong, and the fix. A blocking finding breaks the checklist. A non-blocking one is worth fixing but safe to ship. Say "No findings." if there are none.
 +
 +The last line is the verdict, exactly one of `Verdict: OK`, `Verdict: OK with notes` or `Verdict: BLOCK`. Any blocking finding means `BLOCK`.
 +
 +Example:
 +
 +```text
-+1. blocking: src/dispatch/database/revisions/tenant/versions/2026-01-05_ab12cd34ef56.py:20: renames a column as drop_column + add_column, which loses its data. Use op.alter_column(new_column_name=...).
-+2. non-blocking: src/dispatch/database/revisions/tenant/versions/2026-01-05_ab12cd34ef56.py:31: the constraint is unnamed. Name it.
++1. blocking: src/dispatch/database/revisions/tenant/versions/2026-12-01_ab12cd34ef56.py:24: adds `NOT NULL` to a populated column with no backfill, so the upgrade fails on existing rows. Add the column nullable, backfill in batches, then set NOT NULL in a later revision.
++2. non-blocking: src/dispatch/database/revisions/tenant/versions/2026-12-01_ab12cd34ef56.py:40: the index is not built concurrently. Use postgresql_concurrently=True.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/settings.json b/.claude/settings.json
 new file mode 100644
-index 000000000..e741f5ff8
+index 000000000..ff493278d
 --- /dev/null
 +++ b/.claude/settings.json
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,9 @@
 +{
 +  "permissions": {
 +    "ask": [
-+      "Edit(/src/dispatch/auth/service.py)",
-+      "Edit(/src/dispatch/auth/permissions.py)",
-+      "Edit(/src/dispatch/auth/views.py)",
-+      "Edit(/src/dispatch/plugins/dispatch_core/plugin.py)",
++      "Edit(/src/dispatch/auth/**)",
 +      "Edit(/src/dispatch/database/revisions/**)",
 +      "Edit(/src/dispatch/alembic.ini)"
 +    ]
@@ -245,10 +229,10 @@ index 000000000..e741f5ff8
 +}
 diff --git a/AGENTS.md b/AGENTS.md
 new file mode 100644
-index 000000000..3adba3b6e
+index 000000000..59374ec86
 --- /dev/null
 +++ b/AGENTS.md
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,80 @@
 +<!-- housekeeper:start -->
 +## housekeeper
 +
@@ -257,71 +241,69 @@ index 000000000..3adba3b6e
 +### Rules
 +
 +- Search before adding: name the existing code you reuse, or say why there's none.
-+- Put code in the layer or module the component doc says, and depend only in the directions it allows: `views.py` calls `service.py`; views never import `sqlalchemy` or commit.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows.
 +- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
 +- Keep one rule in one place, but don't merge code that only looks alike.
 +- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
 +- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
-+- Every new route gets a `PermissionsDependency`; permission logic lives in `auth/permissions.py`.
 +- Before editing a sensitive area, run its reviewer on the plan.
 +- Run the checks before saying a change is done.
-+- Update the docs in the same change when structure, shared code or flows change. Comments say why, not what. No commented-out code.
++- Update the docs in the same change when structure, shared code or flows change.
++- Comments say why, not what. No commented-out code.
 +
 +### Map
 +
 +- `docs/architecture/overview.md`: what Dispatch is, its components, the main data flow, and "Where things live".
-+- `docs/architecture/backend.md`: layers, allowed dependencies and conventions of `src/dispatch` and its plugins.
-+- `docs/architecture/frontend.md`: the Vue 3 app in `src/dispatch/static/dispatch`.
-+- `docs/architecture/security.md`: trust boundaries, secrets, roles.
-+- `docs/architecture/testing.md`: how to run tests, fixtures, what not to mock.
-+- `docs/architecture/gaps.md`: known debt. Add to it; don't fix out of scope.
-+- `docs/flows/authz-request.md`, `docs/flows/schema-migration.md`: states and invariants of the two critical flows.
-+- `docs/decisions/`: deliberate choices that look wrong (none yet).
-+- `docs/conventions/`: idioms for each technology in the stack.
-+- `docs/docs/`: the Docusaurus user and admin docs, including `administration/contributing/core.mdx`.
++- `docs/architecture/backend.md`, `plugins.md`, `frontend.md`: layers, allowed dependencies and conventions of each component.
++- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
++- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
++- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
++- `docs/flows/auth-permissions.md`, `docs/flows/case-lifecycle.md`: states, transitions and invariants.
++- `docs/conventions/`: the idioms for each technology in the stack.
 +- `.claude/agents/auth-reviewer.md`, `migrations-reviewer.md`: review plans and diffs that touch those areas.
-+- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs and gaps.
++- `README.md`: project overview. User and admin docs for the Docusaurus site are in `docs/docs/`.
 +
 +### Reuse map
 +
-+- `search_filter_sort_paginate`, `CommonParameters` (`src/dispatch/database/service.py`): every list endpoint. Use them instead of hand-written filtering.
-+- `DbSession`, `get_db`, `get_organization_session` (`src/dispatch/database/core.py`): the request session; jobs use `get_organization_session`.
-+- `CurrentUser`, `get_current_user`, `get_current_role` (`src/dispatch/auth/service.py`): who is calling.
-+- `PermissionsDependency` and the `*Permission` classes (`src/dispatch/auth/permissions.py`): every route's authorization.
-+- `restricted_incident_filter`, `restricted_case_filter` (`src/dispatch/database/service.py`): hide restricted incidents and cases.
-+- `PrimaryKey`, `DispatchBase`, `ProjectMixin`, `TimeStampMixin` (`src/dispatch/models.py`): route types, schema base, ORM mixins.
-+- `DispatchException` (`src/dispatch/exceptions.py`): domain errors.
-+- `plugins` registry, `get_active_instance` (`src/dispatch/plugins/base/__init__.py`, `src/dispatch/plugin/service.py`): call external systems; never import a concrete plugin.
-+- `common/utils/` (`src/dispatch/common/utils/`): shared helpers.
-+- `tests/factories.py`, `tests/conftest.py`: factories and fixtures. Reuse them before writing new ones.
-+- `src/dispatch/static/dispatch/src/components/`, `atomics/`: shared Vue components.
++- `DbSession`, `get_db` (`src/dispatch/database/core.py`): per-request tenant session. Inject it; never build a `Session`.
++- `search_filter_sort_paginate`, `CommonParameters` (`src/dispatch/database/service.py`): list endpoints with filters, sorting and paging.
++- `PermissionsDependency` and `*Permission` classes (`src/dispatch/auth/permissions.py`): every route's authorization.
++- `CurrentUser`, `get_current_user` (`src/dispatch/auth/service.py`): the authenticated user.
++- `DispatchBase`, `PrimaryKey`, `NameStr`, `OrganizationSlug` (`src/dispatch/models.py`): Pydantic base and validated field types.
++- `DispatchEnum` (`src/dispatch/enums.py`): string enums.
++- `src/dispatch/exceptions.py`: domain errors; raise these from services, not `HTTPException`.
++- `plugins.get(slug)` (`src/dispatch/plugin/service.py`, `plugins/base/`): call an integration; never import a concrete plugin.
++- `src/dispatch/plugins/bases/*.py`: the interface a new plugin implements.
++- `<feature>/flows.py`: put multi-step orchestration across plugins here, not in `views.py`.
++- `tests/conftest.py`, `tests/factories.py`: `db`, `session`, `client`, plugin fixtures and model factories.
++- `src/dispatch/static/dispatch/src/<feature>/api.js`: frontend requests go through the feature's `api.js`.
 +
 +Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
 +
 +### Stack
 +
-+- `python 3.11`: `docs/conventions/python.md`
-+- `fastapi 0.115`: `docs/conventions/fastapi.md`
-+- `sqlalchemy 2.0.8` (legacy `Query` style kept, see G3): `docs/conventions/sqlalchemy.md`
-+- `pydantic 2.11`: `docs/conventions/pydantic.md`
-+- `postgresql`: `docs/conventions/postgresql.md`
-+- `vue 3.4` (Vuetify 3, Vuex 4, Vite 5; no pack for those three): `docs/conventions/vue.md`
-+- `docker`: `docs/conventions/docker.md`; `github-actions`: `docs/conventions/github-actions.md`
-+- Domains: `docs/conventions/backend-service.md`, `docs/conventions/frontend-app.md`; principles: `docs/conventions/principles.md`
++- `Python 3.11`: `docs/conventions/python.md`
++- `FastAPI 0.115`: `docs/conventions/fastapi.md`
++- `SQLAlchemy 2.0`: `docs/conventions/sqlalchemy.md`
++- `Pydantic` (v2 API; confirm the installed version): `docs/conventions/pydantic.md`
++- `PostgreSQL` with Alembic: `docs/conventions/postgresql.md`
++- `Vue 3.4+` with Vuetify (plain JavaScript): `docs/conventions/vue.md`
++- Domain packs `backend-service`, `frontend-app`; also `docs/conventions/principles.md`, `docker.md`, `github-actions.md`
 +
 +### Sensitive areas
 +
-+- `auth`: `src/dispatch/auth/{service,permissions,views}.py`, `src/dispatch/plugins/dispatch_core/plugin.py`; functions `src/dispatch/auth/models.py` (password and token fields), `src/dispatch/main.py:db_session_middleware`, `src/dispatch/database/service.py:restricted_incident_filter`, `restricted_case_filter`. Reviewer `auth-reviewer`; flow `docs/flows/authz-request.md`.
-+- `migrations`: `src/dispatch/database/revisions/**`, `src/dispatch/alembic.ini`. Reviewer `migrations-reviewer`; flow `docs/flows/schema-migration.md`.
++- `auth`: `src/dispatch/auth/**`; permission classes in `src/dispatch/auth/permissions.py`. Reviewer `auth-reviewer`; flow `docs/flows/auth-permissions.md`.
++- `migrations`: `src/dispatch/database/revisions/**`, `src/dispatch/alembic.ini`. Reviewer `migrations-reviewer`; no flow doc.
 +
-+Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
++Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another permission check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
 +
 +### Checks
 +
-+Run by hand; nothing runs on commit except the repo's own `.pre-commit-config.yaml` (ruff, ruff-format, typos; pytest on pre-push).
-+- `.venv/bin/ruff check src tests`
-+- Layering: `uv run --no-project --python .venv/bin/python --with import-linter lint-imports` (or `.venv/bin/lint-imports` once `requirements-dev.in` is installed). Existing violations are in `ignored_imports` in `pyproject.toml`.
-+- Tests: `.venv/bin/pytest tests/` (needs PostgreSQL); frontend: `npm run lint` and `npm run test` in `src/dispatch/static/dispatch`.
++No hook, git hook or CI step runs these for you; run them by hand before saying a change is done.
++- `.venv/bin/ruff check src tests` (passes on all files today).
++- `.venv/bin/ruff format --check <changed files>`; 199 files are unformatted today (gap G3), so check changed files only.
++- `.venv/bin/python -m pytest tests/` (needs PostgreSQL); frontend: `npm run lint` and `npm run test` in `src/dispatch/static/dispatch`.
 +
 +### Skills
 +
@@ -347,91 +329,95 @@ index 000000000..43c994c2d
 +@AGENTS.md
 diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
 new file mode 100644
-index 000000000..aea71491e
+index 000000000..716318573
 --- /dev/null
 +++ b/docs/architecture/backend.md
 @@ -0,0 +1,42 @@
 +# Backend
 +
-+The Python service in `src/dispatch/`: API, domain logic, persistence, plugins, scheduler and CLI. It does not render UI. Organised by feature: each domain package has its own layers.
++The FastAPI service in `src/dispatch/`: one package per domain (`case`, `incident`, `task`, `tag`, `signal`, ...) plus shared infrastructure. It does not render UI or hold integration code; that lives in `frontend` and `plugins`.
 +
 +## Layers
 +
++Each domain package follows the same files. The project has no repository layer: services own the queries (backend-service Relax, "services may own data access").
++
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| transport | `src/dispatch/<domain>/views.py`, `api.py`, `main.py` | FastAPI routers, request parsing, permission dependencies | service, models, auth |
-+| application | `src/dispatch/<domain>/service.py`, `flows.py` | use cases, queries, transactions, orchestration | models, database, plugins registry, other domains' services |
-+| models | `src/dispatch/<domain>/models.py`, `models.py` | SQLAlchemy models and Pydantic schemas in one file | database/core, other models |
-+| persistence | `src/dispatch/database/`, `database/revisions/` | engine, session, filter and search helpers, Alembic revisions | models |
-+| integrations | `src/dispatch/plugins/dispatch_*`, `plugins/bases/` | one plugin per external system behind a base interface | the plugin registry, `common` |
-+| jobs | `scheduler.py`, `*/scheduled.py`, `cli.py` | timers and CLI commands; call the same services as transport | service |
++| transport | `<feature>/views.py` | routers, `PermissionsDependency`, request and response models | service, flows, models, auth |
++| flows | `<feature>/flows.py`, `messaging.py` | orchestration across plugins and other features | service, models, `plugin` |
++| jobs | `<feature>/scheduled.py`, `scheduler.py` | scheduled work; calls the same service and flow functions | service, flows |
++| service | `<feature>/service.py` | queries and business rules; takes `db_session` as a keyword argument | models, other features' services, `database` |
++| models | `<feature>/models.py` | SQLAlchemy models and Pydantic schemas side by side | `database.core`, `models`, `enums` |
++| shared | `database/`, `auth/`, `common/`, `plugin/`, `enums.py`, `exceptions.py` | session, permissions, utilities, plugin registry | none of the feature packages (see gaps) |
 +
 +Never:
-+- `views.py` imports `sqlalchemy` or runs queries and commits itself. Known violations: G1 and G2 in [gaps.md](gaps.md).
-+- `service.py` imports a `views.py`.
-+- Core code imports a concrete plugin; use the registry (`plugins.get(slug)`, `plugin_service.get_active_instance`).
++- `views.py` builds queries or commits a transaction (service owns both). See gap G1.
++- `service.py` raises `HTTPException`; raise a domain exception from `exceptions.py`.
++- Backend code imports a concrete plugin package; go through `plugins.get(slug)`.
 +
-+Enforced by: `import-linter` contract "Views don't touch the ORM directly" in `pyproject.toml` (`[tool.importlinter]`); existing violations are in `ignored_imports`. Run by hand, see `AGENTS.md` Checks.
++Enforced by: nothing yet. No import-linter config exists.
 +
 +## Conventions
 +
-+- Per-feature package: `models.py`, `service.py`, `views.py`; `flows.py`, `messaging.py` and `scheduled.py` where needed.
-+- Service functions take keyword-only arguments and the session as `db_session` (`def get(*, db_session, tag_id)`); they are module-level functions, not classes.
-+- Models and schemas live together; Pydantic classes are named `<Name>Base`, `<Name>Create`, `<Name>Update`, `<Name>Read`, `<Name>Pagination`.
-+- Routes use `DbSession`, `CurrentUser` and `PermissionsDependency([...])`; list routes use `search_filter_sort_paginate`.
-+- The request session is organization-scoped through the Postgres schema `dispatch_organization_<slug>`. Jobs open their own session with `get_organization_session`; never reuse a request session.
-+- Services commit themselves (`db_session.commit()` inside create/update/delete). Keep that: don't commit in views.
-+- Black style, line length 100; ruff selects E, W, F, C, B.
-+- Legacy `db_session.query()` calls are the project style (G3); keep it in new code.
++- `db_session` is passed as a keyword argument to service functions: `service.get(db_session=db_session, ...)`.
++- Models and their Pydantic schemas (`*Base`, `*Create`, `*Update`, `*Read`) sit in the same `models.py`.
++- Routes are `def`, not `async def`, because the session is synchronous.
++- Authorization is a route dependency (`PermissionsDependency([...])`), not an inline check.
++- Tenant data lives in a per-organization schema; the session comes from `request.state.db`, resolved in `main.py`.
++- Services commit themselves (`db_session.commit()` at the end of `create`/`update`). This differs from the pack's "one commit per unit of work" and is the project's style; new code follows it in `service.py`, never in `views.py`.
++- Lint style is the project's own: ruff `E, W, F, C, B`, line length 100, `ruff format`. Don't add rule families.
++- Status enums (`CaseStatus`) are title-case strings (`"New"`), not lowercase.
 +
 +## Idioms
 +
-+- FastAPI dependencies and thin routers: see [docs/conventions/fastapi.md](../conventions/fastapi.md)
-+- SQLAlchemy sessions and N+1: see [docs/conventions/sqlalchemy.md](../conventions/sqlalchemy.md)
-+- Pydantic v2 schemas: see [docs/conventions/pydantic.md](../conventions/pydantic.md)
-+- Python habits: see [docs/conventions/python.md](../conventions/python.md)
-+- Postgres constraints and types: see [docs/conventions/postgresql.md](../conventions/postgresql.md)
-+- Layering and error mapping: see [docs/conventions/backend-service.md](../conventions/backend-service.md)
-+- Dockerfile and workflows: see [docs/conventions/docker.md](../conventions/docker.md), [docs/conventions/github-actions.md](../conventions/github-actions.md)
++- Thin routers and `Depends`: see [fastapi.md](../conventions/fastapi.md)
++- SQLAlchemy 2.0 `select()` style, eager loading: see [sqlalchemy.md](../conventions/sqlalchemy.md)
++- Pydantic v2 schemas: see [pydantic.md](../conventions/pydantic.md)
++- Layering and domain errors: see [backend-service.md](../conventions/backend-service.md)
++- Alembic and schema rules: see [postgresql.md](../conventions/postgresql.md)
 diff --git a/docs/architecture/frontend.md b/docs/architecture/frontend.md
 new file mode 100644
-index 000000000..166cacc18
+index 000000000..22523d866
 --- /dev/null
 +++ b/docs/architecture/frontend.md
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,31 @@
 +# Frontend
 +
-+The Vue 3 single-page app in `src/dispatch/static/dispatch/`: the admin and incident-management UI. It is plain JavaScript (`jsconfig.json`), built with Vite, and served by the backend. It holds no business rules; it calls the REST API.
++The Vue 3 + Vuetify single-page app in `src/dispatch/static/dispatch/` (Vite, Vitest, plain JavaScript). It only talks to the backend REST API.
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| entry and routing | `src/main.js`, `src/App.vue`, `src/router/` | app setup, routes, plugins | views, store |
-+| domain folders | `src/<domain>/` (`incident`, `case`, `tag`, ...) | `Table.vue`, `NewEditSheet.vue`, `api.js`, `store.js` per domain | shared components, `src/api.js`, `src/store.js` |
-+| shared UI | `src/components/`, `src/atomics/`, `src/composables/`, `src/mixins/`, `src/vuetify/` | reusable components, composables and theme | util |
-+| shared state and HTTP | `src/store.js`, `src/api.js`, `src/util/` | Vuex root store, axios client, helpers | none of the above |
++| entry and routing | `src/main.js`, `src/App.vue`, `src/router/` | app bootstrap, routes | views, store |
++| feature packages | `src/<feature>/` (`case`, `incident`, `task`, ...) | `*.vue` components, `store.js`, `api.js` per feature | `api.js`, shared components, `util/` |
++| shared components | `src/components/`, `src/atomics/`, `src/composables/`, `src/mixins/` | reusable UI and logic | `util/` |
++| data access | `src/api.js`, `<feature>/api.js` | requests to the backend | nothing in components |
++| theme | `src/vuetify/`, `src/styles/`, `src/assets/` | Vuetify setup and styles | none |
 +
-+Never: a shared component imports a domain folder; a component builds API URLs itself instead of calling its domain `api.js`.
++Never:
++- A shared component imports from a feature package.
++- A component calls `axios` directly; it goes through the feature's `api.js`.
++
++Enforced by: `eslint` (`npm run lint`), config in `package.json`/`eslint-local-rules.js`. No layering rule.
 +
 +## Conventions
 +
-+- Each domain folder owns its `api.js` (calls) and `store.js` (Vuex module); components dispatch store actions.
-+- State management is Vuex 4, not Pinia. Don't introduce Pinia into a domain.
-+- Vuetify 3 components for UI; reuse `src/components/` and `src/atomics/` before adding new ones.
-+- Tests: Vitest (`vitest.config.js`, `src/tests/`); end-to-end tests with Playwright (`playwright.config.ts`).
-+- ESLint is configured in `package.json` and run in CI (`.github/workflows/javascript.yml`).
++- State is a Vuex module (`store.js`, with `vuex-map-fields`) per feature; use it only for state that outlives the component.
++- Dialogs and tables per feature are named `NewEditSheet.vue`, `Table.vue`, `DeleteDialog.vue`.
++- The Vue pack's TypeScript advice doesn't apply: the app is plain JavaScript (`jsconfig.json`). The project has some Options API components; follow the style of the file you edit.
++- UI is built from Vuetify components; reuse `src/components/` and `src/atomics/` before adding a new one.
 +
 +## Idioms
 +
-+- Vue 3 composition API, reactivity and `v-for`/`v-if`: see [docs/conventions/vue.md](../conventions/vue.md)
-+- State placement, accessibility, design-system reuse: see [docs/conventions/frontend-app.md](../conventions/frontend-app.md)
++- Composition API, reactivity and `computed` vs `watch`: see [vue.md](../conventions/vue.md)
++- State placement, server state, accessibility: see [frontend-app.md](../conventions/frontend-app.md)
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
 new file mode 100644
-index 000000000..065d1e1ff
+index 000000000..83d5b211b
 --- /dev/null
 +++ b/docs/architecture/gaps.md
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,42 @@
 +# Gaps
 +
 +Known debt and planned changes. One entry per gap.
@@ -441,145 +427,169 @@ index 000000000..065d1e1ff
 +- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
 +- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
 +
-+Next id: G6
++Next id: G5
 +
-+### G1: Views import SQLAlchemy directly
++### G1: Transactions committed in the auth views
 +
-+- **Where:** `src/dispatch/{case,cost_model,entity_type,incident,organization,search_filter,service,signal,tag_type}/views.py`
-+- **What's wrong:** transport code imports `sqlalchemy` (exceptions, query types) instead of leaving it to the service layer. backend-service Structure keeps persistence out of transport. Baselined in `ignored_imports` under `[tool.importlinter]` in `pyproject.toml`.
-+- **Suggested change:** move the query or exception handling into the matching `service.py`, then delete the line from `ignored_imports`.
++- **Where:** `src/dispatch/auth/views.py:216`, `src/dispatch/auth/views.py:251`
++- **What's wrong:** `change_password` and `admin_reset_password` call `db_session.commit()` in the router. The transport layer should call a service function that owns the commit, as `auth/service.py:update` does.
++- **Suggested change:** move the password write and commit into `auth/service.py`; the views call it.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G2: MFA payload logged at debug level
++
++- **Where:** `src/dispatch/auth/views.py:347`
++- **What's wrong:** `mfa_check` logs the whole MFA payload (`payload_in.dict()`). The payload is authentication material and shouldn't reach logs. `.dict()` is also the Pydantic v1 spelling.
++- **Suggested change:** drop the payload from the log line (or log only the user), and use `model_dump()` where the payload is needed.
++- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G3: Existing code not formatted by `ruff format`
++
++- **Where:** 199 of 687 Python files under `src/` and `tests/` (for example `src/dispatch/case/flows.py`, `src/dispatch/auth/service.py`)
++- **What's wrong:** `ruff format --check src tests` fails with the installed ruff, so the format check runs on changed files only.
++- **Suggested change:** run `ruff format` once, project-wide, in its own commit, then check all files.
 +- **Area or risk:** low risk
 +- **Found:** 2026-12-27, setup
 +
-+### G2: Views run queries and commits inline
++### G4: Layering and transaction handling not yet audited
 +
-+- **Where:** `src/dispatch/auth/views.py:216`, `src/dispatch/auth/views.py:251`, `src/dispatch/signal/views.py:120` (`db_session.commit()`), `src/dispatch/tag/views.py:71` (`db_session.query`)
-+- **What's wrong:** handlers touch the session themselves, so transactions and queries are not owned by the service layer. The backend-service Relax line for thin CRUD allows only one delegating repository call, which these do not meet. `auth/views.py` is in the auth area.
-+- **Suggested change:** move each block into the domain's `service.py` and call it from the view. New code follows this rule now.
-+- **Area or risk:** auth (`auth/views.py`), low risk elsewhere
-+- **Found:** 2026-12-27, setup
-+
-+### G4: AWS ALB auth provider logs the full JWT
-+
-+- **Where:** `src/dispatch/plugins/dispatch_core/plugin.py:203`, `src/dispatch/plugins/dispatch_core/plugin.py:228`
-+- **What's wrong:** `log.debug` writes the `x-amzn-oidc-data` token, and the public key, to logs. The auth pack says tokens stay out of logs.
-+- **Suggested change:** log only that a header was received, and the `kid`.
-+- **Area or risk:** auth
-+- **Found:** 2026-12-27, setup
-+
-+### G5: `jwt.decode` calls without a pinned algorithm
-+
-+- **Where:** `src/dispatch/plugins/dispatch_core/plugin.py:92`, `src/dispatch/plugins/dispatch_core/plugin.py:140`, `src/dispatch/plugins/dispatch_core/plugin.py:142`
-+- **What's wrong:** the basic and PKCE providers decode tokens without an `algorithms=` argument (the ALB provider pins `ES256` at line 229). The auth pack requires the algorithm to be pinned, not taken from the token header.
-+- **Suggested change:** pass `algorithms=[DISPATCH_JWT_ALG]` for basic, and the IdP's algorithm for PKCE. Check this with the auth reviewer before changing it.
-+- **Area or risk:** auth
-+- **Found:** 2026-12-27, setup
-+
-+### G3: Legacy SQLAlchemy `Query` API used throughout services
-+
-+- **Where:** `src/dispatch/*/service.py` (for example `src/dispatch/case/service.py`, 13 `db_session.query(` calls)
-+- **What's wrong:** the code uses the legacy `Query` API while the sqlalchemy pack prefers `select()`. This is consistency debt: the project style is kept for new code, and a single change through `clean-audit` should move it.
-+- **Suggested change:** keep `db_session.query` in new code until `clean-audit` plans a project-wide move to `select()`.
++- **Where:** `src/dispatch/*/service.py`, `src/dispatch/*/flows.py`, `src/dispatch/*/views.py`
++- **What's wrong:** setup sampled the case and auth packages only. It did not scan all packages for queries or commits in `views.py`, N+1 lazy loads, legacy `session.query()` use, or services that commit inside loops. No import-linter contract exists to hold the layering.
++- **Suggested change:** run `clean-audit` on the backend and record what it finds as separate gaps.
 +- **Area or risk:** low risk
 +- **Found:** 2026-12-27, setup
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
 new file mode 100644
-index 000000000..faa37e700
+index 000000000..88dde424c
 --- /dev/null
 +++ b/docs/architecture/overview.md
 @@ -0,0 +1,48 @@
 +# Dispatch: architecture overview
 +
-+Dispatch is an incident and case management service (Netflix open source). A FastAPI backend with a Vue 3 single-page admin UI, run as one Python package (`dispatch`) against PostgreSQL. It creates and manages incident and case resources (Slack conversations, Google/Jira/Zoom artifacts) through plugins. User-facing docs live in the Docusaurus site under `docs/docs/`.
++Dispatch is a multi-tenant incident and case management service. A FastAPI backend stores incidents, cases, signals and tasks in PostgreSQL, drives the people and tools involved through plugins (Slack, Google, Jira, PagerDuty, Zoom and others), and serves a Vue single-page app. It runs as a web server plus scheduler and CLI (`dispatch`), usually from the Docker image.
 +
 +## Components
 +
 +| Component | Path | What it does | Doc |
 +|---|---|---|---|
-+| `backend` | `src/dispatch/` | FastAPI API, SQLAlchemy models, services, scheduler and CLI | [backend.md](backend.md) |
-+| `plugins` | `src/dispatch/plugins/dispatch_*` | Integrations (Slack, Google, Jira, Zoom, PagerDuty and others) behind interfaces in `plugins/bases/` | [backend.md](backend.md) |
-+| `frontend` | `src/dispatch/static/dispatch/` | Vue 3 + Vuetify + Vuex single-page app built with Vite | [frontend.md](frontend.md) |
++| `backend` | `src/dispatch/` (everything except `plugins/` and `static/`) | HTTP API, domain packages, flows, scheduler, CLI | [backend.md](backend.md) |
++| `plugins` | `src/dispatch/plugins/` | Integrations with external systems behind the interfaces in `plugins/bases/` | [plugins.md](plugins.md) |
++| `frontend` | `src/dispatch/static/dispatch/` | Vue 3 + Vuetify single-page app | [frontend.md](frontend.md) |
 +
 +How they depend on each other:
-+- `frontend` calls `backend` through the REST API (`/api/v1/{organization}/...`, `src/dispatch/static/dispatch/src/api.js`).
-+- `backend` calls plugins through the `plugins` registry (`dispatch.plugin.service`), never by importing a concrete plugin.
-+- `backend` never depends on `frontend` code; it only serves the built files.
++- `frontend` calls `backend` over the REST API (`api.js` per feature).
++- `backend` calls `plugins` through the plugin manager (`dispatch.plugin.service`, `plugins.get(slug)`), never by importing a concrete plugin.
++- `plugins` import `dispatch` models and services; `backend` never imports a concrete plugin package.
++- `backend` never depends on `frontend`.
 +
 +## Main data flow
 +
-+1. A request arrives at the `api` sub-app in `src/dispatch/main.py`. `db_session_middleware` reads the `organization` path parameter, sets `request.state.organization` and the Postgres `search_path` schema `dispatch_organization_<slug>`.
-+2. `api.py` routes it to a domain `views.py`. Dependencies resolve the user (`auth/service.py:get_current_user`) and permissions (`PermissionsDependency` in `auth/permissions.py`).
-+3. The view calls the domain's `service.py`, which reads or writes models with the request's `db_session`.
-+4. Flows (`*/flows.py`) orchestrate side effects through plugins: create a Slack channel, document, ticket. Scheduled jobs (`scheduler.py`, `*/scheduled.py`) do the same on timers.
++1. A request arrives (an API call from the UI, a Slack event, or a signal ingested through `signal/views.py`). `main.py` middleware resolves the organization and opens a tenant session (`database/core.py`).
++2. The feature's `views.py` router checks permissions with `PermissionsDependency` (`auth/permissions.py`) and calls the feature's `service.py` or a `flows.py` function.
++3. `service.py` reads and writes through SQLAlchemy models (`models.py`); `flows.py` orchestrates participants, conversations, documents and tickets by calling plugins.
++4. Long-running or scheduled work runs from `scheduler.py` and each package's `scheduled.py`.
 +
-+Critical flows have their own docs in `docs/flows/`.
++Critical flows have their own docs in `docs/flows/`: [auth-permissions](../flows/auth-permissions.md), [case-lifecycle](../flows/case-lifecycle.md).
 +
 +## Where things live
 +
 +| What | Path | Use it for |
 +|---|---|---|
-+| `get_db`, `Base`, `get_organization_session` | `src/dispatch/database/core.py` | the request session, the declarative base, sessions for jobs |
-+| `search_filter_sort_paginate`, `CommonParameters`, `apply_filters` | `src/dispatch/database/service.py` | list endpoints with search, filter, sort and paging |
-+| `get_current_user`, `CurrentUser`, `get_current_role` | `src/dispatch/auth/service.py` | who is calling |
-+| `PermissionsDependency` and `*Permission` classes | `src/dispatch/auth/permissions.py` | every authorization check on a route |
-+| `restricted_incident_filter`, `restricted_case_filter` | `src/dispatch/database/service.py` | hide restricted incidents and cases in queries |
-+| `DbSession` | `src/dispatch/database/core.py` | the request session as a route parameter |
-+| `PrimaryKey`, `OrganizationSlug`, `DispatchBase`, `ProjectMixin`, `TimeStampMixin` | `src/dispatch/models.py` | route parameter types, base Pydantic class, ORM mixins |
-+| `DispatchException`, `DispatchPluginException` | `src/dispatch/exceptions.py` | domain errors; `ExceptionMiddleware` in `main.py` turns exceptions into responses |
-+| `plugins` registry, `get_active_instance` | `src/dispatch/plugins/base/__init__.py`, `src/dispatch/plugin/service.py` | call an external system; interfaces are in `src/dispatch/plugins/bases/` |
-+| `common/utils/`, `common/managers.py` | `src/dispatch/common/` | shared helpers and the instance manager the plugin registry builds on |
-+| messaging templates | `src/dispatch/messaging/` | notification text |
-+| test factories and fixtures | `tests/factories.py`, `tests/conftest.py` | test data; reuse before writing new ones |
++| `DbSession`, `get_db`, `get_session`, `Base` | `src/dispatch/database/core.py` | the per-request tenant session and the declarative base |
++| `search_filter_sort_paginate`, `CommonParameters` | `src/dispatch/database/service.py` | list endpoints: filtering, sorting, paging |
++| `PermissionsDependency` and `*Permission` classes | `src/dispatch/auth/permissions.py` | every route that needs an authorization check |
++| `CurrentUser`, `get_current_user`, `get_current_role` | `src/dispatch/auth/service.py` | the authenticated user and their role |
++| `DispatchEnum` and shared enums | `src/dispatch/enums.py` | string enums |
++| `DispatchBase`, `PrimaryKey`, `NameStr`, `OrganizationSlug` and other shared types | `src/dispatch/models.py` | Pydantic base and validated field types |
++| exception classes | `src/dispatch/exceptions.py` | domain errors raised by services and permissions |
++| plugin registry (`plugins.get`, `plugin_service`) | `src/dispatch/plugin/service.py`, `src/dispatch/plugins/base/` | look up and call an integration |
++| plugin interfaces | `src/dispatch/plugins/bases/*.py` | the contract a new plugin implements |
++| `*_flow` functions | `src/dispatch/<feature>/flows.py` | multi-step orchestration across plugins |
++| test fixtures and factories | `tests/conftest.py`, `tests/factories.py` | `db`, `session`, `client`, plugin fixtures |
++| API clients and stores | `src/dispatch/static/dispatch/src/<feature>/api.js`, `store.js` | frontend data access |
 +
 +## Terms
 +
-+- **Organization:** a tenant. Each has its own Postgres schema (`dispatch_organization_<slug>`); the `core` schema holds shared tables.
-+- **Project:** a grouping inside an organization that scopes types, severities, plugins and permissions.
-+- **Case vs incident:** a case is a lighter-weight event that may be escalated to an incident. They have parallel packages (`case/`, `incident/`).
++- **Case vs incident:** a case is a triaged report that may be escalated into an incident. Cases and incidents have separate models, flows and permissions.
++- **Organization vs project:** an organization is a tenant (its own schema); projects live inside an organization and scope types, plugins and settings.
+diff --git a/docs/architecture/plugins.md b/docs/architecture/plugins.md
+new file mode 100644
+index 000000000..64df7debd
+--- /dev/null
++++ b/docs/architecture/plugins.md
+@@ -0,0 +1,29 @@
++# Plugins
++
++Integrations with external systems (Slack, Google, Jira, PagerDuty, Zoom, Duo, AWS, OpenAI and others) in `src/dispatch/plugins/dispatch_*`. A plugin implements one interface from `plugins/bases/` and is called by the backend through the registry; plugins hold no domain rules.
++
++## Layers
++
++| Layer | Path | What lives there | May depend on |
++|---|---|---|---|
++| base | `plugins/base/` (`v1.py`, `manager.py`) | `Plugin` base class and the manager | nothing in `dispatch` features |
++| interfaces | `plugins/bases/*.py` | one abstract interface per integration kind (`conversation`, `ticket`, `oncall`, `auth_provider`, ...) | base |
++| implementations | `plugins/dispatch_<vendor>/` | `plugin.py`, `config.py`, vendor client code | interfaces, `dispatch` models and services |
++| registry | `dispatch/plugin/` | which plugin instances are enabled per project | plugins base |
++
++Never:
++- A plugin imports from another plugin package; share through `plugins/bases/` or `dispatch` services.
++- Backend code imports `dispatch_<vendor>`; use `plugins.get(slug)`.
++
++Enforced by: nothing yet.
++
++## Conventions
++
++- Each plugin has a `config.py` with a Pydantic configuration model and a `plugin.py` that registers it.
++- Secrets arrive in the plugin's configuration (stored per project), never from the environment inside a plugin.
++- `dispatch_test` is the fake plugin used by tests.
++
++## Idioms
++
++- Python idioms: see [python.md](../conventions/python.md)
++- Config models: see [pydantic.md](../conventions/pydantic.md)
 diff --git a/docs/architecture/security.md b/docs/architecture/security.md
 new file mode 100644
-index 000000000..aa5ca4970
+index 000000000..28826ca8d
 --- /dev/null
 +++ b/docs/architecture/security.md
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,32 @@
 +# Security
-+
-+Dispatch has users, organizations (tenants), a JWT-based login and plugin credentials for external systems. There is no `SECURITY.md`; this file is the security doc.
 +
 +## Trust boundaries
 +
 +| Boundary | Where it enters | Validated in |
 +|---|---|---|
-+| REST API requests | `src/dispatch/api.py`, `*/views.py` | Pydantic schemas in `*/models.py`; permissions in `auth/permissions.py` |
-+| Login credentials and tokens | `src/dispatch/auth/views.py`, auth plugins in `src/dispatch/plugins/dispatch_core/plugin.py` | `auth/service.py:get_current_user` through the configured provider |
-+| Organization in the URL path | `src/dispatch/main.py:db_session_middleware` | sets the schema `dispatch_organization_<slug>`; `OrganizationSlug` pattern in `models.py` |
-+| Slack events and commands | `src/dispatch/plugins/dispatch_slack/` | Slack signing-secret verification in `endpoints.py` and `config.py` of the plugin |
-+| Signal ingestion and webhooks | `src/dispatch/signal/views.py` | Pydantic schemas, project and signal lookup |
++| HTTP API requests | `src/dispatch/<feature>/views.py` | Pydantic request models in `models.py`; permissions in `auth/permissions.py` |
++| Slack events and interactive payloads | `src/dispatch/plugins/dispatch_slack/` | the Slack plugin (request signature and handler checks) |
++| Signal ingestion (external alerts) | `src/dispatch/signal/views.py` | signal models; project and instance lookup |
++| Plugin and OAuth callbacks | `src/dispatch/plugins/dispatch_*/` | each plugin |
++| User-supplied content shown in the UI | `src/dispatch/static/dispatch/src/` | Vue escaping; never `v-html` with API content |
 +
 +## Secrets
 +
-+- Stored in: environment variables and `.env` files read with `starlette.config` in `src/dispatch/config.py` (optionally a secret provider, `SECRET_PROVIDER`); plugin credentials in the database as `SecretStr` configuration. Never in the repo.
-+- Loaded by: `src/dispatch/config.py`. Other code imports the values.
-+- Never logged, printed or sent in error reports: JWTs, `DISPATCH_JWT_SECRET`, plugin tokens, `Authorization` headers. Known leak: G4 in [gaps.md](gaps.md).
-+- Agents never read or change: `.env` files, production credentials. `docker/.env.example` is a template with no real values.
++- Stored in: environment variables read by `src/dispatch/config.py` (`DISPATCH_JWT_SECRET`, `DISPATCH_ENCRYPTION_KEY`, database credentials) and per-project plugin configuration stored encrypted in the database. Never in the repo.
++- Loaded by: `src/dispatch/config.py`. Other code receives values, not the loader.
++- Never logged, printed or sent in error reports: passwords, JWTs, plugin configuration values, `Authorization` headers, MFA payloads.
++- Agents never read or change: `.env` files and production credentials. `docker/.env.example` is a template and is safe to read.
 +
 +## Who may do what
 +
-+- Identity comes from: the provider named by `DISPATCH_AUTHENTICATION_PROVIDER_SLUG` (basic, PKCE, header, AWS ALB), checked in `auth/service.py:get_current_user`.
-+- Permissions are checked in: `auth/permissions.py`, as `PermissionsDependency([...])` on routes. Never inline in services.
-+- Roles: organization owner, manager, admin, member (`UserRoles`); per-incident and per-case roles (commander, scribe, reporter, participant) in the incident and case permission classes.
-+- Restricted incidents and cases are hidden in queries by `restricted_incident_filter` and `restricted_case_filter` in `database/service.py`.
++- Identity comes from: the configured authentication provider plugin (`DISPATCH_AUTHENTICATION_PROVIDER_SLUG`), or the basic provider's token; resolved in `auth/service.py:get_current_user`. With no provider configured, a default user is used.
++- Permissions are checked in: `auth/permissions.py` through `PermissionsDependency([...])` on routes. Never inline in `service.py` or `flows.py`.
++- Roles: organization roles (owner, manager, admin, member) and project roles (`UserRoles`); incident and case permissions add commander, reporter, scribe and participant checks.
 +
 +## Rules
 +
-+- Every new route has a `PermissionsDependency`; a route without one is deny-by-default review material.
-+- Queries on organization data run on the request session, which is scoped by schema. Jobs must use `get_organization_session`.
-+- JWT verification pins the algorithm and checks audience where the IdP provides one.
-+- No token or credential in a log line, error message or exception text.
-+- Plugin credentials are `SecretStr` and never returned by read schemas.
++- Every route has a `PermissionsDependency` unless it is intentionally public; a new route without one is a finding.
++- An id taken from the caller is fetched in the caller's organization session (tenant schema), and incident and case routes check the matching `*Permission`.
++- Plugin secrets and tokens are not logged, not returned in API responses, and not placed in exception messages.
++- Passwords are hashed in `auth/models.py`; compare tokens and secrets in constant time.
++- Changes to `src/dispatch/auth/**` and the migrations folder go through their reviewers.
 diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
 new file mode 100644
-index 000000000..f98f2b5fb
+index 000000000..76f308d5e
 --- /dev/null
 +++ b/docs/architecture/testing.md
 @@ -0,0 +1,32 @@
@@ -587,34 +597,34 @@ index 000000000..f98f2b5fb
 +
 +## Running tests
 +
-+- All backend tests: `.venv/bin/pytest tests/` (pytest config is in `setup.cfg`; the pre-push hook runs `pytest -v tests/`).
-+- One file or test: `.venv/bin/pytest tests/tag/test_tag_service.py -k name`.
-+- Needs a running PostgreSQL: `tests/conftest.py` and `tests/database.py` create a test database through the app's settings.
-+- Frontend unit tests: `npm run test` in `src/dispatch/static/dispatch` (Vitest, `vitest --dom`). End-to-end: Playwright, `playwright.config.ts`, `.github/workflows/playwright.yml`.
++- All backend: `.venv/bin/python -m pytest tests/` (the repo's pre-push hook runs `pytest -v tests/`)
++- One file or test: `.venv/bin/python -m pytest tests/case/test_case_service.py -k <name>`
++- Backend tests need a running PostgreSQL; `tests/database.py` and the `db` fixture in `tests/conftest.py` create the test database.
++- Frontend: `npm run test` in `src/dispatch/static/dispatch` (Vitest). End-to-end: `playwright.config.ts` at the repo root (`.github/workflows/playwright.yml`).
 +
 +## What to test where
 +
 +| Kind | Path | Covers | Uses |
 +|---|---|---|---|
-+| service tests | `tests/<domain>/test_<domain>_service.py` (for example `tests/tag/test_tag_service.py`) | CRUD and rules | real test database, factories |
-+| API schema test | `tests/api/test_schema.py` | the OpenAPI schema | the app |
-+| plugin tests | `tests/plugins/`, `tests/dispatch_google_docs/` | integrations | mocked external clients |
-+| performance | `tests/performance/` | query cost | test database |
-+| frontend | `src/dispatch/static/dispatch/src/tests/` | components and stores | Vitest |
++| service and model tests | `tests/<feature>/test_<feature>_service.py` | queries and rules in `service.py` | real database through the `session` fixture and factories |
++| API tests | `tests/api/`, `tests/<feature>/test_<feature>_views.py` | routes, permissions | `client` fixture (`TestClient`) |
++| plugin tests | `tests/plugins/` | plugin behavior with fake clients | `dispatch_test` plugin and plugin fixtures |
++| performance | `tests/performance/` | slow paths | database |
++| frontend unit | `src/dispatch/static/dispatch/src/tests/` | components and stores | Vitest |
 +
-+- A new rule gets a test next to its domain in `tests/<domain>/`.
++- A new rule gets a unit test next to its feature's tests.
 +- A bug fix starts with a test that fails without the fix.
 +
 +## Fixtures and helpers
 +
-+- `tests/factories.py`: factory-boy factories for every model. Reuse before building objects by hand.
-+- `tests/conftest.py`: session, database and per-model fixtures (`session`, `incident`, `case`, `project`, ...).
-+- `tests/database.py`: test database setup.
++- `db`, `session`, `client`, `testapp` (`tests/conftest.py`): the database, a per-test session and a test client.
++- `*_plugin` fixtures (`tests/conftest.py`): fake conference, conversation, document, oncall and other plugins.
++- Factories (`tests/factories.py`): one factory per model; reuse before building rows by hand.
 +
 +## What not to mock
 +
-+- The project's own database and models: tests use the real test Postgres schema.
-+- Mock only at the edge the project owns: external APIs through plugins (Slack, Google, Jira), the clock and email delivery.
++- The project's own database: tests use the real PostgreSQL session.
++- Mock only at the edge the project owns: third-party APIs (Slack, Google, Jira and the rest) through the plugin fixtures, the clock and randomness.
 diff --git a/docs/conventions/backend-service.md b/docs/conventions/backend-service.md
 new file mode 100644
 index 000000000..37e088617
@@ -1584,141 +1594,100 @@ index 000000000..6b9e97d4c
 +- tsconfig `include` must list `src/**/*.vue` for `projectService` to type-check SFCs.
 +- **Service files:** without the prisma pack, `*.service.ts` files under these globs are client code and get this rule. When the prisma pack is loaded, it adds an `ignores` line here so they get only its services rule.
 +- **Layering:** a component, store or composable that imports `@/server/…`, a DB client or an ORM fails; `import type` passes.
-diff --git a/docs/flows/authz-request.md b/docs/flows/authz-request.md
+diff --git a/docs/flows/auth-permissions.md b/docs/flows/auth-permissions.md
 new file mode 100644
-index 000000000..c903b20a6
+index 000000000..91dfb4199
 --- /dev/null
-+++ b/docs/flows/authz-request.md
-@@ -0,0 +1,43 @@
-+# Flow: authenticated, authorized API request
++++ b/docs/flows/auth-permissions.md
+@@ -0,0 +1,38 @@
++# Flow: authentication and permissions
 +
-+An API request is authenticated by the configured provider, bound to an organization schema, and authorized by permission classes before a view runs. It starts in `db_session_middleware` and ends when the route's dependencies pass or raise.
++How a request becomes an identified user with a role, and how a route allows or denies it. It starts when a request reaches a router with `PermissionsDependency`, and ends with the handler running or a 403/401.
 +
-+Code: `src/dispatch/main.py`, `src/dispatch/auth/service.py`, `src/dispatch/auth/permissions.py`, `src/dispatch/auth/views.py`, `src/dispatch/plugins/dispatch_core/plugin.py`. Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `src/dispatch/auth/`. Area: `auth`. Reviewer: `auth-reviewer`.
 +
 +## States and transitions
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| received | organization bound | `db_session_middleware` reads `organization` from the path, sets `request.state.organization` and the schema search path | `src/dispatch/main.py` |
-+| organization bound | authenticated | `get_current_user` asks the provider plugin for the user's email, then `get_or_create` loads the user | `src/dispatch/auth/service.py` |
-+| authenticated | authorized | `PermissionsDependency([...])` runs each permission class with the user's organization, project, incident or case role | `src/dispatch/auth/permissions.py` |
-+| authenticated | rejected (401) | provider returns no email: `InvalidCredentialException` | `src/dispatch/auth/service.py` |
-+| authenticated | rejected (403) | a permission class fails: `HTTPException` with the class's error code | `src/dispatch/auth/permissions.py` |
-+| authorized | handled | the view and service run | `*/views.py`, `*/service.py` |
++| anonymous | identified | `get_current_user` reads the auth provider plugin (or the default user) and `get_or_create` returns a `DispatchUser` | `auth/service.py` |
++| anonymous | identified (basic) | `POST /auth/login` with a valid email and password returns the user's token | `auth/views.py:login_user` |
++| anonymous | registered | `register_user` creates a user when the email is new | `auth/views.py:register_user`, `auth/service.py:create` |
++| identified | MFA-checked | `POST /auth/mfa` with a payload accepted by the MFA plugin | `auth/views.py:mfa_check` |
++| identified | allowed or denied | each route's `PermissionsDependency` runs its `*Permission` classes | `auth/permissions.py` |
++| identified | role changed | an admin updates a user, or resets or changes a password | `auth/views.py:update_user`, `change_password`, `admin_reset_password` |
 +
-+Terminal states: handled, rejected.
++Terminal states: denied (`InvalidCredentialException` or a permission failure), handler executed.
 +
 +## Invariants
 +
-+- Every route that reads or changes organization data depends on `get_current_user` and a `PermissionsDependency`, or is a documented public route (login, register).
-+- Organization roles order: owner, manager, admin, member. A higher role passes a lower role's check through `any_permission`.
-+- The organization schema is set from the URL before any query runs on the request session.
-+- Restricted incidents and cases are filtered in the query (`restricted_*_filter`), not after loading.
-+- A token is verified by the provider plugin before its email is trusted. Tokens and keys are not logged (known violation: G4).
-+- Registration and role changes need an organization-level permission (`OrganizationAdminPermission` or higher).
++- Every route that exposes tenant data has a `PermissionsDependency`; a route without one is public on purpose.
++- Permission classes in a list are alternatives (`any_permission`): adding one to a list widens access, so a change to a list is reviewed.
++- Organization and project roles come from `DispatchUser` role records, never from the request body.
++- A user's role in one organization grants nothing in another; the session comes from the request's organization.
++- A non-admin cannot change another user's role or password; only `OrganizationAdminPermission` (or the user themselves for their own password) can.
++- Passwords are stored hashed and never returned by a `Read` schema.
 +
 +## Idempotency and retries
 +
-+- Steps that can run twice: `get_or_create` of the user. Repeat runs are safe because the user is looked up by email first.
-+- Retried by: the client. There is no server retry; the JWT lifetime is `DISPATCH_JWT_EXP` (default 86400 seconds).
-+- On failure halfway: nothing is changed before authorization passes except the user row created on first sight.
-+
-+## Time rules
-+
-+- Token expiry: `DISPATCH_JWT_EXP` seconds for the basic provider; the IdP sets it for PKCE; the ALB provider caches public keys for `DISPATCH_AUTHENTICATION_PROVIDER_AWS_ALB_PUBLIC_KEY_CACHE_SECONDS`.
++- `get_or_create` may run on every request; it is safe because the lookup is by unique email.
++- Retried by: the client. Login and MFA have no server-side retries.
++- On failure halfway: user creation commits at the end of `create`; a failure before that leaves no row.
 +
 +## External systems
 +
-+- IdP (PKCE/OIDC): JWKS keys fetched from `DISPATCH_AUTHENTICATION_PROVIDER_PKCE_JWKS`; the token is verified with the matching key.
-+- AWS ALB: the `x-amzn-oidc-data` header is verified against the ALB's regional public key and the configured ALB ARN.
-+- Header provider: trusts a reverse proxy to set `remote-user`; only safe behind that proxy.
-diff --git a/docs/flows/schema-migration.md b/docs/flows/schema-migration.md
++- Authentication provider plugin (`DISPATCH_AUTHENTICATION_PROVIDER_SLUG`): we send the request; it returns the user's email, which we trust.
++- MFA plugin (for example Duo): we send the MFA payload; the plugin verifies it.
+diff --git a/docs/flows/case-lifecycle.md b/docs/flows/case-lifecycle.md
 new file mode 100644
-index 000000000..0fc036377
+index 000000000..ad0219bb1
 --- /dev/null
-+++ b/docs/flows/schema-migration.md
-@@ -0,0 +1,37 @@
-+# Flow: schema migration
++++ b/docs/flows/case-lifecycle.md
+@@ -0,0 +1,44 @@
++# Flow: case lifecycle
 +
-+A model change becomes an Alembic revision, which is applied to the shared `dispatch_core` schema and to every organization schema. It starts with a change to a `models.py` file and ends when `dispatch database upgrade` has run on every tenant.
++A case moves between statuses; each move runs side effects (conversation, participants, tickets, escalation to an incident). It starts when a case is created or its status is updated through the API, and ends when the case is Closed or escalated.
 +
-+Code: `src/dispatch/database/revisions/`, `src/dispatch/database/manage.py`, `src/dispatch/cli.py`, `src/dispatch/alembic.ini`. Area: `migrations`. Reviewer: `migrations-reviewer`.
++Code: `src/dispatch/case/` (`enums.py`, `flows.py`, `service.py`, `views.py`). Area: `auth` for who may edit (`CaseEditPermission`, `CaseViewPermission`). Reviewer: `auth-reviewer` for permissions, `architecture-reviewer` for flow changes.
 +
 +## States and transitions
 +
++`CaseStatus`: New, Triage, Escalated, Closed. `case_status_transition_flow_dispatcher` in `case/flows.py` picks the flows by (previous, current) status.
++
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| model changed | revision drafted | `dispatch database revision --autogenerate` (or by hand) | `src/dispatch/cli.py`, `src/dispatch/database/revisions/{core,tenant}/versions/` |
-+| revision drafted | revision reviewed | a human edits the generated file | the new file under `tenant/versions/` or `core/versions/` |
-+| revision reviewed | applied to core | `dispatch database upgrade` | `src/dispatch/database/revisions/core/env.py` |
-+| applied to core | applied per tenant | the same command loops each organization schema | `src/dispatch/database/revisions/tenant/env.py`, `src/dispatch/database/manage.py` |
-+| applied | downgraded | `dispatch database downgrade` | `env.py` of each branch |
++| New | Triage | status update | `case_triage_status_flow` |
++| New | Escalated | status update | triage flow, then `case_escalated_status_flow` |
++| New | Closed | status update | triage flow, then `case_closed_status_flow` |
++| Triage | Escalated | status update | `case_escalated_status_flow` |
++| Triage | Closed | status update | `case_closed_status_flow` |
++| Escalated | Closed | status update | `case_closed_status_flow` |
++| Closed | New | status update | `case_active_status_flow` |
++| Closed | Triage | status update | active flow, then triage flow |
++| Closed | Escalated | status update | active, triage, then escalated flows |
 +
-+Terminal state: applied on all schemas.
++Any other combination (for example Triage to New, or Escalated to Triage) only logs or does nothing; it is not an allowed transition with effects.
++
++Terminal states: Closed (re-openable through the Closed transitions above).
 +
 +## Invariants
 +
-+- Two Alembic branches exist: `core` (shared tables) and `tenant` (per organization). A revision goes in the branch whose tables it changes.
-+- Revision files are named `YYYY-MM-DD_<rev>.py` and form one linear history per branch: the new revision's `down_revision` is the current head.
-+- An applied revision is never edited; fix forward with a new one.
-+- The `downgrade()` step reverses `upgrade()`, or fails loudly with a comment.
-+- Dropping, renaming or narrowing a column has a backfill and a plan for existing rows.
-+- Data backfills don't import the current application models.
-+- Indexes on large tables use `CONCURRENTLY` outside a transaction.
++- A status change always goes through `case_status_transition_flow_dispatcher`; no other code runs the per-status flows directly.
++- Reopening a closed case runs `case_active_status_flow` first, so participants are reactivated before triage or escalation.
++- Escalation goes through `common_escalate_flow` and maps case roles to incident roles with `map_case_roles_to_incident_roles`.
++- Closed cases carry a `CaseResolutionReason` (false positive, user acknowledged, mitigated, escalated).
 +
 +## Idempotency and retries
 +
-+- Steps that can run twice: `upgrade` per tenant. Alembic's version table records the head, so re-running a finished revision is a no-op.
-+- Retried by: the operator re-running the command.
-+- On failure halfway: some tenants are at the new revision and some are not. Re-running continues from each tenant's own version; DDL in PostgreSQL is transactional unless a step opts out.
++- Auto-close runs from the scheduler (`case_auto_close_flow`) and the user can re-submit a status. Whether each step is safe to repeat was not verified at setup; check the step before relying on it.
++
++## Money and time rules
++
++- Time: timestamps are UTC; triage and close times feed case cost calculations (`case_cost`).
 +
 +## External systems
 +
-+- PostgreSQL: the only target. Tenant schemas are named `dispatch_organization_<slug>`.
-diff --git a/pyproject.toml b/pyproject.toml
-index fcfc082f9..c3038349a 100644
---- a/pyproject.toml
-+++ b/pyproject.toml
-@@ -64,3 +64,26 @@ known-third-party = ["fastapi", "pydantic", "starlette"]
- [tool.ruff.per-file-ignores]
- "tests/conftest.py" = ["E402"]
- "src/dispatch/entity/service.py" = ["W605"]
-+
-+[tool.importlinter]
-+root_package = "dispatch"
-+include_external_packages = true  # required to forbid sqlalchemy
-+
-+[[tool.importlinter.contracts]]
-+name = "Views don't touch the ORM directly"
-+type = "forbidden"
-+source_modules = ["dispatch.*.views"]
-+forbidden_modules = ["sqlalchemy"]
-+allow_indirect_imports = true  # views -> service -> sqlalchemy is the intended path
-+ignored_imports = [
-+  # existing violations (docs/architecture/gaps.md G1); delete each line when fixed
-+  "dispatch.case.views -> sqlalchemy",
-+  "dispatch.cost_model.views -> sqlalchemy",
-+  "dispatch.entity_type.views -> sqlalchemy",
-+  "dispatch.incident.views -> sqlalchemy",
-+  "dispatch.organization.views -> sqlalchemy",
-+  "dispatch.search_filter.views -> sqlalchemy",
-+  "dispatch.service.views -> sqlalchemy",
-+  "dispatch.signal.views -> sqlalchemy",
-+  "dispatch.tag_type.views -> sqlalchemy",
-+]
-diff --git a/requirements-dev.in b/requirements-dev.in
-index b3b5face6..8d81d656e 100644
---- a/requirements-dev.in
-+++ b/requirements-dev.in
-@@ -8,6 +8,7 @@ devtools
- easydict
- factory-boy
- faker
-+import-linter>=2.18  # layering check, see docs/architecture/backend.md
- ipython
- pre-commit
- pytest==7.4.4
++- Conversation, ticket, document, conference and oncall plugins: called through `plugins.get(...)`; failures are logged per step.
 -- 
 2.56.1
 

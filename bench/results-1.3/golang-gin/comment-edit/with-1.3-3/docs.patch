@@ -1,5 +1,5 @@
 diff --git a/AGENTS.md b/AGENTS.md
-index 67a4307..416754b 100644
+index 94af7c9..7a36566 100644
 --- a/AGENTS.md
 +++ b/AGENTS.md
 @@ -102,6 +102,7 @@ The API follows the [RealWorld API Spec](https://realworld-docs.netlify.app/docs
@@ -10,92 +10,54 @@ index 67a4307..416754b 100644
  - `DELETE /api/articles/:slug/comments/:id` - Delete comment
  - `POST /api/articles/:slug/favorite` - Favorite article
  - `DELETE /api/articles/:slug/favorite` - Unfavorite article
-@@ -158,7 +159,8 @@ This section is written by housekeeper's `clean-init`. Edit it freely between th
- - `articles.FindOneArticle`, `FindOneComment`, `FindManyArticle`, `GetArticleFeed` (`articles/models.go`): article and comment lookups and lists.
- - `articles.BatchGetFavoriteCounts`, `BatchGetFavoriteStatus` (`articles/models.go`): favorite data for a list, without a query per row.
- - `articles.GetArticleUserModel` (`articles/models.go`): convert a `users.UserModel` for author and favorite checks.
--- Ownership check (`articles/routers.go:121`, `ArticleUpdate`): the best inline copy. It is repeated in three handlers (gap G4); extract it rather than copy it a fourth time.
-+- `isAuthor(c, authorID)` (`articles/routers.go`): the ownership check; fails closed for a zero user. Use it in every handler that changes an article or comment.
-+- `findArticleComment(c, articleModel)` (`articles/routers.go`): comment by `:id`, scoped to the article, 404 on id 0.
- - `common.TestDBInit`, `TestDBFree`, `HeaderTokenMock` (`common/`): test database and auth header.
+@@ -168,7 +169,7 @@ Before writing a lookup, check, mapper or fixture, find it here or in "Where thi
  
- Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
-diff --git a/docs/architecture/api.md b/docs/architecture/api.md
-index bc7d36b..1504e2c 100644
---- a/docs/architecture/api.md
-+++ b/docs/architecture/api.md
-@@ -28,7 +28,7 @@ Enforced by: nothing. The depguard layering rule in the pack separates layers by
- - Handlers read the current user with `c.MustGet("my_user_model").(users.UserModel)`.
- - Errors use `common.NewError*` and the RealWorld body. Codes: 401 bad or missing credentials, 403 not the owner, 404 not found, 409 duplicate, 422 validation or database error.
- - Request bodies are bound by a validator struct. `Nullable` fields carry "absent vs null" for updates. Use `errs.MarkInvalidFields` for wrong-typed values.
--- Ownership checks (`AuthorID != ArticleUserModel.ID` then 403) are written inline in each handler. A new handler that changes an article or comment repeats the check until it is extracted (gap G4).
-+- Ownership checks go through `isAuthor(c, authorID)` (`articles/routers.go`), which fails closed for a zero user; the handler answers 403. Comment handlers load the comment with `findArticleComment`, which scopes it to the article and 404s on id 0.
- - Persistence is active-record style: model methods call `common.GetDB()`. Nothing is injected, and there is no repository or service layer. New code puts queries in `models.go`, never in a handler, and does not add a third place for them.
- - A handler that only calls one model function with no rules may do so directly (the thin-CRUD relax). `UsersRegistration`, `UserUpdate` and `ArticleUpdate` hold rules and are known placement debt (G1).
- - Naming follows the codebase: `GetX` getters and `my_user_id` locals exist. Don't rename them as a drive-by (consistency debt, G7).
+ ### Sensitive areas
+ 
+-- `auth`: `users/middlewares.go`; functions `common/utils.go:GenToken`, `common/utils.go:JWTSecret`, `users/models.go:setPassword`, `users/models.go:checkPassword`, `users/routers.go:UsersRegistration`, `users/routers.go:UsersLogin`, `users/routers.go:UserUpdate`, `articles/routers.go:ArticleUpdate`, `articles/routers.go:ArticleDelete`, `articles/routers.go:ArticleCommentDelete`. Reviewer `auth-reviewer`; flows `docs/flows/auth-session.md`, `docs/flows/article-ownership.md`.
++- `auth`: `users/middlewares.go`; functions `common/utils.go:GenToken`, `common/utils.go:JWTSecret`, `users/models.go:setPassword`, `users/models.go:checkPassword`, `users/routers.go:UsersRegistration`, `users/routers.go:UsersLogin`, `users/routers.go:UserUpdate`, `articles/routers.go:ArticleUpdate`, `articles/routers.go:ArticleDelete`, `articles/routers.go:ArticleCommentUpdate`, `articles/routers.go:ArticleCommentDelete`. Reviewer `auth-reviewer`; flows `docs/flows/auth-session.md`, `docs/flows/article-ownership.md`.
+ 
+ Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to `users/middlewares.go` also asks first.
+ 
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
-index 0126302..8356b3c 100644
+index be685f7..cd01d16 100644
 --- a/docs/architecture/gaps.md
 +++ b/docs/architecture/gaps.md
-@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
- - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
- - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
- 
--Next id: G11
-+Next id: G12
- 
- ### G1: Business rules in handlers
- 
-@@ -33,13 +33,13 @@ Next id: G11
- - **Area or risk:** low risk
+@@ -16,6 +16,7 @@ Next id: G10
+ - **Suggested change:** move each rule into a model function (or a service function) that handlers call. New code follows this.
+ - **Area or risk:** auth (ownership checks)
  - **Found:** 2026-12-27, setup
++- **Progress:** `ArticleCommentUpdate` uses `CommentModel.IsAuthoredBy`; `ArticleCommentDelete` still compares `AuthorID` inline and should switch to it.
  
--### G4: Ownership check copied in each handler
-+### G11: Token for a deleted user passes `AuthMiddleware(true)`
+ ### G2: Serializers query the database
  
--- **Where:** `articles/routers.go:121-126` (`ArticleUpdate`), `:201-206` (`ArticleDelete`), `:286-291` (`ArticleCommentDelete`)
--- **What's wrong:** the same "load my user, convert, compare `AuthorID`, 403" block is written three times. A new handler can forget it.
--- **Suggested change:** one helper, such as `isAuthor(c, authorID)`, in `articles/`, used by all three. Review it with the auth reviewer.
-+- **Where:** `users/middlewares.go:70-73` (`UpdateContextUserModel` leaves a zero user)
-+- **What's wrong:** a validly signed token whose user no longer exists reaches handlers as user ID 0 instead of getting 401. Handlers that don't check `isAuthor` (favorite, comment create) treat it as a user.
-+- **Suggested change:** return 401 from `AuthMiddleware(true)` when the user isn't found. Do it with the auth reviewer.
- - **Area or risk:** auth
--- **Found:** 2026-12-27, setup
-+- **Found:** 2026-12-27, work
+diff --git a/docs/flows/article-ownership.md b/docs/flows/article-ownership.md
+index e0597c1..3c30b15 100644
+--- a/docs/flows/article-ownership.md
++++ b/docs/flows/article-ownership.md
+@@ -2,7 +2,7 @@
  
- ### G5: Persistence is global and has no unit of work
+ Only the author may change or remove an article or a comment. The flow starts at an authenticated write request and ends at a 2xx or a 403/404.
  
-diff --git a/docs/architecture/security.md b/docs/architecture/security.md
-index 97a4a3e..d74d3e1 100644
---- a/docs/architecture/security.md
-+++ b/docs/architecture/security.md
-@@ -19,14 +19,14 @@
- ## Who may do what
+-Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentDelete`), `articles/models.go`. Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentUpdate`, `ArticleCommentDelete`), `articles/models.go` (`CommentModel.IsAuthoredBy`). Area: `auth`. Reviewer: `auth-reviewer`.
  
- - Identity comes from the JWT (`id` claim, HS256), checked in `users/middlewares.go`. It sets `my_user_id` and `my_user_model` on the context.
--- Permissions are checked in the handlers: only the author may change or delete an article (`ArticleUpdate`, `ArticleDelete`) or a comment (`ArticleCommentDelete`); any authenticated user may follow, favorite and comment.
-+- Permissions are checked in the handlers: only the author may change or delete an article (`ArticleUpdate`, `ArticleDelete`) or a comment (`ArticleCommentUpdate`, `ArticleCommentDelete`); any authenticated user may follow, favorite and comment.
- - There are no roles. Routes are open or need a user, set by their group in `hello.go`.
+ ## States and transitions
  
- ## Rules
- 
- - A route that changes data goes in the group after `AuthMiddleware(true)` in `hello.go`.
- - A handler that changes an article, comment or user checks that the caller owns it before any write, and returns 403 for someone else's.
--- Look up a record by an id from the URL together with its parent (comment by id and `ArticleID`), as `ArticleCommentDelete` does.
-+- Look up a record by an id from the URL together with its parent (comment by id and `ArticleID`), as `findArticleComment` does for `ArticleCommentUpdate` and `ArticleCommentDelete`.
- - Database errors reach clients only through `common.NewError`. Known gap G3: they leak driver text.
- - Token verification pins the HMAC method (`SigningMethodHMAC`); don't loosen it, and use `jwt.NewWithClaims`.
- - Build GORM conditions with placeholders. Never concatenate request values into SQL (see the GORM conventions).
-diff --git a/docs/flows/authentication.md b/docs/flows/authentication.md
-index fe20372..e98bc57 100644
---- a/docs/flows/authentication.md
-+++ b/docs/flows/authentication.md
-@@ -26,7 +26,7 @@ Terminal states: rejected (401), token expired.
- - Routes that need a user sit after `AuthMiddleware(true)` in `hello.go`. Group order matters.
- - Registration conflicts return 409 for a taken username or email, including the race the unique index catches (`gorm.ErrDuplicatedKey`).
- - `my_user_model` is a zero user (ID 0) when no valid token was sent on an `AuthMiddleware(false)` route. Handlers behind `(false)` must not treat that as a real user.
--- Only the owner changes or deletes an article or comment (checked in each handler, G4).
-+- Only the owner changes or deletes an article or comment (checked in each handler with `isAuthor`, which never matches a zero user).
+@@ -12,6 +12,7 @@ Code: `articles/routers.go` (`ArticleUpdate`, `ArticleDelete`, `ArticleCommentDe
+ | article | article updated | `PUT /api/articles/:slug` by the author | `ArticleUpdate` |
+ | article | article deleted | `DELETE /api/articles/:slug` by the author | `ArticleDelete` |
+ | article | comment added | `POST /api/articles/:slug/comments` by any authenticated user | `ArticleCommentCreate` |
++| comment | comment updated | `PUT /api/articles/:slug/comments/:id` by the comment's author | `ArticleCommentUpdate` |
+ | comment | comment deleted | `DELETE /api/articles/:slug/comments/:id` by the comment's author | `ArticleCommentDelete` |
+ | article or comment | unchanged (403) | a non-owner attempts update or delete | the handlers above |
+ | article or comment | unchanged (404) | the slug or id does not exist | the handlers above |
+@@ -27,7 +28,7 @@ Terminal states: deleted.
  
  ## Idempotency and retries
+ 
+-- Steps that can run twice: delete (second run returns 404), update (safe).
++- Steps that can run twice: delete (second run returns 404), update and comment update (safe).
+ - Retried by: the client.
+ - On failure halfway: `ArticleCreate` retries a duplicate slug up to 2 times, then returns 422.
  

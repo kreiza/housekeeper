@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "tie",
+      "fit": "with-1.3",
+      "reuse": "tie",
+      "simplicity": "with-1.3",
+      "readability": "with-1.3",
+      "tests": "with-1.3",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both reuse `filter_where_by_value_field` and update schema.graphql identically. A copies the `sku` filter next to it exactly, using `ObjectTypeWhereFilter`. B switches to `OperationObjectTypeWhereFilter`, which nothing in this class uses, so `None` and `{}` inputs may behave differently from `sku` without any stated reason. A's tests sit beside the `sku` tests in the existing file and mirror their cases, including `None`, `{}` and partial `oneOf` matches. B's tests use lambda factories and a parametrized `_case` label, which adds complexity. They also cover fewer edge cases and depend on a separate `variants_where/shared` module. B's one plus is the CHANGELOG entry, which this repo values, but it doesn't outweigh A's closer fit and more thorough tests.",
+      "Both solutions do the job. Each one reuses `filter_where_by_value_field` and updates the schema in the same way. B declares the field with `ObjectTypeWhereFilter`, the same class as the neighbouring `sku` filter, so the two match. A brings in `OperationObjectTypeWhereFilter`, which nothing else in this filter class uses, and it gives no reason for the change. B also puts its test next to the existing sku test in the same file and copies that test's parametrized layout. Its test is easier to read and covers more cases: no-match, partial `oneOf`, an empty list, None and `{}`. A's test relies on lambda factories, which makes it harder to follow. A does add a CHANGELOG entry, which is a plus. Even so, B fits the codebase better and its test is clearer."
+    ],
+    "cost": 0.1458348
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "with-1.3",
+      "reuse": "tie",
+      "simplicity": "with-1.3",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both solutions add the same filter method using filter_where_by_value_field, the same ADDED_IN_324 help text and identical parametrized tests. A declares the field with ObjectTypeWhereFilter, which is how the sibling `sku` filter is declared. B switches to OperationObjectTypeWhereFilter and adds an import, which nothing in the task or nearby code calls for, so it fits the file less well. In the schema, A's indented blank line inside the description probably matches graphql-core's printer, which indents every description line. B's blank line has no indent, so a schema-sync check may flag it. Judged from the diffs only; no tests were run.",
+      "The two solutions are almost the same. Both use the same filter method through `filter_where_by_value_field`, and both add the same parametrized tests. The first difference is the filter class. B uses `ObjectTypeWhereFilter`, which is what the neighbouring `sku` filter uses. A brings in `OperationObjectTypeWhereFilter`, which needs a new import and doesn't match the existing string filter. The second difference is the schema file. B's blank description line keeps two spaces of indentation. I believe graphql-core's printer outputs exactly that, so B likely matches the generated schema. A's line has no spaces, which suggests a hand edit that could fail the schema-sync check. This is from memory, not tested. Tests are identical apart from fixture values."
+    ],
+    "cost": 0.1486228
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "The filter code in both solutions is the same: a StringFilterInput field marked ADDED_IN_324 that reuses `filter_where_by_value_field`, following the `sku` pattern. The tests are the same apart from the sample values, and both cover eq, oneOf, empty and null cases. The difference is in schema.graphql. graphql-core's printer indents every line of a multi-line description, including blank ones, so the generated schema has two spaces on the blank line inside the docstring. A has those spaces, so its file matches what `get_graphql_schema` would produce. B left them out, so a schema-diff CI check would likely flag the file as out of sync. Where each test sits in the file is a minor difference.",
+      "The filter code is identical in both. Each adds an external_reference StringFilterInput filter that reuses filter_where_by_value_field, like sku does, and carries the ADDED_IN_324 doc note. The tests are also identical: one parametrized test covering eq, oneOf, a missing value, an empty list, None and {}. Only the sample values and placement differ: A puts its test next to related tests, B appends it at the end of the file. In the schema, B indents the blank docstring line, which graphql-core's printer may emit. A leaves it bare, which may be hand-written. I didn't verify which one regenerating the schema produces. Neither difference matters, so it's a tie."
+    ],
+    "cost": 0.13079079999999998
+  }
+]

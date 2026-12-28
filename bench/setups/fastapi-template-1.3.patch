@@ -1,23 +1,23 @@
-From ea428e543e8cc21728bda573ff6564935696d04c Mon Sep 17 00:00:00 2001
+From c34f68a6a6f953980e786437dd889eb3c149b4a0 Mon Sep 17 00:00:00 2001
 From: bench <bench@example.invalid>
-Date: Sun, 27 Dec 2026 17:31:26 -0500
+Date: Sun, 27 Dec 2026 18:06:23 -0500
 Subject: [PATCH] housekeeper 1.3 setup
 
 ---
  .claude/agents/architecture-reviewer.md |  41 +++++++
- .claude/agents/auth-reviewer.md         |  52 +++++++++
- .claude/agents/migrations-reviewer.md   |  50 +++++++++
+ .claude/agents/auth-reviewer.md         |  51 +++++++++
+ .claude/agents/migrations-reviewer.md   |  47 ++++++++
  .claude/settings.json                   |  17 +++
- AGENTS.md                               |  85 ++++++++++++++
+ AGENTS.md                               |  84 ++++++++++++++
  CLAUDE.md                               |   1 +
  GEMINI.md                               |   1 +
- backend/pyproject.toml                  |  10 ++
- docs/architecture/backend.md            |  42 +++++++
- docs/architecture/frontend.md           |  32 ++++++
- docs/architecture/gaps.md               |  26 +++++
- docs/architecture/overview.md           |  43 ++++++++
- docs/architecture/security.md           |  35 ++++++
- docs/architecture/testing.md            |  31 ++++++
+ backend/pyproject.toml                  |  23 ++++
+ docs/architecture/backend.md            |  41 +++++++
+ docs/architecture/frontend.md           |  34 ++++++
+ docs/architecture/gaps.md               |  42 +++++++
+ docs/architecture/overview.md           |  47 ++++++++
+ docs/architecture/security.md           |  37 +++++++
+ docs/architecture/testing.md            |  34 ++++++
  docs/conventions/backend-service.md     | 141 ++++++++++++++++++++++++
  docs/conventions/docker.md              |  74 +++++++++++++
  docs/conventions/fastapi.md             | 119 ++++++++++++++++++++
@@ -28,12 +28,12 @@ Subject: [PATCH] housekeeper 1.3 setup
  docs/conventions/pydantic.md            |  74 +++++++++++++
  docs/conventions/python.md              |  75 +++++++++++++
  docs/conventions/react.md               |  96 ++++++++++++++++
- docs/conventions/sqlmodel.md            |  42 +++++++
+ docs/conventions/sqlmodel.md            |  30 +++++
  docs/conventions/typescript.md          | 106 ++++++++++++++++++
- docs/flows/login-session.md             |  40 +++++++
- docs/flows/password-recovery.md         |  39 +++++++
+ docs/flows/login-session.md             |  44 ++++++++
+ docs/flows/password-recovery.md         |  40 +++++++
  uv.lock                                 |  70 ++++++++++++
- 29 files changed, 1550 insertions(+)
+ 29 files changed, 1577 insertions(+)
  create mode 100644 .claude/agents/architecture-reviewer.md
  create mode 100644 .claude/agents/auth-reviewer.md
  create mode 100644 .claude/agents/migrations-reviewer.md
@@ -64,7 +64,7 @@ Subject: [PATCH] housekeeper 1.3 setup
 
 diff --git a/.claude/agents/architecture-reviewer.md b/.claude/agents/architecture-reviewer.md
 new file mode 100644
-index 0000000..aa3a2e7
+index 0000000..dbb9e75
 --- /dev/null
 +++ b/.claude/agents/architecture-reviewer.md
 @@ -0,0 +1,41 @@
@@ -82,18 +82,18 @@ index 0000000..aa3a2e7
 +2. `docs/architecture/overview.md`: the components, how they depend on each other, and the "Where things live" table.
 +3. The component doc for each component the change touches: `docs/architecture/backend.md`, `docs/architecture/frontend.md`.
 +4. `docs/architecture/gaps.md`: known debt. Don't report a known gap again; say whether the change makes it worse or fixes it.
-+5. `docs/decisions/`, if it exists: choices made on purpose. A change that follows a decision is not a finding.
++5. `docs/decisions/`: choices made on purpose. A change that follows a decision is not a finding.
 +
 +## Checklist
 +
-+- **Placement:** is new code in the layer or module its component doc says? Do new queries and commits go in `crud.py`, not in route handlers (G1)? Does each new dependency point in an allowed direction (`crud`, `models`, `core` never import `app.api`)?
-+- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has (`SessionDep`, `CurrentUser`, `crud.*`, the `*Public` models, the generated SDK, `components/ui/*`)? Search by name and by concept before reporting.
++- **Placement:** is new code in the layer or module its component doc says? Does each new dependency point in an allowed direction? A new backend route calls `crud`; it never calls `session.exec`, `session.get`, `select(...)` or `session.commit()` itself.
++- **Reuse:** does the change add a helper, type, model or module that "Where things live" or the code already has? Search by name and by concept before reporting.
 +- **Size:** does the change add an abstraction, option or extension point with a single caller and no test seam that uses it?
-+- **Duplication:** is a rule (an ownership check, a status transition, a response mapping) now in two places (G2)?
-+- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry?
-+- **Generated code:** is `frontend/src/client/` regenerated, not hand-edited, after a route or model change?
++- **Duplication:** is a rule (an ownership check, a status transition, a permission check) now in two places? The ownership check in `routes/items.py` is known gap G2: new routes use the shared helper rather than a fourth copy.
++- **Gaps:** does the change fix a gap without deleting its entry, or add debt without a new entry? When a route is moved off inline queries, is its `ignored_imports` line in `backend/pyproject.toml` removed?
++- **Generated code:** is `frontend/src/client/` or `routeTree.gen.ts` hand-edited, or is the client regenerated after a backend API change?
 +- **Docs:** if the change adds a component, layer, shared module or flow step, does it update the matching doc?
-+- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ?
++- **Conventions:** does it follow `docs/conventions/` for the technologies it touches, and the project's existing patterns where they differ? Debt listed in `gaps.md` is not a pattern to follow.
 +
 +## Output format
 +
@@ -104,54 +104,53 @@ index 0000000..aa3a2e7
 +Example:
 +
 +```text
-+1. non-blocking: backend/app/api/routes/items.py:70: the new handler runs its own select and commit, known as gap G1. Put the query in crud.py and call it from the handler.
-+2. non-blocking: docs/architecture/overview.md: the new app/services/ module is missing from "Where things live".
++1. non-blocking: backend/app/api/routes/items.py:130: adds a fourth copy of the ownership check, known as gap G2. Fix G2 instead: add one helper, use it here and in the other three places, and delete the G2 entry.
++2. non-blocking: docs/architecture/overview.md: the new backend/app/services/ module is missing from "Where things live".
 +
 +Verdict: OK with notes
 +```
 diff --git a/.claude/agents/auth-reviewer.md b/.claude/agents/auth-reviewer.md
 new file mode 100644
-index 0000000..a405b5a
+index 0000000..c4db594
 --- /dev/null
 +++ b/.claude/agents/auth-reviewer.md
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,51 @@
 +---
 +name: auth-reviewer
-+description: Reviews a plan or diff that touches auth (backend/app/core/security.py, backend/app/api/deps.py, backend/app/api/routes/login.py, and the ownership and permission checks in routes). Use before editing there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches auth (backend/app/core/security.py, backend/app/api/deps.py, backend/app/api/routes/login.py, and the auth functions in crud.py, users.py and utils.py). Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **auth** in this repository: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`. Also review any change to `crud.authenticate`, `update_password_me` in `routes/users.py`, `utils.py:generate_password_reset_token` and `verify_password_reset_token`, and any new route anywhere. You read code and docs; you never edit files.
++You review changes to **auth** in this repository: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`. You also review changes to these functions in mixed files: `backend/app/crud.py:authenticate` and `DUMMY_HASH`, `backend/app/api/routes/users.py:update_password_me`, `register_user`, `create_user` and `update_user`, and `backend/app/utils.py:generate_password_reset_token` and `verify_password_reset_token`. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
 +2. `docs/flows/login-session.md` and `docs/flows/password-recovery.md`: the states, transitions and invariants this area must keep.
-+3. `docs/architecture/security.md`: trust boundaries, secrets and the permission model.
-+4. `docs/architecture/gaps.md`: G2 (repeated ownership checks) is known; say whether the change makes it worse or fixes it.
-+5. `docs/decisions/`, if it exists: an exception recorded there is not a finding.
++3. `docs/architecture/security.md`, for the trust boundaries, secrets and roles.
++4. `docs/decisions/`: an exception recorded there is not a finding.
 +
 +Then read the changed code and the code that calls it.
 +
 +## Checklist
 +
-+- Are passwords hashed only through `core/security.py` (`get_password_hash`, `verify_password`, Argon2 or Bcrypt via `pwdlib`), with no sha256, md5 or home-made scheme, and no `passlib`?
-+- Is a hash that needs updating re-stored on login, as `crud.authenticate` does?
-+- Does an unknown email still pay the password-verification cost (`DUMMY_HASH`), so login timing doesn't reveal accounts?
-+- Does every new or changed route depend on `CurrentUser` or `get_current_active_superuser`, unless it is deliberately public (login, signup, recovery)?
-+- Does each handler that takes an id from the caller check the owner or `is_superuser` for that specific resource (no IDOR), or scope the query by owner?
-+- Is a new ownership check written once and reused, not copied a fourth time (G2)?
-+- Does JWT decoding pin the algorithm (`algorithms=[security.ALGORITHM]`), and do new tokens set `exp`?
-+- Are token lifetimes read from `settings` (`ACCESS_TOKEN_EXPIRE_MINUTES`, `EMAIL_RESET_TOKEN_EXPIRE_HOURS`), never literals?
-+- Are secrets (`SECRET_KEY`, passwords, tokens, `Authorization` headers) kept out of logs, error messages and responses?
-+- Do login and recovery responses stay identical for existing and unknown accounts ("If that email is registered...", the same `Invalid token` for bad token and unknown user)?
-+- Are comparisons of tokens, codes or signatures constant-time, and are random values from `secrets` or `uuid4`, not `random`?
-+- Is any user-controlled redirect or URL (reset link host) taken from `settings`, not the request?
-+- Is an inactive user rejected everywhere a user is authenticated?
-+- Does a new flow that issues credentials (reset token, invite) have an expiry and a defined failure response?
++- Are passwords hashed only through `core.security` (`pwdlib` with argon2, bcrypt as fallback), never sha256, md5 or a home-made scheme, and never with passlib?
++- Is the hash re-computed on login when parameters change (`verify_and_update`), and is the new hash saved?
++- Do passwords, tokens (access and reset), `SECRET_KEY` and `Authorization` headers stay out of logs, error messages, exceptions and Sentry data?
++- Does every new or changed route check authorisation for the specific resource (owner or superuser), not only that the caller is logged in? Look for ids taken from the path or body that load a record without an owner check (IDOR).
++- Is a new entry point deny-by-default: does it depend on `CurrentUser` or `get_current_active_superuser`, or is it listed as public on purpose?
++- Is every query on user-owned data scoped by owner, rather than filtered after loading?
++- Do access tokens set `exp`, and does decoding pin `algorithms=[security.ALGORITHM]`, never read from the token header?
++- If a token's lifetime or kind changes (refresh, logout, revocation, password change invalidating tokens), does the flow doc change and do tests cover reuse and expiry?
++- Are tokens, reset codes and signatures compared in constant time where compared directly (`hmac.compare_digest`, never `==`)?
++- Do random values for secrets come from `secrets` or `secrets.token_urlsafe`, not `random` or `uuid1`?
++- Do login and password-recovery responses stay the same whether or not the email exists, and does `crud.authenticate` still verify against `DUMMY_HASH` for an unknown user?
++- Is there no user-controlled redirect, and no home-made JWT or crypto code outside `pyjwt` and `pwdlib`?
++- Are login, reset and verification attempts rate-limited, or does the change say that is still missing (known gap, not a regression)?
++- Do tests cover the forbidden path (another user's resource gives 403 or 404), expired and tampered tokens, an inactive user, and the new behaviour?
 +- Does every invariant in `docs/flows/login-session.md` and `docs/flows/password-recovery.md` still hold after the change?
-+- Is each new transition listed in the flow doc, or does the change update the doc?
-+- Do the tests cover the new behaviour: the forbidden path (another user's resource, a normal user on a superuser route), expired and tampered tokens, and failure paths?
++- Is each new transition listed in a flow doc, or does the change update the doc?
++- Does the change keep queries and commits out of routes (new code calls `crud`), per `docs/architecture/backend.md`?
 +
 +## Output format
 +
@@ -162,52 +161,49 @@ index 0000000..a405b5a
 +Example:
 +
 +```text
-+1. blocking: backend/app/api/routes/items.py:60: the new handler loads the item by id and returns it without comparing owner_id to current_user.id. Add the owner or superuser check.
-+2. non-blocking: backend/app/api/routes/login.py:35: the same "Inactive user" message is repeated; share it.
++1. blocking: backend/app/api/routes/items.py:60: the new route loads an item by id and returns it without comparing `owner_id` to the caller, so any user can read any item. Add the owner or superuser check.
++2. non-blocking: backend/app/api/routes/login.py:12: the new token lifetime isn't named in `docs/flows/login-session.md`. Update the doc.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/agents/migrations-reviewer.md b/.claude/agents/migrations-reviewer.md
 new file mode 100644
-index 0000000..c0a8c49
+index 0000000..a3a906f
 --- /dev/null
 +++ b/.claude/agents/migrations-reviewer.md
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,47 @@
 +---
 +name: migrations-reviewer
-+description: Reviews a plan or diff that touches migrations (backend/app/alembic/, backend/alembic.ini) and any model change in backend/app/models.py that needs one. Use before editing there, and on the diff before saying it is done. Read-only.
++description: Reviews a plan or diff that touches migrations (backend/app/alembic/versions/ and backend/app/alembic/env.py), and model changes in backend/app/models.py that need a migration. Use before editing there, and on the diff before saying it is done. Read-only.
 +tools: Read, Grep, Glob
 +---
 +
-+You review changes to **migrations** in this repository: `backend/app/alembic/` (`env.py`, `versions/*.py`) and `backend/alembic.ini`. Also review changes to table models in `backend/app/models.py` that should have produced a revision. You read code and docs; you never edit files.
++You review changes to **migrations** in this repository: `backend/app/alembic/versions/**` and `backend/app/alembic/env.py`. You also review changes to `backend/app/models.py` that should have produced a migration. You read code and docs; you never edit files.
 +
 +## Read first
 +
 +1. The plan or diff you were given. If you were given neither, say so as the only finding and end with `Verdict: BLOCK`.
-+2. `docs/architecture/backend.md`: the layers and conventions, including that the schema is owned by Alembic.
-+3. `docs/conventions/postgresql.md` and `docs/conventions/sqlmodel.md`: constraint, type and datetime rules.
-+4. `docs/architecture/security.md`, if the change touches user or credential columns.
-+5. `docs/decisions/`, if it exists: an exception recorded there is not a finding.
++2. `docs/architecture/backend.md`: the layers and what depends on `models.py`.
++3. `docs/conventions/postgresql.md`: constraint, time and index rules for the schema.
++4. `docs/decisions/`: an exception recorded there is not a finding.
 +
-+Then read the changed code, the previous revision in `versions/`, and `backend/app/models.py`.
++Then read the changed migration, the latest earlier one it must follow, and the model change that caused it.
 +
 +## Checklist
 +
-+- Does `downgrade()` really reverse `upgrade()`? If it can't (dropped data, lossy type change), does it fail loudly with a comment, and does the PR say so? An empty `downgrade` is blocking.
-+- Does dropping or renaming a column or table, narrowing a type, or adding `NOT NULL` to a populated column come with a backfill and a plan for existing rows?
-+- Is a rename written as `op.alter_column(new_column_name=...)`, not an autogenerated drop plus add?
-+- Was the autogenerated output reviewed: no spurious drops, server defaults present, constraints named, enum and type changes handled?
-+- Are indexes on populated tables built without blocking writes (`CREATE INDEX CONCURRENTLY`, outside the transaction), and is `NOT NULL` staged (nullable, backfill, validate, then set)?
-+- Are foreign keys added `NOT VALID` and validated separately when the table is large?
-+- Are data migrations separate from schema migrations, batched, idempotent and written in plain SQL or table stubs (no import of `app.models`)?
-+- Is the order stated: expand (nullable column, new table) before the code that uses it; contract (drop, constraint) after no running code depends on the old shape?
-+- Is the history linear: `down_revision` is the current head, with no branch?
-+- Do defaults and constraints live in the database (named `UNIQUE`, `CHECK`, FK with `ondelete`), not only in the model?
-+- Do `DateTime` columns use `timezone=True`, matching the `datetime` fields (`UTCDateTime` since SQLModel 0.0.45) and `created_at` columns already in `versions/`?
-+- Is an already-applied revision left untouched (fix forward with a new one)?
-+- Does a model change in `models.py` come with a revision, and a regenerated frontend client when the API schema changed?
-+- Do `alembic/env.py` and `alembic.ini` changes keep reading the database URL from `settings`, not a literal?
-+- Do the tests (`backend/tests/`) still pass against the migrated schema, including the failure path?
++- Does `downgrade()` really reverse `upgrade()`? If it can't (dropped data, lossy type change), does it fail loudly with a comment saying why? An empty or `pass` downgrade is blocking.
++- Does the change lose data without a backfill: a dropped or renamed column or table, a narrowed type, or `NOT NULL` on a populated column? Is a rename written as `op.alter_column` rather than drop and add?
++- Was the autogenerated output reviewed: no spurious drops of tables the generator didn't see, server defaults present, constraints named, type changes it can't detect handled by hand?
++- On a populated table, is an index built without blocking writes (`CREATE INDEX CONCURRENTLY`, outside the transaction), and is `NOT NULL` staged (nullable column, batched backfill, then the constraint)?
++- Are foreign keys added so that old rows are checked separately when the table is large, and are type changes that rewrite a table called out?
++- Is a data migration separate from the schema migration, batched, safe to re-run, and written in plain SQL or table stubs, not by importing the current `app.models`?
++- Does the change state which ships first, schema or code? Does expand (add nullable columns, tables, indexes) ship before the code that uses it, and contract (drop columns, new constraints old code would violate) ship after no running code depends on the old shape?
++- Is there one linear history: does the new revision's `down_revision` name the current latest one, with no second head?
++- Do constraints and defaults live in the database (named `UNIQUE`, `CHECK`, foreign keys, `server_default`), not only in the models?
++- Do UUID primary keys, `timestamptz` columns and `ondelete` behaviour match what `models.py` declares and `docs/conventions/postgresql.md` asks for?
++- Is an already-applied migration left unedited, with the fix made in a new migration?
++- Does `env.py` still read its URL from `settings` and import the models so autogenerate sees every table?
++- Do the tests (the migration run in `scripts/prestart.sh` and the backend test suite) still pass against the new schema?
 +
 +## Output format
 +
@@ -218,14 +214,14 @@ index 0000000..c0a8c49
 +Example:
 +
 +```text
-+1. blocking: backend/app/alembic/versions/ab12_add_phone.py:20: adds user.phone as NOT NULL with no default or backfill; existing rows make the upgrade fail. Add it nullable, backfill, then set NOT NULL.
-+2. non-blocking: backend/app/alembic/versions/ab12_add_phone.py:25: the new index has no explicit name. Name it.
++1. blocking: backend/app/alembic/versions/ab12cd34ef56_drop_title.py:20: downgrade() is `pass`, so rolling back leaves the column missing. Re-add the column and say in a comment that its data is not restored.
++2. non-blocking: backend/app/alembic/versions/ab12cd34ef56_drop_title.py:12: the constraint is unnamed. Name it.
 +
 +Verdict: BLOCK
 +```
 diff --git a/.claude/settings.json b/.claude/settings.json
 new file mode 100644
-index 0000000..b05e19d
+index 0000000..a46b734
 --- /dev/null
 +++ b/.claude/settings.json
 @@ -0,0 +1,17 @@
@@ -235,8 +231,8 @@ index 0000000..b05e19d
 +      "Edit(/backend/app/core/security.py)",
 +      "Edit(/backend/app/api/deps.py)",
 +      "Edit(/backend/app/api/routes/login.py)",
-+      "Edit(/backend/app/alembic/**)",
-+      "Edit(/backend/alembic.ini)"
++      "Edit(/backend/app/alembic/versions/**)",
++      "Edit(/backend/app/alembic/env.py)"
 +    ],
 +    "deny": [
 +      "Read(/.env)",
@@ -248,10 +244,10 @@ index 0000000..b05e19d
 +}
 diff --git a/AGENTS.md b/AGENTS.md
 new file mode 100644
-index 0000000..6f203a9
+index 0000000..d2c8b35
 --- /dev/null
 +++ b/AGENTS.md
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,84 @@
 +<!-- housekeeper:start -->
 +## housekeeper
 +
@@ -260,74 +256,73 @@ index 0000000..6f203a9
 +### Rules
 +
 +- Search before adding: name the existing code you reuse, or say why there's none.
-+- Put code in the layer or module the component doc says, and depend only in the directions it allows. New queries and commits go in `crud.py`, not in route handlers.
-+- Build for the current task: no options, hooks or abstractions for callers that don't exist yet.
-+- Keep one rule in one place, but don't merge code that only looks alike.
++- Put code in the layer or module the component doc says, and depend only in the directions it allows.
++- Build for the current task, with no abstractions for callers that don't exist yet. Keep one rule in one place, but don't merge code that only looks alike.
 +- Follow the project's existing patterns for naming, layout, error shape and libraries over textbook ones; raise a disagreement as a gap. A check missing from the code you model on is a bug, not a pattern. Debt listed in `docs/architecture/gaps.md` is not a pattern to follow.
++- New backend routes call `crud`; they never build queries or commit (existing ones that do are gap G1). Never hand-edit `frontend/src/client/` or `routeTree.gen.ts`: run `bash scripts/generate-client.sh` after API changes.
 +- Don't fix unrelated debt; add it to `docs/architecture/gaps.md`.
 +- Before editing a sensitive area, run its reviewer on the plan.
-+- After a route or model change, regenerate the frontend client (`bash scripts/generate-client.sh`); never hand-edit `frontend/src/client/`.
 +- Run the checks before saying a change is done.
 +- Update the docs in the same change when structure, shared code or flows change.
 +- Comments say why, not what. No commented-out code.
 +
 +### Map
 +
++- `README.md`, `development.md`, `deployment.md`, `CONTRIBUTING.md`: the project's own setup, run and deploy docs.
 +- `docs/architecture/overview.md`: what the system is, its components, the main data flow, and "Where things live".
-+- `docs/architecture/backend.md`, `docs/architecture/frontend.md`: layers, allowed dependencies and conventions of each component.
++- `docs/architecture/backend.md`: layers, allowed dependencies and conventions of the FastAPI service.
++- `docs/architecture/frontend.md`: layers and conventions of the React app.
 +- `docs/architecture/security.md`: trust boundaries, secrets, and who may do what.
 +- `docs/architecture/testing.md`: how to run tests, what to test where, what not to mock.
 +- `docs/architecture/gaps.md`: known debt and planned changes. Add to it; don't fix out of scope.
 +- `docs/flows/login-session.md`, `docs/flows/password-recovery.md`: states, transitions and invariants of the auth flows.
-+- `docs/conventions/`: the idioms for each technology in the stack.
-+- `README.md`, `development.md`, `deployment.md`, `CONTRIBUTING.md`: the project's own setup, deploy and contribution docs.
-+- `.claude/skills/fastapi`, `.claude/skills/sqlmodel`: library skills installed in the repo.
-+- `.claude/agents/auth-reviewer.md`, `migrations-reviewer.md`: review plans and diffs that touch those areas.
-+- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs and gaps.
++- `docs/conventions/`: the idioms for each technology in the stack, plus `principles.md`.
++- `.claude/agents/auth-reviewer.md`, `.claude/agents/migrations-reviewer.md`: review plans and diffs that touch those areas.
++- `.claude/agents/architecture-reviewer.md`: reviews plans and diffs against the component docs, gaps and decisions.
++- `.claude/skills/fastapi`, `.claude/skills/sqlmodel`: library skills for FastAPI and SQLModel.
 +
 +### Reuse map
 +
-+- `SessionDep`, `CurrentUser`, `get_current_active_superuser` (`backend/app/api/deps.py`): session and auth in every route.
-+- `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` (`backend/app/crud.py`): persistence; add new queries here.
-+- `get_password_hash`, `verify_password`, `create_access_token` (`backend/app/core/security.py`): all password and token work.
-+- `settings` (`backend/app/core/config.py`): the only place env vars are read.
-+- `*Create`, `*Update`, `*Public`, `Message` (`backend/app/models.py`): request and response schemas.
-+- `send_email`, `generate_*_email` (`backend/app/utils.py`): email.
-+- Ownership check: the best copy is `read_item` in `backend/app/api/routes/items.py`; extract a helper instead of copying it again (G2).
-+- `client`, `superuser_token_headers`, `normal_user_token_headers` (`backend/tests/conftest.py`), `create_random_user`, `create_random_item` (`backend/tests/utils/`): test fixtures.
-+- `useAuth` (`frontend/src/hooks/useAuth.ts`), `useCustomToast`, `handleError` (`frontend/src/utils.ts`): login state and error display.
-+- `DataTable`, `components/ui/*` (`frontend/src/components/`): tables and primitives.
-+- The generated SDK (`frontend/src/client/`): every API call from the SPA.
++- `SessionDep`, `CurrentUser`, `get_current_active_superuser` (`backend/app/api/deps.py`): the session, the logged-in user and the superuser guard. Use them in every route.
++- `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` (`backend/app/crud.py`): user and item queries. New queries go here.
++- `create_access_token`, `verify_password`, `get_password_hash` (`backend/app/core/security.py`): tokens and password hashing. Never hash or sign elsewhere.
++- `settings` (`backend/app/core/config.py`): the one config object. Don't read `os.environ`.
++- `Message`, `*Public`, `*Create`, `*Update` (`backend/app/models.py`): request and response models. Don't return table models from routes.
++- `send_email`, `generate_*_email`, reset-token helpers (`backend/app/utils.py`): email and reset tokens.
++- Ownership check (`items.py:read_item`): repeated inline in three handlers (G2). Extract it into one helper; don't copy it.
++- `crud.create_item` (`backend/app/crud.py`): the route in `items.py` repeats it inline (G3). Call `crud`.
++- `create_random_user`, `create_random_item`, `random_email` (`backend/tests/utils/`) and the fixtures in `backend/tests/conftest.py`: test data and logged-in clients.
++- `components/ui/*`, `DataTable` (`frontend/src/components/`): UI primitives and tables. Don't write new ones.
++- `useAuth`, `useCustomToast` (`frontend/src/hooks/`): login state and toasts.
 +
 +Before writing a lookup, check, mapper or fixture, find it here or in "Where things live". If a sibling has the block you need inline, extract it into one helper both use instead of copying it.
 +
 +### Stack
 +
-+- `python 3.14`: `docs/conventions/python.md`
-+- `fastapi 0.141`: `docs/conventions/fastapi.md`
-+- `pydantic 2.13`: `docs/conventions/pydantic.md`
-+- `sqlmodel 0.0.50`: `docs/conventions/sqlmodel.md`
-+- `postgresql` (psycopg 3): `docs/conventions/postgresql.md`
-+- `docker`: `docs/conventions/docker.md`
-+- `github-actions`: `docs/conventions/github-actions.md`
-+- `react 19.3`: `docs/conventions/react.md`
-+- `typescript 6.0`: `docs/conventions/typescript.md`
-+- Domains: `docs/conventions/backend-service.md`, `docs/conventions/frontend-app.md`, `docs/conventions/principles.md`
++- `Python 3.14`: `docs/conventions/python.md`
++- `FastAPI 0.141`: `docs/conventions/fastapi.md`
++- `Pydantic 2.13`: `docs/conventions/pydantic.md`
++- `SQLModel 0.0.50`: `docs/conventions/sqlmodel.md`
++- `PostgreSQL 18 (psycopg 3)`: `docs/conventions/postgresql.md`
++- `React 19, TypeScript 6`: `docs/conventions/react.md`, `docs/conventions/typescript.md`
++- `Docker, Compose`: `docs/conventions/docker.md`
++- `GitHub Actions`: `docs/conventions/github-actions.md`
++- Domain: `docs/conventions/backend-service.md`, `docs/conventions/frontend-app.md`, `docs/conventions/principles.md`
 +
 +### Sensitive areas
 +
-+- `auth`: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`; functions `backend/app/crud.py:authenticate`, `backend/app/api/routes/users.py:update_password_me`, `backend/app/utils.py:generate_password_reset_token` and `verify_password_reset_token`. Reviewer `auth-reviewer`; flows `docs/flows/login-session.md`, `docs/flows/password-recovery.md`.
-+- `migrations`: `backend/app/alembic/**`, `backend/alembic.ini`; also table models in `backend/app/models.py`. Reviewer `migrations-reviewer`.
++- `auth`: `backend/app/core/security.py`, `backend/app/api/deps.py`, `backend/app/api/routes/login.py`; functions `backend/app/crud.py:authenticate`, `backend/app/api/routes/users.py:update_password_me` and `register_user`, `backend/app/utils.py:generate_password_reset_token` and `verify_password_reset_token`. Reviewer `auth-reviewer`; flows `docs/flows/login-session.md`, `docs/flows/password-recovery.md`.
++- `migrations`: `backend/app/alembic/versions/**`, `backend/app/alembic/env.py`. Reviewer `migrations-reviewer`.
 +
 +Before changing these paths, run the area's reviewer on the plan and ask the human to approve the plan. A change that adds or alters one of the named functions, or adds another check of the same kind (such as another ownership check), also gets the reviewer on the plan or diff. In Claude Code, each edit to these paths also asks first.
 +
 +### Checks
 +
-+Not run on commit and not in CI; run them by hand (from the repo root unless noted):
-+- `uv run ruff check backend/app && uv run ruff format --check backend/app && uv run mypy backend/app && uv run ty check backend/app`
-+- `uv run --directory backend lint-imports` (layering: `crud`, `models`, `core` never import `app.api`)
-+- `npm run lint` (Biome on `frontend/`; it rewrites files in place, so review the diff)
-+- Tests: `cd backend && bash scripts/test.sh`; see `docs/architecture/testing.md`.
++- `uv run ruff check backend/app && uv run ruff format --check backend/app`
++- `uv run mypy backend/app && uv run ty check backend/app`
++- `uv run --directory backend lint-imports` (layering; baseline is `ignored_imports` in `backend/pyproject.toml`)
++- `npm run lint` in `frontend/` (Biome). Tests: `bash scripts/test.sh` (backend), `bunx playwright test` in `frontend/`.
++- No pre-commit hook is added by housekeeper; the repo's own `.pre-commit-config.yaml` still runs its checks. Run the commands above yourself.
 +
 +### Skills
 +
@@ -352,10 +347,10 @@ index 0000000..43c994c
 @@ -0,0 +1 @@
 +@AGENTS.md
 diff --git a/backend/pyproject.toml b/backend/pyproject.toml
-index 7892d50..f791b15 100644
+index 7892d50..3eef949 100644
 --- a/backend/pyproject.toml
 +++ b/backend/pyproject.toml
-@@ -27,12 +27,22 @@ dev = [
+@@ -27,6 +27,7 @@ dev = [
      "ty>=0.0.25",
      "ruff<1.0.0,>=0.16.0",
      "coverage<8.0.0,>=7.4.3",
@@ -363,113 +358,125 @@ index 7892d50..f791b15 100644
  ]
  
  [build-system]
- requires = ["hatchling"]
- build-backend = "hatchling.build"
+@@ -80,3 +81,25 @@ error-on-warning = true
  
+ [tool.fastapi]
+ entrypoint = "app.main:app"
++
 +[tool.importlinter]
 +root_package = "app"
++include_external_packages = true
 +
 +[[tool.importlinter.contracts]]
-+name = "Persistence, models and core never import the HTTP layer"
++name = "Routes don't build queries (gap G1)"
++type = "forbidden"
++source_modules = ["app.api.routes"]
++forbidden_modules = ["sqlmodel"]
++allow_indirect_imports = true
++ignored_imports = [
++    # Existing violations, tracked in docs/architecture/gaps.md (G1). Delete a line when its route is fixed.
++    "app.api.routes.items -> sqlmodel",
++    "app.api.routes.users -> sqlmodel",
++]
++
++[[tool.importlinter.contracts]]
++name = "Lower layers don't import the API layer"
 +type = "forbidden"
 +source_modules = ["app.crud", "app.models", "app.core", "app.utils"]
 +forbidden_modules = ["app.api"]
-+
- [tool.mypy]
- strict = true
- exclude = ["venv", ".venv", "alembic"]
 diff --git a/docs/architecture/backend.md b/docs/architecture/backend.md
 new file mode 100644
-index 0000000..147d2a7
+index 0000000..18b1897
 --- /dev/null
 +++ b/docs/architecture/backend.md
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,41 @@
 +# Backend
 +
-+The FastAPI service in `backend/app/`: HTTP routes, authentication, persistence through SQLModel and Alembic migrations. It is not responsible for rendering the UI; it only serves JSON (and the pre-built email HTML).
++The FastAPI service in `backend/app`: HTTP API for users, login, items and a few utilities, backed by PostgreSQL through SQLModel. It holds no frontend code.
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| transport | `app/api/routes/` | Route handlers per resource (`users`, `items`, `login`, `private`, `utils`) | `api/deps`, `crud`, `models`, `core`, `utils` |
-+| wiring | `app/api/deps.py`, `app/api/main.py`, `app/main.py` | Dependencies (`SessionDep`, `CurrentUser`), router assembly, app and CORS setup | `core`, `models` |
-+| persistence | `app/crud.py` | Query and write functions used by routes | `models`, `core.security` |
-+| models | `app/models.py` | SQLModel tables and request and response schemas | nothing in the app |
-+| core | `app/core/` | `config` (settings), `db` (engine, seed), `security` (hash, JWT) | `models`, `crud` (only `db.init_db`) |
-+| helpers | `app/utils.py` | Email rendering and sending, reset tokens | `core`, `models` |
++| transport | `app/api/routes/*.py`, `app/api/main.py` | One router per feature. Parses input, calls crud, returns a `*Public` model | `deps`, `crud`, `models`, `core`, `utils` |
++| wiring | `app/api/deps.py` | `SessionDep`, `CurrentUser`, JWT decoding, the superuser guard | `core`, `models` |
++| data access | `app/crud.py` | User and item queries, `authenticate` | `core.security`, `models` |
++| models | `app/models.py` | SQLModel tables and the Create, Update and Public schemas | `sqlmodel` only |
++| core | `app/core/{config,db,security}.py` | Settings, engine, password and JWT helpers | `models`, `crud` (only `db.init_db`) |
++| utils | `app/utils.py` | Email rendering and sending, reset tokens | `core` |
 +| migrations | `app/alembic/` | Alembic environment and versions | `models` |
 +
 +Never:
-+- `crud`, `models`, `core` or `utils` imports `app.api`.
-+- A route reads env vars directly; it uses `settings`.
++- `crud`, `models`, `core` or `utils` import `app.api`.
++- A new route builds a query. It calls a `crud` function. Existing routes that do are gap G1.
 +
-+Enforced by: import-linter contract "Persistence, models and core never import the HTTP layer", configured in `backend/pyproject.toml`. It passes today, so there is no baseline. Run it by hand (see `AGENTS.md` Checks).
++Enforced by: `import-linter` contracts in `backend/pyproject.toml`, run with `uv run --directory backend lint-imports`. The first contract keeps `sqlmodel` out of routes, with `items` and `users` listed under `ignored_imports` until G1 is fixed. The second keeps the lower layers off `app.api`. There is no service layer: `crud.py` is the data-access layer, and thin routes call it directly (backend-service "Relax": thin CRUD may skip the service layer). A route that only delegates to one `crud` call is thin CRUD. A route that queries the session itself is not.
 +
 +## Conventions
 +
-+- Handlers take `session: SessionDep` and `current_user: CurrentUser`, and return `*Public` models. Many return `Any` and set `response_model=` on the decorator; the project's style is to keep that.
-+- IDs are `uuid.UUID`. Timestamps are `datetime` in UTC (`get_datetime_utc`) on columns created with `DateTime(timezone=True)`.
-+- `crud` functions take keyword-only `session=` and return model objects; they commit inside the function.
-+- Errors are `HTTPException` with plain status codes and messages, raised in handlers (`B904` is ignored on purpose).
-+- Ownership and superuser checks are written inline in each handler (`item.owner_id != current_user.id` and `is_superuser`).
-+- `except InvalidTokenError, ValidationError:` (no parentheses) is valid on Python 3.14, which the project requires.
-+- Passwords are hashed with `pwdlib` (Argon2, with Bcrypt for old hashes, re-hashed on login by `crud.authenticate`).
-+- Schema changes need an Alembic revision in `app/alembic/versions/`, reviewed by hand; the API client in `frontend/src/client/` is regenerated after any route or model change.
-+- New code puts queries in `crud.py` (or a service), not in handlers: see gap G1.
++- `crud` functions take keyword-only arguments (`*, session, ...`).
++- Routes use `response_model=` with a `*Public` model, and a few are annotated `-> Any`. Keep this style; changing it is a project-wide change through `clean-audit`.
++- Routes raise `HTTPException` directly. There is no domain error layer yet.
++- Sessions come from `SessionDep` (one per request). `crud` functions commit; there is no unit-of-work wrapper.
++- IDs are UUIDs. Timestamps use `get_datetime_utc` and `DateTime(timezone=True)`.
++- Partial updates use `model_dump(exclude_unset=True)` and `sqlmodel_update`.
++- Config comes from `settings` only. `SECRET_KEY`, the `DATABASE_URL` password and `FIRST_SUPERUSER_PASSWORD` refuse the value `changethis` unless `FASTAPI_ENV=development`.
++- `mypy --strict`, `ty` and `ruff` all run clean on `backend/app`. `alembic/` is excluded from lint.
 +
 +## Idioms
 +
-+- Thin routers, `Depends`-based wiring, edge error mapping: see [fastapi.md](../conventions/fastapi.md) and [backend-service.md](../conventions/backend-service.md)
-+- SQLModel split models, `exec(select(...))`, `sqlmodel_update`: see [sqlmodel.md](../conventions/sqlmodel.md)
-+- Input and output schemas, typed settings: see [pydantic.md](../conventions/pydantic.md)
-+- PostgreSQL constraints and indexes: see [postgresql.md](../conventions/postgresql.md)
++- Thin routers and `Depends` aliases: see [fastapi.md](../conventions/fastapi.md)
++- Separate Create, Update and Public models: see [sqlmodel.md](../conventions/sqlmodel.md) and [pydantic.md](../conventions/pydantic.md)
++- Layering, transactions, error mapping: see [backend-service.md](../conventions/backend-service.md)
++- Schema constraints, time and money: see [postgresql.md](../conventions/postgresql.md)
 +- Python habits: see [python.md](../conventions/python.md)
 +- Dockerfile and compose files: see [docker.md](../conventions/docker.md)
 diff --git a/docs/architecture/frontend.md b/docs/architecture/frontend.md
 new file mode 100644
-index 0000000..dca96a0
+index 0000000..9a481fa
 --- /dev/null
 +++ b/docs/architecture/frontend.md
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,34 @@
 +# Frontend
 +
-+The React 19 single-page app in `frontend/src/`, built with Vite, TanStack Router and Query, Tailwind 4 and Radix-based components. It owns screens and client-side state; it never holds business rules the API enforces.
++The React single-page app in `frontend/src`. It shows users and items, handles login and signup, and calls the backend only through the generated client.
 +
 +## Layers
 +
 +| Layer | Path | What lives there | May depend on |
 +|---|---|---|---|
-+| routes | `src/routes/` | File-based pages (`_layout/items.tsx`, `login.tsx`, ...). `routeTree.gen.ts` is generated | components, hooks, client |
-+| feature components | `src/components/{Admin,Items,UserSettings,Sidebar,Pending,Common}/` | Forms, dialogs, tables and layout for one feature | `ui`, hooks, client |
-+| ui primitives | `src/components/ui/` | shadcn-style design-system components | `lib/utils` |
++| routes | `src/routes/` | One file per URL (TanStack Router, file-based). `routeTree.gen.ts` is generated | components, hooks, client |
++| feature components | `src/components/{Admin,Items,UserSettings,Sidebar,Pending,Common}/` | Domain components: dialogs, tables, forms | `ui`, hooks, client |
++| design system | `src/components/ui/` | shadcn/ui primitives, `theme-provider.tsx` | nothing from features |
 +| hooks | `src/hooks/` | `useAuth`, `useCustomToast`, `useMobile`, `useCopyToClipboard` | client |
-+| generated client | `src/client/` | hey-api SDK and types from the backend OpenAPI schema (`*.gen.ts`) | nothing in the app |
++| API client | `src/client/` | Generated from the backend's OpenAPI schema. Do not edit | none |
 +
 +Never:
-+- Hand-edit `src/client/` or `src/routeTree.gen.ts`; regenerate them (`bun run --filter frontend generate-client` or `scripts/generate-client.sh`).
-+- `ui/` imports a feature component.
++- `components/ui` imports a feature component, a hook or the client.
++- Anyone edits `src/client/**` or `src/routeTree.gen.ts` by hand. Run `scripts/generate-client.sh` after backend API changes.
 +
-+Enforced by: Biome (`frontend/biome.json`) and `tsc` (`npm run build` in `frontend`); no layer rule is enforced.
++Enforced by: nothing yet. Biome (`npm run lint`) runs on commit through pre-commit.
 +
 +## Conventions
 +
-+- Server data goes through TanStack Query with the generated services (`ItemsService`, `UsersService`, `LoginService`); components don't call `axios` themselves.
-+- Forms use `react-hook-form` with `zod` resolvers; errors show through `handleError` and `useCustomToast`.
-+- The access token is kept in `localStorage` and read by `isLoggedIn()`; the route guards use it.
-+- Playwright end-to-end tests live in `frontend/tests/` and need the running stack (see `testing.md`).
++- Server data goes through TanStack Query with the generated client. Components don't call `fetch`.
++- Forms use react-hook-form with zod, and the app shows errors through `useCustomToast`.
++- New UI composes `components/ui/*`. Don't write a new button, dialog or table when one exists.
++- Styling uses Tailwind theme classes, not inline styles.
++- Biome formats and lints, not ESLint. The `react.md` and `typescript.md` ESLint configs don't apply here; the idioms do.
++- Playwright tests live in `frontend/tests/` and need the full stack running.
 +
 +## Idioms
 +
 +- Component and hook rules: see [react.md](../conventions/react.md)
-+- Type safety: see [typescript.md](../conventions/typescript.md)
-+- State placement, server state, accessibility, design-system reuse: see [frontend-app.md](../conventions/frontend-app.md)
++- Type safety and promises: see [typescript.md](../conventions/typescript.md)
++- State placement, accessibility, design-system reuse: see [frontend-app.md](../conventions/frontend-app.md)
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
 new file mode 100644
-index 0000000..0ebf850
+index 0000000..2915827
 --- /dev/null
 +++ b/docs/architecture/gaps.md
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,42 @@
 +# Gaps
 +
 +Known debt and planned changes. One entry per gap.
@@ -479,150 +486,175 @@ index 0000000..0ebf850
 +- Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
 +- Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
 +
-+Next id: G3
++Next id: G5
 +
-+### G1: Handlers run queries and commits inline
++### G1: Routes build queries and commit inline
 +
-+- **Where:** `backend/app/api/routes/users.py` (`read_users`, `update_user_me`, `update_password_me`, `delete_user_me`, `delete_user`), `backend/app/api/routes/items.py` (all handlers)
-+- **What's wrong:** route handlers call `session.exec(select(...))`, `session.get`, `session.add`, `session.delete` and `session.commit()` themselves instead of calling `crud.py`, so persistence is spread over the transport layer. `crud.py` is used for users but bypassed for items.
-+- **Suggested change:** move the queries and writes into `crud.py` (or a service), leave handlers to parse input and map errors. New code follows this now; clean up existing handlers through `clean-audit`.
-+- **Area or risk:** low risk (touches auth-adjacent handlers, so run the auth reviewer on the change)
++- **Where:** `backend/app/api/routes/items.py:21-113`, `backend/app/api/routes/users.py:42-51`, `users.py:95-100`, `users.py:228-231`
++- **What's wrong:** handlers call `session.exec(select(...))`, `session.get`, `session.add`, `session.delete` and `session.commit()` themselves, while `crud.py` only covers part of the work. This is placement debt against the backend-service and fastapi packs, and the `import-linter` contract lists both files under `ignored_imports`, so it can't catch new inline queries in them.
++- **Suggested change:** move each query into a `crud` function and have the routes call it. Remove the matching `ignored_imports` line in `backend/pyproject.toml` as each route file is done.
++- **Area or risk:** auth (`users.py` password and delete paths), otherwise low risk
 +- **Found:** 2026-12-27, setup
 +
-+### G2: Ownership and superuser checks repeated in each item handler
++### G2: Ownership check copied in three item handlers
 +
-+- **Where:** `backend/app/api/routes/items.py:56`, `:89`, `:109`; the superuser or owner branch in `read_items` (`:21`); `backend/app/api/routes/users.py:170`
-+- **What's wrong:** `not current_user.is_superuser and item.owner_id != current_user.id` is copied in three handlers, and the list query is written twice for the superuser and normal cases. Forgetting one copy in a new handler is an access-control bug.
-+- **Suggested change:** one dependency or helper in `api/deps.py` (or `crud.py`) that loads the item and enforces ownership, used by `read_item`, `update_item`, `delete_item`.
++- **Where:** `backend/app/api/routes/items.py:56`, `:89`, `:109`
++- **What's wrong:** `not current_user.is_superuser and item.owner_id != current_user.id` is repeated in `read_item`, `update_item` and `delete_item`. The copies can drift, and a new handler can forget the check.
++- **Suggested change:** one helper (a dependency or a `crud` function) that loads the item and checks ownership, used by all three.
 +- **Area or risk:** auth
++- **Found:** 2026-12-27, setup
++
++### G3: `crud.create_item` duplicates the route's item creation
++
++- **Where:** `backend/app/crud.py:63`, `backend/app/api/routes/items.py:68-72`
++- **What's wrong:** `create_item` in the route builds the item, adds, commits and refreshes itself, the same as `crud.create_item`.
++- **Suggested change:** have the route call `crud.create_item`.
++- **Area or risk:** low risk
++- **Found:** 2026-12-27, setup
++
++### G4: Frontend has no lint rule for layering
++
++- **Where:** `frontend/biome.json`
++- **What's wrong:** nothing stops `components/ui` from importing feature code or the client. The frontend component doc lists the rule, but only review enforces it.
++- **Suggested change:** add a Biome import restriction for `src/components/ui/**` if Biome supports it, or accept review as the check.
++- **Area or risk:** low risk
 +- **Found:** 2026-12-27, setup
 diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
 new file mode 100644
-index 0000000..2ead7bd
+index 0000000..0c4989e
 --- /dev/null
 +++ b/docs/architecture/overview.md
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,47 @@
 +# Full Stack FastAPI Template: architecture overview
 +
-+A full-stack web app template: a FastAPI + SQLModel + PostgreSQL JSON API with JWT login, user and item CRUD and email-based password recovery, and a React single-page dashboard that talks to it through a generated client. It runs as Docker Compose services (`compose.yml`).
++A template for a web app: a FastAPI backend with a PostgreSQL database, and a React single-page frontend that talks to it through a generated API client. It runs as Docker Compose services (`compose.yml`).
 +
 +## Components
 +
 +| Component | Path | What it does | Doc |
 +|---|---|---|---|
-+| `backend` | `backend/app/` | HTTP API, auth, persistence, migrations, email | [backend.md](backend.md) |
-+| `frontend` | `frontend/src/` | React SPA (TanStack Router and Query, shadcn-style UI) | [frontend.md](frontend.md) |
-+| `react-email` | `packages/react-email/` | Builds the HTML email templates into `backend/app/email-templates/` | not documented separately |
++| `backend` | `backend/app/` | FastAPI service: users, login, items, email, Alembic migrations | [backend.md](backend.md) |
++| `frontend` | `frontend/src/` | React SPA (Vite, TanStack Router and Query, shadcn/ui, Tailwind) | [frontend.md](frontend.md) |
++| `react-email` | `packages/react-email/` | Builds the HTML email templates into `backend/app/email-templates/` | none (small build tool) |
 +
 +How they depend on each other:
-+- `frontend` calls `backend` over HTTP (`/api/v1`) through the client generated by `scripts/generate-client.sh` from the backend's OpenAPI schema into `frontend/src/client/`.
-+- `backend` never depends on `frontend`. It renders the HTML under `email-templates/` that `react-email` produced.
++- `frontend` calls `backend` over HTTP (`/api/v1`) through the client in `frontend/src/client/`, which is generated from the backend's OpenAPI schema by `scripts/generate-client.sh`.
++- `backend` never depends on `frontend` or `react-email` at runtime. It only reads the built email templates.
 +
 +## Main data flow
 +
-+1. A page or hook in `frontend/src` calls the generated SDK (`frontend/src/client/sdk.gen.ts`).
-+2. A route in `backend/app/api/routes/` receives it; `api/deps.py` supplies `SessionDep` and `CurrentUser` (JWT checked there).
-+3. The handler validates input with the models in `backend/app/models.py`, then reads or writes through `crud.py` or, in many handlers, the session directly.
-+4. The row goes to PostgreSQL; the result is returned as a `*Public` model.
++1. A route component in `frontend/src/routes/` calls the generated client (`frontend/src/client/sdk.gen.ts`) through a TanStack Query hook.
++2. The request reaches a route in `backend/app/api/routes/`. `CurrentUser` and `SessionDep` come from `backend/app/api/deps.py`, which decodes the JWT and loads the user.
++3. The route reads or writes through `backend/app/crud.py` or, in the older routes, directly through the SQLModel session (gap G1).
++4. Tables are the SQLModel classes in `backend/app/models.py`. Schema changes go through Alembic (`backend/app/alembic/versions/`).
++5. The route returns a `*Public` model.
 +
-+Critical flows have their own docs: [login session](../flows/login-session.md), [password recovery](../flows/password-recovery.md).
++Critical flows have their own docs in `docs/flows/`: [login-session](../flows/login-session.md) and [password-recovery](../flows/password-recovery.md).
 +
 +## Where things live
 +
 +| What | Path | Use it for |
 +|---|---|---|
-+| `SessionDep`, `CurrentUser`, `get_current_active_superuser` | `backend/app/api/deps.py` | Database session and authentication or superuser checks in any route |
-+| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item persistence; `update_user` hashes a new password |
-+| `get_password_hash`, `verify_password`, `create_access_token` | `backend/app/core/security.py` | All password and token work |
-+| `settings` | `backend/app/core/config.py` | Typed settings; the only place env vars are read |
-+| `engine`, `init_db` | `backend/app/core/db.py` | Database engine and first-superuser seeding |
-+| `*Create`, `*Update`, `*Public`, `Message`, `Token` | `backend/app/models.py` | Table models and request and response schemas |
-+| `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | Email sending and the password reset token |
-+| `client`, `superuser_token_headers`, `normal_user_token_headers` | `backend/tests/conftest.py` | API test fixtures |
-+| `create_random_user`, `create_random_item`, `user_authentication_headers` | `backend/tests/utils/` | Test data |
-+| `useAuth`, `isLoggedIn` | `frontend/src/hooks/useAuth.ts` | Login, logout, signup and the current user |
-+| `useCustomToast`, `handleError` | `frontend/src/hooks/useCustomToast.ts`, `frontend/src/utils.ts` | Toasts and API error display |
-+| `DataTable` | `frontend/src/components/Common/DataTable.tsx` | Tables for items and users |
-+| `components/ui/*` | `frontend/src/components/ui/` | Design-system primitives; reuse before adding one |
-+| generated SDK | `frontend/src/client/` | Every API call; never edit, regenerate it |
++| `SessionDep`, `CurrentUser`, `TokenDep` | `backend/app/api/deps.py` | Any route that needs a DB session or the logged-in user |
++| `get_current_active_superuser` | `backend/app/api/deps.py` | Routes only superusers may call (as `dependencies=[Depends(...)]`) |
++| `crud.get_user_by_email`, `create_user`, `update_user`, `authenticate`, `create_item` | `backend/app/crud.py` | User and item reads and writes. New queries go here, not in routes |
++| `create_access_token`, `verify_password`, `get_password_hash` | `backend/app/core/security.py` | JWT creation and password hashing. Never hash or sign elsewhere |
++| `settings` | `backend/app/core/config.py` | The one typed config object. Don't read `os.environ` |
++| `engine`, `init_db` | `backend/app/core/db.py` | Engine creation and the first superuser |
++| `Message`, `UserPublic`, `ItemPublic`, `*Public` and `*Create` / `*Update` models | `backend/app/models.py` | Request and response shapes |
++| `send_email`, `generate_*_email`, `generate_password_reset_token`, `verify_password_reset_token` | `backend/app/utils.py` | Email sending and reset tokens |
++| `get_datetime_utc` | `backend/app/models.py` | Timezone-aware timestamps on models |
++| `create_random_user`, `user_authentication_headers`, `random_email` | `backend/tests/utils/` | Test data |
++| `client`, `superuser_token_headers`, `normal_user_token_headers`, `db` | `backend/tests/conftest.py` | Backend test fixtures |
++| `useAuth` | `frontend/src/hooks/useAuth.ts` | Login state, login and logout |
++| `useCustomToast` | `frontend/src/hooks/useCustomToast.ts` | Success and error toasts |
++| `components/ui/*` | `frontend/src/components/ui/` | shadcn/ui primitives: reuse them, don't write new buttons or dialogs |
++| `DataTable` | `frontend/src/components/Common/DataTable.tsx` | Tables with pagination |
++| `frontend/src/client/` | generated | API calls and types. Regenerate, never edit |
++| `frontend/tests/utils/*` | `frontend/tests/utils/` | Playwright helpers (users, mailpit, random data) |
 diff --git a/docs/architecture/security.md b/docs/architecture/security.md
 new file mode 100644
-index 0000000..0a7e85b
+index 0000000..11a7dde
 --- /dev/null
 +++ b/docs/architecture/security.md
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,37 @@
 +# Security
-+
-+See also [development.md](../../development.md) and [deployment.md](../../deployment.md) for how secrets are set per environment. The repo has no `SECURITY.md`.
 +
 +## Trust boundaries
 +
 +| Boundary | Where it enters | Validated in |
 +|---|---|---|
-+| HTTP requests | `backend/app/api/routes/*` | Pydantic and SQLModel schemas in `backend/app/models.py` |
-+| Bearer JWT | `Authorization` header | `backend/app/api/deps.py:get_current_user` |
-+| Password-reset token | body of `POST /reset-password/` | `backend/app/utils.py:verify_password_reset_token` |
-+| Login form | `POST /login/access-token` | `crud.authenticate` |
-+| Browser to API | the SPA, CORS origins | `backend/app/main.py` (`CORSMiddleware`, `settings.FRONTEND_HOST`) |
++| HTTP requests from the browser or any client | `backend/app/api/routes/*.py` | Pydantic and SQLModel models in `backend/app/models.py` |
++| Bearer token (JWT) | `Authorization` header | `backend/app/api/deps.py:get_current_user` |
++| Password reset token | `POST /reset-password/` body | `backend/app/utils.py:verify_password_reset_token` |
++| Login form (email and password) | `POST /login/access-token` | `backend/app/crud.py:authenticate` |
++| Email recipient and content | `backend/app/utils.py:send_email` | Server-built templates only |
 +
 +## Secrets
 +
-+- Stored in: environment variables, loaded from the root `.env` (and CI or deploy variables).
-+- Loaded by: `backend/app/core/config.py` (`settings`). Other code receives values, not the loader.
-+- The values in `.env` and `frontend/.env` are tracked template placeholders (`changethis`); `core/config.py` rejects the value `changethis` for the secret settings (it warns when `FASTAPI_ENV=development` and raises otherwise). Real values never go in the repo.
-+- Never logged, printed or sent in error reports: passwords, JWTs, reset tokens, `SECRET_KEY`, `POSTGRES_PASSWORD`, `FIRST_SUPERUSER_PASSWORD`, SMTP credentials, the Sentry DSN.
-+- Agents never read or change: `/.env`, `/frontend/.env`, and any production credentials (denied in `.claude/settings.json`).
++- Stored in: environment variables, read from the repo-root `.env` by `docker compose` and by `backend/app/core/config.py`. Production values come from the deploy environment, never from the repo.
++- Loaded by: `backend/app/core/config.py` (`settings`). Other code receives values from `settings`, not the loader.
++- Placeholder values: `.env` and `frontend/.env` are tracked in git and hold only the placeholder `changethis` and local defaults. `settings` rejects `changethis` in `SECRET_KEY`, the `DATABASE_URL` password and `FIRST_SUPERUSER_PASSWORD` unless `FASTAPI_ENV=development`, where it only warns. A real secret never goes into these files.
++- Never logged, printed or sent in error reports: passwords, JWTs, password reset tokens, `SECRET_KEY`, SMTP credentials and the Sentry DSN.
++- Agents never read or change: `.env` and `frontend/.env` (deny rules in `.claude/settings.json`), and any production credentials.
 +
 +## Who may do what
 +
-+- Identity comes from a signed HS256 JWT (`sub` = user id, `exp` set) created in `core/security.py` and checked in `api/deps.py`.
-+- Permissions are checked in `api/deps.py` (`get_current_active_superuser`) and inline in handlers (ownership of items, "own user or superuser" for `GET /users/{id}`).
-+- Roles: normal user (`is_active`), superuser (`is_superuser`). Superusers can read and edit all users and items; they can't delete themselves.
++- Identity comes from: a JWT signed with `SECRET_KEY` (HS256), created in `backend/app/core/security.py:create_access_token`, checked in `backend/app/api/deps.py:get_current_user`.
++- Permissions are checked in: `deps.get_current_active_superuser` for superuser-only routes, and inline ownership checks in `routes/items.py` (`owner_id != current_user.id`). Never in the frontend alone.
++- Roles:
++  - **user:** reads and changes own profile, password and items.
++  - **superuser:** `is_superuser`. Manages all users and items. Can't delete themselves.
++  - **inactive user:** `is_active=False`. Can't log in or use a token.
 +
 +## Rules
 +
-+- Every route that returns user-owned data checks the owner or `is_superuser`, or scopes the query by owner.
-+- Login and password recovery responses don't reveal whether an email exists (`crud.authenticate` verifies a dummy hash for unknown users).
-+- Passwords are only hashed and verified through `core/security.py`.
-+- Tokens are verified with a pinned algorithm (`ALGORITHM`); secrets come from `settings`, never literals.
-+- Changes to `core/security.py`, `api/deps.py`, `api/routes/login.py` and the Alembic folder go through the area reviewers.
++- Every route that takes an id from the caller checks that the caller owns the resource or is a superuser.
++- Password hashing goes through `core.security` (argon2, bcrypt as fallback, with re-hash on login). Never hash elsewhere.
++- Login and password recovery responses don't reveal whether an email exists. `crud.authenticate` runs a dummy hash when the user is missing.
++- JWT decoding pins `algorithms=[security.ALGORITHM]`. Never take the algorithm from the token.
++- Tokens come from `create_access_token` with an expiry. Don't create tokens elsewhere.
++- Frontend checks are for UX only. The backend decides.
 diff --git a/docs/architecture/testing.md b/docs/architecture/testing.md
 new file mode 100644
-index 0000000..0cbea21
+index 0000000..249f391
 --- /dev/null
 +++ b/docs/architecture/testing.md
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,34 @@
 +# Testing
 +
 +## Running tests
 +
-+- Backend, all: `cd backend && bash scripts/test.sh` (needs a running PostgreSQL; runs `coverage run -m pytest tests/`).
-+- Backend, one file or test: `cd backend && uv run pytest tests/api/routes/test_items.py -k <name>`.
-+- Full stack in Docker: `bash scripts/test.sh` (builds the compose stack, runs migrations and the backend tests).
-+- Frontend end-to-end: `cd frontend && bunx playwright test` (needs the stack and Mailpit running; `bunx playwright test --ui` for the UI runner).
++- Backend, full stack in Docker: `bash scripts/test.sh` (builds, starts Postgres and the backend, runs `backend/scripts/tests-start.sh`, then tears down).
++- Backend, against a running local Postgres: `cd backend && bash scripts/test.sh` (coverage run of `pytest tests/`).
++- One file or test: `cd backend && uv run pytest tests/api/routes/test_items.py -k <name>`.
++- Frontend end to end: `cd frontend && bunx playwright test`. It needs the whole stack running (`docker compose watch`) and mailpit for the email flows.
 +
 +## What to test where
 +
 +| Kind | Path | Covers | Uses |
 +|---|---|---|---|
-+| API | `backend/tests/api/routes/` | One file per router: status codes, permissions, payloads | `TestClient` against the real app and database |
-+| crud | `backend/tests/crud/` | Persistence functions | the real database session |
-+| end-to-end | `frontend/tests/*.spec.ts` | Login, signup, items, admin, settings, password reset | the running stack, Mailpit for emails |
++| route tests | `backend/tests/api/routes/` | Each endpoint: status codes, permissions, validation | `TestClient` and a real Postgres |
++| crud tests | `backend/tests/crud/` | Query and password logic | the real `db` session |
++| end-to-end | `frontend/tests/` | Login, signup, items, admin, settings, password reset | Playwright, the real backend and mailpit |
 +
-+- A new rule gets a test next to its kind above.
++- A new rule gets a test next to its kind: a route test for an endpoint, a crud test for a query.
 +- A bug fix starts with a test that fails without the fix.
-+- The permission paths (another user's item returns 403 or 404, a normal user hitting a superuser route) get a test too.
++- Cover the forbidden path for each new route: another user's resource gives 403 or 404.
 +
 +## Fixtures and helpers
 +
-+- `db`, `client`, `superuser_token_headers`, `normal_user_token_headers` (`backend/tests/conftest.py`): session-wide database and module-scoped client and tokens.
-+- `create_random_user`, `authentication_token_from_email` (`backend/tests/utils/user.py`), `create_random_item` (`utils/item.py`), `random_email`, `random_lower_string`, `get_superuser_token_headers` (`utils/utils.py`).
-+- Playwright: `frontend/tests/utils/` (`privateApi.ts`, `mailpit.ts`, `random.ts`, `user.ts`) and `auth.setup.ts`.
++- `db`, `client`, `superuser_token_headers`, `normal_user_token_headers` (`backend/tests/conftest.py`): session-scoped database, test client and logged-in headers.
++- `create_random_user`, `authentication_token_from_email` (`backend/tests/utils/user.py`): users for tests.
++- `create_random_item` (`backend/tests/utils/item.py`): items for tests.
++- `random_email`, `random_lower_string`, `get_superuser_token_headers` (`backend/tests/utils/utils.py`).
++- `frontend/tests/utils/` (`user.ts`, `privateApi.ts`, `mailpit.ts`, `random.ts`): Playwright helpers. `auth.setup.ts` creates the logged-in state.
 +
 +## What not to mock
 +
-+- The project's own database and the FastAPI app: tests use the real ones.
-+- Mock only at the edge the project owns: outgoing email (`send_email`, `emails_enabled`) and third parties such as Sentry.
++- The database: tests use the real Postgres. The `db` fixture cleans up users and items at the end of the session.
++- The password hashing and JWT code.
++- Mock only at the edge: outgoing email (`send_email`), where a test needs it.
 diff --git a/docs/conventions/backend-service.md b/docs/conventions/backend-service.md
 new file mode 100644
 index 0000000..37e0886
@@ -1472,52 +1504,40 @@ index 0000000..2522031
 +- Index keys aren't covered by `react-hooks`. `eslint-plugin-react` (`react/no-array-index-key`) and `eslint-plugin-jsx-a11y` declare peer support only up to ESLint 9 (7.37.5, 6.10.2). Add them only on ESLint 9, and only if the project doesn't already have them.
 diff --git a/docs/conventions/sqlmodel.md b/docs/conventions/sqlmodel.md
 new file mode 100644
-index 0000000..f79f4be
+index 0000000..66e1bad
 --- /dev/null
 +++ b/docs/conventions/sqlmodel.md
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,30 @@
 +<!-- housekeeper pack sqlmodel, versions ">=0.0.45 <0.1", checked 2026-12-27 -->
 +## Idioms
 +
-+Builds on `python.md`, `pydantic.md` and `fastapi.md`; their rules are not repeated here. Researched for the locked version 0.0.50 from SQLModel's own docs, release notes and the agent skill it ships (`sqlmodel/.agents/skills/sqlmodel/SKILL.md`, 0.0.50).
++Builds on `python.md`, `pydantic.md` and `fastapi.md`; their rules are not repeated here.
 +
-+- Import from `sqlmodel` (`Field`, `Relationship`, `Session`, `SQLModel`, `select`, `col`), not from SQLAlchemy's declarative API (`declarative_base`, `Mapped`, `mapped_column`, `sessionmaker`). Drop to `Field(sa_type=...)` or `sa_column_kwargs` only for a column the normal parameters can't express. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Split models: a `*Base(SQLModel)` with the shared fields, one `table=True` model inheriting it, `*Create` for input, `*Public` (with a required `id`) for output, and a separate all-optional `*Update`. Inherit only from data models, never from another table model. ([multiple models tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
-+- Build a table row from input with `Table.model_validate(data, update={...})`; `.model_validate()` replaced `.from_orm()` and `.model_dump()` replaced `.dict()` in 0.0.14. ([multiple models tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
-+- Partial update: `data = update_in.model_dump(exclude_unset=True)`, then `db_obj.sqlmodel_update(data)`, `session.add`, `commit`, `refresh`. `exclude_unset` keeps fields the client didn't send, and an explicit `null` still clears a field. `sqlmodel_update` exists since 0.0.16. ([update tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
-+- Query with `session.exec(select(...))`, not `session.execute(...)` or `session.query(...)`. `exec` returns model rows directly, so don't add `.scalars()`. Use `session.get(Model, pk)` for primary-key lookups, and `.all()`, `.first()`, `.one()` or `.one_or_none()` on the result. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Wrap columns in `col(Model.field)` when a type checker rejects `.desc()`, `.in_()` or `.is_()` on a model attribute. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- One session per request: a dependency that does `with Session(engine) as session: yield session`, typed `Annotated[Session, Depends(get_session)]`. The dependency doesn't commit; the code that changes data does. ([session dependency tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/session-with-dependency/))
-+- After `commit()`, call `session.refresh(obj)` when the response needs database defaults or generated ids. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Relationships: `Relationship(back_populates=...)` on both sides; many-to-many through a `link_model`. A link table with extra fields is a full table model with a relationship to each side. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Cascades: pair `Relationship(cascade_delete=True)` with `Field(foreign_key=..., ondelete="CASCADE")`. `ondelete="SET NULL"` needs a nullable foreign key. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Keep related table models in one module so relationship annotations resolve. If they must be split, use `TYPE_CHECKING` imports with string annotations. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
++- Only the database model has `table=True`. Create, Public and Update models are plain `SQLModel` classes. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++- Put shared fields in a `XBase(SQLModel)` and inherit from it. Inherit from data models, not from table models. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++- The Update model is its own class with every field `X | None = None`. It can't inherit from the base, which has required fields. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Apply a partial update with `model_dump(exclude_unset=True)`, then `db_obj.sqlmodel_update(data)`. Fields the client left out stay untouched, and an explicit `null` is applied. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Run queries with `session.exec(select(...))`, the form the tutorial uses. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Build the response from the model with `model_validate()`. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
 +
 +## LLM anti-patterns
 +
-+- Datetimes: from 0.0.45 a `datetime` field maps to `UTCDateTime`: aware values are stored as UTC and read back aware, and a naive value in a statement raises. Don't add `sa_type=DateTime(timezone=True)` just to get time zones; it bypasses the UTC handling. Use `datetime.now(UTC)`, never `datetime.now()` or `datetime.utcnow()`. Use `NaiveDatetime` only for deliberately naive storage. Changing a model doesn't change existing columns. ([release notes 0.0.45](https://sqlmodel.tiangolo.com/release-notes/), [sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- `Table(**data)` and `Table.model_validate` differ: constructing a table model directly skips Pydantic validation. Validate input with the `*Create` schema or `model_validate` first. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Using the deprecated `Field(min_items=..., max_items=...)`; the replacement is Pydantic's `min_length` and `max_length`. ([release notes 0.0.41](https://sqlmodel.tiangolo.com/release-notes/))
-+- Adding a second package `sqlmodel-slim`, or guarding code for Pydantic v1, Python 3.9 or Python 3.10: all are dropped. Depend on `sqlmodel` alone, with Pydantic v2 and Python 3.11+. ([release notes 0.0.31, 0.0.36, 0.0.50](https://sqlmodel.tiangolo.com/release-notes/))
-+- Putting request-only or response-only fields (a plain `password`, a computed field) on the `table=True` model instead of a separate data model. ([multiple models tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
-+- Building the update model by making every field of the create model optional with inheritance; the update model is declared separately, since base fields can't all be made optional. ([multiple models tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
-+- Calling `SQLModel.metadata.create_all(engine)` before every table model is imported, or as a replacement for the migration tool in a project that has one. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
++- `Hero.from_orm(...)` and `hero.dict(...)`: deprecated since 0.0.14. Use `model_validate()` and `model_dump()`. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/), [update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- Setting each field by hand with `setattr()` in an update route: `sqlmodel_update()` exists since 0.0.16. ([update](https://sqlmodel.tiangolo.com/tutorial/fastapi/update/))
++- `Field(min_items=..., max_items=...)`: deprecated in 0.0.41. Use the Pydantic v2 length constraints. ([release notes 0.0.41](https://sqlmodel.tiangolo.com/release-notes/))
++- Naive `datetime` values written to a `datetime` column: since 0.0.45 the column type is `UTCDateTime`, and naive parameters raise. Pass timezone-aware values, or opt out with `NaiveDatetime` or `Field(sa_type=DateTime(timezone=False))`. ([release notes 0.0.45](https://sqlmodel.tiangolo.com/release-notes/))
++- Returning the table model from a route that has a Public model: the response leaks columns such as `hashed_password`. Declare `response_model` with the Public model. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
 +
 +## When not to
 +
-+- Don't add a `Relationship` just to read a foreign key; use the `*_id` column. Add the relationship when code navigates it or cascades through it. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
-+- Don't write a `*Base` class when a model has no sibling input or output model sharing its fields. ([multiple models tutorial](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
-+- Don't reach for `sa_column=Column(...)` or SQLAlchemy events for what `Field(...)` parameters already express. ([sqlmodel skill, 0.0.50](https://sqlmodel.tiangolo.com/))
++- Don't add a `table=True` model for a request or response shape that never touches the database. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
++- Don't split Create, Public and Update into separate classes when an endpoint takes and returns exactly the base fields. ([multiple models](https://sqlmodel.tiangolo.com/tutorial/fastapi/multiple-models/))
 +
 +## Checks
 +
-+SQLModel has no linter of its own. The project's own checks cover it: `mypy` (strict) and `ty` catch wrong `select` and `exec` usage, and `ruff` with `UP` catches outdated typing. Nothing is added.
-+
-+```yaml
-+# no new hook: mypy, ty and ruff already run on backend/app
-+```
-+
-+**Existing violations:** none to baseline; the project's existing checks pass today.
++- No SQLModel-specific lint tool exists. The project's `mypy` strict run and `ty check` cover the typing. ([release notes](https://sqlmodel.tiangolo.com/release-notes/))
++- Pre-commit entries: the existing `local-mypy` and `local-ty` hooks. No new hook.
++- **Existing violations:** none added, so no baseline.
 diff --git a/docs/conventions/typescript.md b/docs/conventions/typescript.md
 new file mode 100644
 index 0000000..4a23ff7
@@ -1632,95 +1652,100 @@ index 0000000..4a23ff7
 +- To enforce component boundaries with lint, see the domain pack's Structure section, and its Enforcing the structure section where it has one.
 diff --git a/docs/flows/login-session.md b/docs/flows/login-session.md
 new file mode 100644
-index 0000000..af289a2
+index 0000000..bb6955e
 --- /dev/null
 +++ b/docs/flows/login-session.md
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,44 @@
 +# Flow: login session
 +
-+A user exchanges email and password for a JWT access token, and the token authorises each later API call until it expires. It starts at `POST /login/access-token` and ends when the token expires or the browser drops it.
++A user logs in with email and password and receives a JWT access token. Every later request sends it as a bearer token. The flow starts at `POST /login/access-token` and ends when the token expires or the user is deactivated or deleted.
 +
-+Code: `backend/app/api/routes/login.py`, `backend/app/api/deps.py`, `backend/app/core/security.py`, `backend/app/crud.py:authenticate`, `frontend/src/hooks/useAuth.ts`. Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `backend/app/api/routes/login.py`, `backend/app/api/deps.py`, `backend/app/core/security.py`, `backend/app/crud.py:authenticate`. Area: `auth`. Reviewer: `auth-reviewer`.
 +
 +## States and transitions
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| anonymous | authenticated (token issued) | correct email and password for an active user | `login.py:login_access_token`, `crud.authenticate` |
-+| anonymous | anonymous | wrong credentials or inactive user (400) | `login.py` |
-+| authenticated | authenticated | request with a valid bearer token | `deps.py:get_current_user` |
-+| authenticated | anonymous | token expires, or the SPA removes it on logout | `core/security.py` (`exp`), `useAuth.ts:logout` |
-+| authenticated | rejected | bad or expired token (403), unknown user (404), inactive user (400) | `deps.py` |
++| anonymous | token issued | `POST /login/access-token` with a valid email, password and an active user | `login.py:login_access_token`, `crud.py:authenticate` |
++| anonymous | rejected (400) | unknown email, wrong password, or inactive user | `login.py`, `crud.py:authenticate` |
++| token issued | authenticated request | request with `Authorization: Bearer <token>` that decodes, has a valid `sub`, and names an existing active user | `deps.py:get_current_user` |
++| token issued | rejected (403) | token that is invalid, expired or has a bad payload | `deps.py:get_current_user` |
++| token issued | rejected (404 or 400) | user was deleted (404) or deactivated (400) after the token was issued | `deps.py:get_current_user` |
++| authenticated request | superuser request | route depends on `get_current_active_superuser` and `is_superuser` is true | `deps.py` |
++| authenticated request | rejected (403) | route needs a superuser and the user isn't one | `deps.py` |
++| token issued | expired | `ACCESS_TOKEN_EXPIRE_MINUTES` pass (8 days) | `security.py:create_access_token` |
 +
-+Terminal states: expired or discarded token.
++Terminal states: expired token, deleted user. There is no refresh token and no logout on the server: a token stays valid until it expires.
 +
 +## Invariants
 +
-+- The password is verified through `verify_password`; an unknown email still runs a hash verification against `DUMMY_HASH`, so timing doesn't reveal accounts.
-+- A token is only created by `create_access_token`, with `exp` set, signed with `settings.SECRET_KEY` and `ALGORITHM`; `get_current_user` decodes with `algorithms=[security.ALGORITHM]`, never from the token header.
-+- Every protected route depends on `CurrentUser`; superuser-only routes depend on `get_current_active_superuser`.
-+- An inactive user never gets a token and is rejected on every request.
-+- When the hash parameters change, `authenticate` stores the new hash on a successful login.
-+- There is no server-side logout or revocation: logout is the browser dropping the token.
++- Tokens are created only by `security.create_access_token`, with an `exp` and `sub` (the user id).
++- Token verification pins `algorithms=[security.ALGORITHM]` and never reads the algorithm from the token.
++- `authenticate` takes the same time whether or not the email exists: it verifies against `DUMMY_HASH` when the user is missing.
++- Wrong password and unknown email give the same 400 message.
++- An inactive user never gets a token, and an existing token stops working once `is_active` is false.
++- If the stored hash needs updating (`verify_and_update`), `authenticate` saves the new hash.
++- Every protected route depends on `CurrentUser` or `get_current_active_superuser`.
 +
 +## Idempotency and retries
 +
-+- Logging in repeatedly is safe: each call issues a new independent token.
-+- Retried by: the user. There is no rate limiting in the app.
-+- On failure halfway: nothing is stored except a possible re-hash in `authenticate`.
++- Steps that can run twice: login. Each call issues a new token and invalidates nothing.
++- Retried by: the user or the frontend. There is no rate limit in the backend.
++- On failure halfway: login writes only when the hash is upgraded, and that is one commit.
 +
 +## Money and time rules
 +
-+- Time: tokens expire `ACCESS_TOKEN_EXPIRE_MINUTES` after issue, in UTC.
++- Time: token expiry uses `datetime.now(UTC)` plus `ACCESS_TOKEN_EXPIRE_MINUTES`.
 +
 +## External systems
 +
-+- None; the SPA keeps the token in `localStorage`.
++- None. The frontend stores the token and sends it on each call (`frontend/src/hooks/useAuth.ts`).
 diff --git a/docs/flows/password-recovery.md b/docs/flows/password-recovery.md
 new file mode 100644
-index 0000000..ab11c66
+index 0000000..40362a1
 --- /dev/null
 +++ b/docs/flows/password-recovery.md
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,40 @@
 +# Flow: password recovery
 +
-+A user who forgot their password asks for an email with a time-limited link, then sets a new password with the token from it. It starts at `POST /password-recovery/{email}` and ends at `POST /reset-password/`.
++A user who forgot their password asks for a reset email, follows the link, and sets a new password. The flow starts at `POST /password-recovery/{email}` and ends at `POST /reset-password/`.
 +
-+Code: `backend/app/api/routes/login.py`, `backend/app/utils.py` (token and email), `backend/app/crud.py:update_user`, `frontend/src/routes/recover-password.tsx`, `frontend/src/routes/reset-password.tsx`. Area: `auth`. Reviewer: `auth-reviewer`.
++Code: `backend/app/api/routes/login.py`, `backend/app/utils.py`, `backend/app/crud.py:update_user`. Area: `auth`. Reviewer: `auth-reviewer`.
 +
 +## States and transitions
 +
 +| From | To | Triggered by | Where |
 +|---|---|---|---|
-+| no request | token emailed | `POST /password-recovery/{email}` for an existing email | `login.py:recover_password` |
-+| no request | no request | the same call for an unknown email (same response, no email) | `login.py:recover_password` |
-+| token emailed | password changed | `POST /reset-password/` with a valid token for an active user | `login.py:reset_password`, `crud.update_user` |
-+| token emailed | rejected (400) | invalid or expired token, unknown or inactive user | `login.py:reset_password` |
++| no request | reset email sent | `POST /password-recovery/{email}` for an existing user | `login.py:recover_password`, `utils.py:generate_password_reset_token` |
++| no request | nothing sent | same call for an unknown email (same response) | `login.py:recover_password` |
++| reset email sent | password changed | `POST /reset-password/` with a valid token and a new password for an active user | `login.py:reset_password`, `crud.py:update_user` |
++| reset email sent | rejected (400) | invalid or expired token, unknown user, or inactive user | `login.py:reset_password`, `utils.py:verify_password_reset_token` |
++| no request | reset email content shown | `POST /password-recovery-html-content/{email}` by a superuser | `login.py:recover_password_html_content` |
 +
 +Terminal states: password changed, rejected.
 +
 +## Invariants
 +
-+- The response to `recover_password` is the same whether or not the email exists.
-+- A reset token is created by `generate_password_reset_token` and verified by `verify_password_reset_token`; it carries the email and an expiry (`EMAIL_RESET_TOKEN_EXPIRE_HOURS`), signed with `settings.SECRET_KEY`.
-+- A bad token and an unknown user give the same `400 Invalid token`.
-+- The new password is hashed in `crud.update_user`; it is never stored or logged in clear.
-+- `password-recovery-html-content` is superuser-only.
++- `recover_password` returns the same message whether or not the email exists, so it can't be used to list accounts.
++- The reset token is a JWT signed with `SECRET_KEY`, holds the email and an expiry (`EMAIL_RESET_TOKEN_EXPIRE_HOURS`), and is checked with the pinned algorithm.
++- An unknown user and a bad token give the same error ("Invalid token").
++- The new password is hashed by `crud.update_user` through `get_password_hash`. A reset never stores plaintext.
++- The HTML-content route is superuser only.
++- A reset token isn't single-use: it stays valid until it expires, even after the password changed.
 +
 +## Idempotency and retries
 +
-+- Requesting recovery can be repeated; each call sends another email and token.
-+- The token is not single-use: it stays valid until it expires (the password change doesn't revoke it). Treat this as a known weakness when changing the flow.
++- Steps that can run twice: requesting a reset (sends another email) and using a token (sets the same or a new password until it expires).
 +- Retried by: the user.
-+- On failure halfway: no state change except a sent email.
++- On failure halfway: the email send is outside the database write, so a failed send leaves no state to recover.
 +
 +## Money and time rules
 +
-+- Time: token expiry in hours from `settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS`, UTC.
++- Time: expiry is `EMAIL_RESET_TOKEN_EXPIRE_HOURS` (48) from creation.
 +
 +## External systems
 +
-+- SMTP server (Mailpit in development): we send an HTML email through `send_email`; nothing is received back.
++- SMTP server: we send the reset email through `utils.send_email`; sending is enabled only when `SMTP_HOST` and `EMAILS_FROM_EMAIL` are set.
 diff --git a/uv.lock b/uv.lock
 index fe2adf1..eb8d488 100644
 --- a/uv.lock

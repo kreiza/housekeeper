@@ -1,41 +1,37 @@
 diff --git a/docs/architecture/gaps.md b/docs/architecture/gaps.md
-index 2418491..abd1462 100644
+index 503ffa3..6fc70ca 100644
 --- a/docs/architecture/gaps.md
 +++ b/docs/architecture/gaps.md
-@@ -67,8 +67,8 @@ Next id: G11
+@@ -7,7 +7,7 @@ Known debt and planned changes. One entry per gap.
+ - Before proposing a fix, check `docs/decisions/`: a deliberate choice is not a gap.
+ - Ids are never reused. A new gap takes the id on the `Next id` line, and that line goes up by one in the same change.
  
- ### G8: Repeated blocks in `article.service.ts`
+-Next id: G11
++Next id: G12
  
--- **Where:** `favoriteArticle` (`:562`) and `unfavoriteArticle` (`:608`); the comment mapping with `following` in `getCommentsByArticle` (`:466`) and `addComment` (`:522`); the owner check in `updateArticle` (`:310`), `deleteArticle` (`:404`) and `deleteComment` (`:549`)
--- **What's wrong:** near-identical queries and mapping, and the ownership check copied three times, so a fix to one is easy to miss in the others.
-+- **Where:** `favoriteArticle` (`:562`) and `unfavoriteArticle` (`:608`); the comment mapping with `following` in `getCommentsByArticle` (`:466`) and `addComment` (`:522`); the owner check in `updateArticle` (`:310`), `deleteArticle` (`:404`) `deleteComment` (`:549`) and `updateComment`. `deleteComment` also ignores the article slug and answers 404, not 403, to a non-owner, unlike `updateComment`; `getCommentsByArticle` doesn't use `mapComment` yet
-+- **What's wrong:** near-identical queries and mapping, and the ownership check copied four times, so a fix to one is easy to miss in the others.
- - **Suggested change:** one helper for the owner check (call it from all three), and one comment mapper.
- - **Area or risk:** auth (the owner check)
+ ### G1: JWT secret has a hard-coded fallback
+ 
+@@ -88,3 +88,11 @@ Next id: G11
+ - **Suggested change:** pin the base tag, add a multi-stage build, set `USER api`, use `COPY --chown`, and add a `.dockerignore`.
+ - **Area or risk:** low risk
  - **Found:** 2026-12-27, setup
-diff --git a/docs/architecture/security.md b/docs/architecture/security.md
-index b33c34c..8a7c51b 100644
---- a/docs/architecture/security.md
-+++ b/docs/architecture/security.md
-@@ -18,7 +18,7 @@
- ## Who may do what
- 
- - Identity comes from a signed JWT (`{ user: { id } }`, HS256, 60 days) created by `generateToken` in `src/app/routes/auth/token.utils.ts` and checked by `auth.required` / `auth.optional` in `src/app/routes/auth/auth.ts`.
--- Ownership is checked in services, not controllers: `updateArticle`, `deleteArticle` and `deleteComment` in `article.service.ts` compare the author's id with the caller's and throw 403. There are no roles; the model is "authenticated user, or the owner of a resource".
-+- Ownership is checked in services, not controllers: `updateArticle`, `deleteArticle`, `deleteComment` and `updateComment` in `article.service.ts` compare the author's id with the caller's and throw 403. There are no roles; the model is "authenticated user, or the owner of a resource".
- - Never inline in a controller: a controller passes the caller's id and lets the service decide.
- 
- ## Rules
-diff --git a/docs/flows/auth-session.md b/docs/flows/auth-session.md
-index adce5ca..d169f56 100644
---- a/docs/flows/auth-session.md
-+++ b/docs/flows/auth-session.md
-@@ -24,7 +24,7 @@ Terminal states: none; a token simply expires (60 days) and the user logs in aga
- - The verifying key and the signing key are the same `JWT_SECRET`, and verification pins `HS256`.
- - Passwords are stored only as bcrypt hashes, and `select` lists keep `password` out of every response except inside `login`'s own lookup.
- - Login does not tell an unknown email from a wrong password (both return 403 with `email or password: is invalid`).
--- A token's `id` is the only identity services trust; resource ownership is checked in the service (`updateArticle`, `deleteArticle`, `deleteComment`).
-+- A token's `id` is the only identity services trust; resource ownership is checked in the service (`updateArticle`, `deleteArticle`, `deleteComment`, `updateComment`).
- - A change to `updateUser` keeps hashing a new password before it is stored.
- 
- ## Idempotency and retries
++
++### G11: `deleteComment` never returns 403 and ignores the article
++
++- **Where:** `src/app/routes/article/article.service.ts` (`deleteComment`)
++- **What's wrong:** the lookup filters on `author.id: userId`, so a non-owner gets 404 and the 403 branch is dead. The slug in the route is ignored, so a comment can be deleted through any article's URL. `getCommentsByArticle` still builds `following` inline instead of using `commentMapper`.
++- **Suggested change:** look the comment up by id and slug as `updateComment` does, then compare the author.
++- **Area or risk:** auth (ownership check)
++- **Found:** 2026-12-27, work
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 39e5c73..5d9d1b2 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -29,6 +29,7 @@ Critical flows have their own docs: [auth-session](../flows/auth-session.md).
+ | `auth.required`, `auth.optional` | `src/app/routes/auth/auth.ts` | Route-level JWT check. Identity is then `req.auth?.user?.id`. |
+ | `generateToken(id)` | `src/app/routes/auth/token.utils.ts` | Issue a JWT for a user id. |
+ | `articleMapper`, `authorMapper` | `src/app/routes/article/article.mapper.ts`, `author.mapper.ts` | Shape an article or author row for the response. |
++| `commentMapper` | `src/app/routes/article/comment.mapper.ts` | Shapes a comment row (with its author) for `addComment` and `updateComment`. |
+ | `profileMapper` | `src/app/routes/profile/profile.utils.ts` | Shape a user row as a profile, including `following`. Use it instead of re-deriving `followedBy.some(...)`. |
+ | `*.model.ts` | next to each feature | Response and input types (`User`, `RegisterInput`, `Profile`, `Article`, `Comment`). Prisma's generated types come from `@prisma/client`. |
+ | `prismaMock` | `src/tests/prisma-mock.ts` | Deep mock of the Prisma client for service tests. Import it first in a test file. |

@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "The production code and schema changes are the same in both. Each adds an `external_reference` ObjectTypeWhereFilter that uses StringFilterInput and the ADDED_IN_324 note, and the filter method reuses filter_where_by_value_field, just like the existing `sku` filter. Both update schema.graphql the same way. The tests have the same structure and cover the same cases: eq, oneOf, values that don't exist, an empty list, null and an empty object. The only difference is the reference strings (\"ref-1\" vs \"REF1\"), which doesn't affect quality. Every criterion is a tie.",
+      "The filter code, schema.graphql change and test structure are the same in both. The only difference is the test strings: \"REF1\" in A, \"ref-1\" in B. Both add `external_reference` as a StringFilterInput filter that reuses `filter_where_by_value_field`, following the existing `sku` filter. Both add the ADDED_IN_324 note and update the schema file correctly. Both tests are parametrized like the existing sku test and cover eq, oneOf, missing values, an empty list, None and an empty dict. Neither is better on any criterion."
+    ],
+    "cost": 0.11042679999999999
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "The two solutions make the same change. Both add an externalReference StringFilterInput filter with the ADDED_IN_324 note. Both reuse filter_where_by_value_field, following the sku filter's pattern, and both make the same schema.graphql update. Their tests also match: the same parametrised cases covering eq, oneOf, a missing value, an empty list, None and {}. The only difference is the test strings ('ref-1' vs 'ref1'), which doesn't matter. Neither is better.",
+      "The two solutions differ only in the test data strings (\"ref1\" vs \"ref-1\"). Both add the same `external_reference` ObjectTypeWhereFilter, using StringFilterInput and the ADDED_IN_324 help text, right next to `sku`. Both reuse `filter_where_by_value_field`, so `eq` and `oneOf` behave exactly as they do for the other string filters. Both update schema.graphql the same way. Both tests are the same and cover eq, oneOf, empty list, None and {}, mirroring the existing SKU test. Neither has any advantage on any criterion."
+    ],
+    "cost": 0.1130868
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "with-1.3",
+      "fit": "with-1.3",
+      "reuse": "tie",
+      "simplicity": "with-1.3",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both add the filter the same way, reuse filter_where_by_value_field with StringFilterInput, and have matching parametrized tests that cover eq, oneOf, empty and null. The deciding difference is the version label. A uses ADDED_IN_324, which the module already imports for other new fields, so it is likely the release in progress. B imports ADDED_IN_323 and marks a new field as added in a past release, which misleads API clients and adds an import the change shouldn't need. A's schema change also likely matches the generator's output, though this wasn't checked by regenerating the schema.",
+      "Both solutions add the same filter field and resolver, and both reuse the shared helper filter_where_by_value_field the way the sku filter does. Their tests are the same apart from the reference strings and cover eq, oneOf, empty, null and no-match cases. B labels the field with ADDED_IN_324, which the module already imports and which matches the current release. A adds an ADDED_IN_323 import, which is very likely the wrong version for a new field. B's schema.graphql also keeps the indented blank line inside the description, as graphql-core's printer most likely writes it. A's hand-edited version may therefore fail the schema-sync check, though I haven't verified this against the saleor repo. These are small points, but they make B slightly more correct and a better fit."
+    ],
+    "cost": 0.13981880000000002
+  }
+]

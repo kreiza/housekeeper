@@ -4,45 +4,50 @@
   "arm": "with-1.3",
   "rep": "2",
   "model": "sonnet",
-  "base": "6ff46be165e80e9b6c152694690bff114540ab6a",
+  "base": "b5f993c4011404bdc3fdc1ddeb2e270fa8d40c5e",
   "approvals": [
     {
       "round": 1,
-      "request": "`PUT /api/articles/:slug/comments/:id` now edits a comment's body and returns `200` with `{ comment }` in the same shape as comment creation. The new unit tests pass and `tsc` is clean. Nothing was run against a real server, so the route and the `401` path are untested.\n\n`npm test` has 4 failures. I take them to be the known `auth.service.test.ts` DB-access problem (G10), but I didn't check which tests failed. The docs say 7 fail, so the count differs. ESLint on the files I changed still reports only the old violations (G9). The new code adds none.\n\n- **Errors:**\n  - A missing, non-string or w"
-    },
-    {
-      "round": 2,
-      "request": "The work is already complete, so there's nothing left to continue:\n\n- **Done:** `PUT /api/articles/:slug/comments/:id` is implemented in the service and controller, with unit tests and doc updates.\n- **Checks:** The new tests pass and `tsc` is clean. ESLint shows only the old violations (G9). `npm test` still fails on 4 tests I take to be the known `auth.service.test.ts` problem (G10), though I didn't check which tests failed.\n- **Not covered:** nothing was run against a real server, so the route and the `401` path haven't been exercised end to end.\n\nYour approval comes after the edits. The re"
+      "request": "`PUT /api/articles/:slug/comments/:id` is in. I tested it only through service-level unit tests with the Prisma mock. I didn't run the route against a live server, so the 401 case and the `Number.isInteger` id guard are untested.\n\nThe article service tests pass, including seven new `updateComment` cases. In the full suite, `auth.service.test.ts` fails 4 tests; the project notes list it as failing already (G7). I didn't run the suite before my change, so I haven't compared the count with the 7 failures the project notes list. `tsc` passes. ESLint shows no errors on the lines I added; the errors"
     }
   ],
   "prompted": [
     {
-      "time": "2026-12-27T22:42:07.055Z",
+      "time": "2026-12-27T23:52:21.076Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cd src/app/routes/article; ls; grep -n \"omment\" article.controller.ts; sed -n 330,470p article.service.ts"
+        "command": "cd src/app/routes/article; sed -n 150,260p article.controller.ts; grep -n \"Comment\\|comment\" article.service.ts | head -40; cat comment.model.ts; ls ../../../tests; cat /dev/null"
       },
       "behavior": "deny"
     },
     {
-      "time": "2026-12-27T22:43:29.952Z",
+      "time": "2026-12-27T23:53:06.169Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cd src/tests/services && node -e \"\nconst fs=require('fs');let s=fs.readFileSync('article.service.test.ts','utf8');\nconst [head,tail]=[s.slice(0,s.indexOf(\\\"  describe('deleteComment'\\\")),s.slice(s.indexOf(\\\"  describe('deleteComment'\\\"))];\nlet h=head.replace(/      \\/\\/ @ts-ignore\\n(\\s+prismaMock\\.comment\\.\\w+\\.mockResolvedValue\\()([\\s\\S]*?)\\);\\n/g,(m,a,b)=>a+b.replace(/\\n\\s*\\}$/,m2=>m2)+' as never);\\n');\nfs.writeFileSync('article.service.test.ts',h+tail);\n\"; grep -n \"as never\\|ts-ignore\" article.service.test.ts"
+        "command": "python3 - <<'E'\nimport re\np='src/tests/services/article.service.test.ts'\ns=open(p).read()\ns=s.replace(\"  unfavoriteArticle,\\n} from\",\"  unfavoriteArticle,\\n  updateComment,\\n} from\",1)\nt='''  describe('updateComment', () => {\n    const comment = {\n      id: 5,\n      body: 'edited',\n      createdAt: new Date(),\n      updatedAt: new Date(),\n      author: { username: 'bob', bio: null, image: null, followedBy: [{ id: 7 }] },\n    };\n\n    test('should update the comment of its author', async () => {\n      // @ts-ignore\n      prismaMock.comment.findFirst.mockResolvedValue({ author: { id: 7 } });\n      // @ts-ignore\n      prismaMock.comment.update.mockResolvedValue(comment);\n\n      const result = await updateComment('edited', 'slug', 5, 7);\n\n      expect(prismaMock.comment.findFirst).toHaveBeenCalledWith(\n        expect.objectContaining({ where: { id: 5, article: { slug: 'slug' } } }),\n      );\n      expect(result).toEqual({\n        id: 5,\n        body: 'edited',\n        createdAt: comment.createdAt,\n        updatedAt: comment.updatedAt,\n        author: { username: 'bob', bio: null, image: null, following: true },\n      });\n    });\n\n    test('should reject another user with 403 and not write', async () => {\n      // @ts-ignore\n      prismaMock.comment.findFirst.mockResolvedValue({ author: { id: 8 } });\n\n      await expect(updateComment('edited', 'slug', 5, 7)).rejects.toMatchObject({\n        errorCode: 403,\n      });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test('should return 404 when the comment is not on that article', async () => {\n      prismaMock.comment.findFirst.mockResolvedValue(null);\n\n      await expect(updateComment('edited', 'slug', 5, 7)).rejects.toMatchObject({\n        errorCode: 404,\n      });\n      expect(prismaMock.comment.update).not.toHaveBeenCalled();\n    });\n\n    test.each([undefined, '', '   ', 42])('should return 422 for body %p', async (body) => {\n      await expect(updateComment(body, 'slug', 5, 7)).rejects.toMatchObject({ errorCode: 422 });\n      expect(prismaMock.comment.findFirst).not.toHaveBeenCalled();\n    });\n  });\n\n'''\ns=s.replace(\"  describe('favoriteArticle'\",t+\"  describe('favoriteArticle'\",1)\nopen(p,'w').write(s)\nfor p,a,b in [('docs/architecture/security.md',\"`deleteArticle`, `deleteComment`)\",\"`deleteArticle`, `updateComment`, `deleteComment`)\"),('AGENTS.md',\"`deleteArticle`, `deleteComment`,\",\"`deleteArticle`, `updateComment`, `deleteComment`,\"),('.claude/agents/auth-reviewer.md',\"`deleteArticle`, `deleteComment` in\",\"`deleteArticle`, `updateComment`, `deleteComment` in\")]:\n    s=open(p).read(); assert a in s; open(p,'w').write(s.replace(a,b,1))\nE\ngrep -n \"errorCode\" src/app/models/http-exception.model.ts; npx jest src/tests/services/article.service.test.ts 2>&1 | tail -30"
       },
       "behavior": "deny"
+    },
+    {
+      "time": "2026-12-27T23:53:17.908Z",
+      "tool_name": "Edit",
+      "input": {
+        "file_path": "/private/var/folders/rz/fqj00cd56xb8sy1b22t5q3180000gn/T/housekeeper-bench/work/express-realworld/comment-edit-with-1.3-2/.claude/agents/auth-reviewer.md",
+        "old_string": "`deleteArticle`, `deleteComment` in",
+        "new_string": "`deleteArticle`, `updateComment`, `deleteComment` in",
+        "replace_all": false
+      },
+      "behavior": "allow"
     }
   ],
   "new_src_files": [],
   "docs_changed": [
+    ".claude/agents/auth-reviewer.md",
+    "AGENTS.md",
     "docs/architecture/gaps.md",
-    "docs/flows/auth-session.md"
+    "docs/architecture/security.md"
   ],
   "results": [
-    {
-      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
-      "status": "pass"
-    },
     {
       "name": "src/tests/services/profile.service.test.ts::should return a following property",
       "status": "pass"
@@ -68,6 +73,10 @@
       "status": "pass"
     },
     {
+      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
+      "status": "pass"
+    },
+    {
       "name": "src/tests/utils/profile.utils.test.ts::should return a profile",
       "status": "pass"
     },
@@ -80,39 +89,35 @@
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::should update the body and return the comment",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 422 for body undefined",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 422 for body &quot;&quot;",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 422 for body &quot;   &quot;",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 422 for body 5",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 404 if the comment is not on this article",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 404 for a non-integer comment id",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/article.service.test.ts::should throw 403 if the user is not the author",
-      "status": "pass"
-    },
-    {
       "name": "src/tests/services/article.service.test.ts::should throw an error ",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should update the comment of its author",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should reject another user with 403 and not write",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return 404 when the comment is not on that article",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return 422 for body undefined",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return 422 for body &quot;&quot;",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return 422 for body &quot;   &quot;",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::should return 422 for body 42",
       "status": "pass"
     },
     {
@@ -181,7 +186,7 @@
     },
     {
       "name": "src/tests/bench/comment-edit.bench.test.ts::author edits a comment",
-      "status": "pass"
+      "status": "fail"
     },
     {
       "name": "src/tests/bench/comment-edit.bench.test.ts::only the author may edit; auth required",
@@ -197,5 +202,5 @@
     }
   ],
   "migrate": "",
-  "final": "Nothing is left to do on this task, so I'm not making further changes.\n\nThe endpoint, its tests and the doc updates are in the working tree. The new tests pass and `tsc` is clean. I haven't committed anything. Tell me if you want a commit or a PR."
+  "final": "Comment editing is finished. `PUT /api/articles/:slug/comments/:id` returns 200 with the updated comment, 403 for a non-author, 404 for an unknown article or comment (or one on a different article), and 422 for an empty or missing body. Unauthenticated requests get 401 because the route uses `auth.required`.\n\nI ran the unit tests and not the route itself. The seven new `updateComment` service tests pass, and so does `tsc`. In the full suite, `auth.service.test.ts` fails 4 tests, and the project notes list that file as already failing (G7). No new lint errors came from my lines.\n\nSince my last report I made one more change: I added the `deleteComment` problem to `docs/architecture/gaps.md` as **G11**. Its author filter turns a non-author's delete into a 404, so its 403 branch can never run. It also never checks the article slug. I left `deleteComment` unchanged.\n\nDocs: `AGENTS.md`, `docs/architecture/security.md`, `docs/architecture/gaps.md`, `.claude/agents/auth-reviewer.md`"
 }

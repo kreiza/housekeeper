@@ -1,0 +1,12 @@
+diff --git a/docs/architecture/overview.md b/docs/architecture/overview.md
+index 5eb002e..34dfa00 100644
+--- a/docs/architecture/overview.md
++++ b/docs/architecture/overview.md
+@@ -29,6 +29,7 @@ Critical flows: [auth-session](../flows/auth-session.md), [article-ownership](..
+ |---|---|---|
+ | `common.NewError`, `NewErrorMessage`, `NewValidatorError`, `CommonError.MarkInvalidFields` | `common/utils.go` | Every error response, in the RealWorld `errors` shape |
+ | `common.Bind` | `common/utils.go` | Binding a request body without an automatic 400 |
++| `common.ParsePagination` | `common/utils.go` | Validated `limit` (1–100, default 20) and `offset` (≥ 0) for list endpoints; a non-nil result is the 422 body |
+ | `common.Nullable[T]` | `common/nullable.go` | Update fields that distinguish omitted, null and set |
+ | `common.GenToken`, `common.JWTSecret` | `common/utils.go` | Issuing JWTs (sensitive; see auth reviewer) |
+ | `common.GetDB`, `common.Init`, `common.TestDBInit`, `common.TestDBFree` | `common/database.go` | The shared DB handle and test DB lifecycle |

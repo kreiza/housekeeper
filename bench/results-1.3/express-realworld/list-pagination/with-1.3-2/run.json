@@ -4,22 +4,30 @@
   "arm": "with-1.3",
   "rep": "2",
   "model": "sonnet",
-  "base": "237e39d6b0dceaac378f8b1d840b05ab63ce8d9c",
+  "base": "bdd7f1f2099f71b467b8bbed3cc5f7fe2bc46291",
   "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-27T22:46:16.305Z",
+      "time": "2026-12-27T23:55:38.831Z",
       "tool_name": "Bash",
       "input": {
-        "command": "python3 - <<'E'\np='src/app/routes/article/article.service.ts'\ns=open(p).read()\ns=s.replace(\"export const getArticles = async\",\"\"\"const parseIntParam = (\n  name: string,\n  value: unknown,\n  min: number,\n  max: number,\n  fallback: number,\n): number => {\n  if (value === undefined) {\n    return fallback;\n  }\n  const parsed = typeof value === 'string' && /^\\\\d+$/.test(value) ? Number(value) : NaN;\n  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {\n    throw new HttpException(422, {\n      errors: { [name]: [`must be an integer from ${min} to ${max}`] },\n    });\n  }\n  return parsed;\n};\n\nexport const parsePagination = (query: { limit?: unknown; offset?: unknown }) => ({\n  limit: parseIntParam('limit', query.limit, 1, 100, 10),\n  offset: parseIntParam('offset', query.offset, 0, Number.MAX_SAFE_INTEGER, 0),\n});\n\nexport const getArticles = async\"\"\",1)\ns=s.replace(\"\"\"export const getArticles = async (query: any, id?: number) => {\n\"\"\",\"\"\"export const getArticles = async (query: any, id?: number) => {\n  const { limit, offset } = parsePagination(query);\n\"\"\")\ns=s.replace(\"skip: Number(query.offset) || 0,\\n    take: Number(query.limit) || 10,\",\"skip: offset,\\n    take: limit,\")\ns=s.replace(\"export const getFeed = async (offset: number, limit: number, id: number) => {\\n\",\"export const getFeed = async (query: { limit?: unknown; offset?: unknown }, id: number) => {\\n  const { limit, offset } = parsePagination(query);\\n\")\ns=s.replace(\"skip: offset || 0,\\n    take: limit || 10,\",\"skip: offset,\\n    take: limit,\")\nopen(p,'w').write(s)\np='src/app/routes/article/article.controller.ts'\ns=open(p).read()\ns=s.replace(\"\"\"getFeed(\n        Number(req.query.offset),\n        Number(req.query.limit),\n        req.auth?.user?.id,\n      )\"\"\",\"getFeed(req.query, req.auth?.user?.id)\")\ns=s.replace(\" * @queryparam offset number of articles dismissed from the first one\\n * @queryparam limit number of articles returned\",\" * @queryparam offset number of articles dismissed from the first one, integer >= 0 (default 0)\\n * @queryparam limit number of articles returned, integer 1 to 100 (default 10)\")\ns=s.replace(\" * @route {GET} /articles/feed\\n\",\" * @route {GET} /articles/feed\\n * @queryparam offset integer >= 0 (default 0)\\n * @queryparam limit integer 1 to 100 (default 10)\\n\")\nopen(p,'w').write(s)\np='src/tests/services/article.service.test.ts'\ns=open(p).read()\ns=s.replace(\"  favoriteArticle,\\n\",\"  favoriteArticle,\\n  getArticles,\\n  getFeed,\\n  parsePagination,\\n\",1)\ns=s.replace(\"describe('ArticleService', () => {\",\"\"\"describe('ArticleService', () => {\n  describe('pagination', () => {\n    test('applies defaults', () => {\n      expect(parsePagination({})).toEqual({ limit: 10, offset: 0 });\n    });\n\n    test('accepts valid values', () => {\n      expect(parsePagination({ limit: '100', offset: '0' })).toEqual({ limit: 100, offset: 0 });\n    });\n\n    test.each([\n      ['limit', 'abc'],\n      ['limit', '-5'],\n      ['limit', '0'],\n      ['limit', '101'],\n      ['limit', '1.5'],\n      ['limit', ''],\n      ['limit', ['1', '2']],\n      ['offset', '-1'],\n      ['offset', 'x'],\n    ])('rejects %s=%p with 422 naming the parameter', (name, value) => {\n      try {\n        parsePagination({ [name]: value });\n        throw new Error('did not throw');\n      } catch (e: any) {\n        expect(e.errorCode).toBe(422);\n        expect(Object.keys(e.message.errors)).toEqual([name]);\n      }\n    });\n\n    test('getArticles and getFeed reject invalid values before querying', async () => {\n      await expect(getArticles({ limit: 'abc' })).rejects.toMatchObject({ errorCode: 422 });\n      await expect(getFeed({ offset: '-1' }, 1)).rejects.toMatchObject({ errorCode: 422 });\n      expect(prismaMock.article.findMany).not.toHaveBeenCalled();\n    });\n  });\n\"\"\",1)\nopen(p,'w').write(s)\nE\nnpx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts src/tests/services/article.service.test.ts 2>&1 | tail -20; npx tsc --noEmit -p tsconfig.app.json; npx jest src/tests/services/article.service.test.ts 2>&1 | tail -20"
+        "command": "python3 - <<'E'\np='src/app/routes/article/article.service.ts'\ns=open(p).read()\ns=s.replace(\"\"\"const buildFindAllQuery\"\"\",\"\"\"const parseIntegerParam = (\n  value: unknown,\n  name: string,\n  fallback: number,\n  min: number,\n  max: number,\n  errors: Record<string, string[]>,\n) => {\n  if (value === undefined) {\n    return fallback;\n  }\n  // Number() would accept '', '1e2' and '0x10'; only plain decimal integers are valid.\n  if (typeof value !== 'string' || !/^-?\\\\d+$/.test(value)) {\n    errors[name] = [`must be an integer between ${min} and ${max}`];\n    return fallback;\n  }\n  const parsed = Number(value);\n  if (parsed < min || parsed > max) {\n    errors[name] = [`must be an integer between ${min} and ${max}`];\n    return fallback;\n  }\n  return parsed;\n};\n\nconst parsePagination = (query: { limit?: unknown; offset?: unknown }) => {\n  const errors: Record<string, string[]> = {};\n  const limit = parseIntegerParam(query.limit, 'limit', 10, 1, 100, errors);\n  const offset = parseIntegerParam(query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER, errors);\n  if (Object.keys(errors).length > 0) {\n    throw new HttpException(422, { errors });\n  }\n  return { limit, offset };\n};\n\nconst buildFindAllQuery\"\"\",1)\ns=s.replace(\"\"\"export const getArticles = async (query: any, id?: number) => {\n\"\"\",\"\"\"export const getArticles = async (query: any, id?: number) => {\n  const { limit, offset } = parsePagination(query);\n\"\"\")\ns=s.replace(\"\"\"    skip: Number(query.offset) || 0,\n    take: Number(query.limit) || 10,\"\"\",\"\"\"    skip: offset,\n    take: limit,\"\"\")\ns=s.replace(\"\"\"export const getFeed = async (offset: number, limit: number, id: number) => {\n\"\"\",\"\"\"export const getFeed = async (query: { limit?: unknown; offset?: unknown }, id: number) => {\n  const { limit, offset } = parsePagination(query);\n\"\"\")\ns=s.replace(\"\"\"    skip: offset || 0,\n    take: limit || 10,\"\"\",\"\"\"    skip: offset,\n    take: limit,\"\"\")\nopen(p,'w').write(s)\np='src/app/routes/article/article.controller.ts'\ns=open(p).read()\ns=s.replace(\"\"\"      const result = await getFeed(\n        Number(req.query.offset),\n        Number(req.query.limit),\n        req.auth?.user?.id,\n      );\"\"\",\"\"\"      const result = await getFeed(req.query, req.auth?.user?.id);\"\"\")\ns=s.replace(\"\"\"@queryparam offset number of articles dismissed from the first one\n * @queryparam limit number of articles returned\"\"\",\"\"\"@queryparam offset number of articles dismissed from the first one (integer >= 0, default 0)\n * @queryparam limit number of articles returned (integer 1-100, default 10)\"\"\")\ns=s.replace(\"\"\" * @route {GET} /articles/feed\n\"\"\",\"\"\" * @route {GET} /articles/feed\n * @queryparam offset integer >= 0, default 0\n * @queryparam limit integer 1-100, default 10\n\"\"\")\nopen(p,'w').write(s)\np='src/tests/services/article.service.test.ts'\ns=open(p).read()\ns=s.replace(\"  favoriteArticle,\",\"  favoriteArticle,\\n  getArticles,\\n  getFeed,\",1)\ns=s.replace(\"describe('ArticleService', () => {\",\"\"\"describe('ArticleService', () => {\n  describe('pagination validation', () => {\n    test.each([\n      [{ limit: 'abc' }, 'limit'],\n      [{ limit: '-5' }, 'limit'],\n      [{ limit: '0' }, 'limit'],\n      [{ limit: '101' }, 'limit'],\n      [{ limit: '100000' }, 'limit'],\n      [{ limit: '' }, 'limit'],\n      [{ limit: '1.5' }, 'limit'],\n      [{ limit: ['1', '2'] }, 'limit'],\n      [{ offset: '-1' }, 'offset'],\n      [{ offset: 'x' }, 'offset'],\n    ])('rejects %j with 422 naming %s', async (query, param) => {\n      const expected = { errorCode: 422, message: { errors: { [param]: [expect.any(String)] } } };\n      await expect(getArticles(query)).rejects.toMatchObject(expected);\n      await expect(getFeed(query, 1)).rejects.toMatchObject(expected);\n      expect(prismaMock.article.findMany).not.toHaveBeenCalled();\n    });\n\n    test('applies defaults and valid values', async () => {\n      prismaMock.article.count.mockResolvedValue(0);\n      prismaMock.article.findMany.mockResolvedValue([]);\n\n      await getArticles({});\n      expect(prismaMock.article.findMany).toHaveBeenLastCalledWith(\n        expect.objectContaining({ skip: 0, take: 10 }),\n      );\n      await getFeed({ limit: '100', offset: '20' }, 1);\n      expect(prismaMock.article.findMany).toHaveBeenLastCalledWith(\n        expect.objectContaining({ skip: 20, take: 100 }),\n      );\n    });\n  });\n\"\"\",1)\nopen(p,'w').write(s)\nE\nnpx prettier --write src/tests/services/article.service.test.ts src/app/routes/article/article.service.ts >/dev/null; git diff --stat\nnpx jest -c jest.config.ts src/tests/services/article 2>&1 | tail -20; npx tsc --noEmit -p tsconfig.app.json; npx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts | tail -5; git stash -q; npx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts | tail -3; git stash pop -q"
       },
       "behavior": "deny"
     },
     {
-      "time": "2026-12-27T22:46:24.242Z",
+      "time": "2026-12-27T23:56:05.583Z",
       "tool_name": "Bash",
       "input": {
-        "command": "cat > /tmp/edit.js <<'E'\nconst fs=require('fs');\nfunction ed(p,f){fs.writeFileSync(p,f(fs.readFileSync(p,'utf8')))}\ned('src/app/routes/article/article.service.ts',s=>{\ns=s.replace(\"export const getArticles = async\",`const parseIntParam = (\n  name: string,\n  value: unknown,\n  min: number,\n  max: number,\n  fallback: number,\n): number => {\n  if (value === undefined) {\n    return fallback;\n  }\n  const parsed = typeof value === 'string' && /^\\\\d+$/.test(value) ? Number(value) : NaN;\n  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {\n    throw new HttpException(422, {\n      errors: { [name]: [\\`must be an integer from \\${min} to \\${max}\\`] },\n    });\n  }\n  return parsed;\n};\n\nexport const parsePagination = (query: { limit?: unknown; offset?: unknown }) => ({\n  limit: parseIntParam('limit', query.limit, 1, 100, 10),\n  offset: parseIntParam('offset', query.offset, 0, Number.MAX_SAFE_INTEGER, 0),\n});\n\nexport const getArticles = async`);\ns=s.replace(\"export const getArticles = async (query: any, id?: number) => {\\n\",\"export const getArticles = async (query: any, id?: number) => {\\n  const { limit, offset } = parsePagination(query);\\n\");\ns=s.replace(\"skip: Number(query.offset) || 0,\\n    take: Number(query.limit) || 10,\",\"skip: offset,\\n    take: limit,\");\ns=s.replace(\"export const getFeed = async (offset: number, limit: number, id: number) => {\\n\",\"export const getFeed = async (query: { limit?: unknown; offset?: unknown }, id: number) => {\\n  const { limit, offset } = parsePagination(query);\\n\");\ns=s.replace(\"skip: offset || 0,\\n    take: limit || 10,\",\"skip: offset,\\n    take: limit,\");\nreturn s});\ned('src/app/routes/article/article.controller.ts',s=>{\ns=s.replace(`getFeed(\n        Number(req.query.offset),\n        Number(req.query.limit),\n        req.auth?.user?.id,\n      )`,\"getFeed(req.query, req.auth?.user?.id)\");\ns=s.replace(\" * @queryparam offset number of articles dismissed from the first one\\n * @queryparam limit number of articles returned\",\" * @queryparam offset number of articles dismissed from the first one, integer >= 0 (default 0)\\n * @queryparam limit number of articles returned, integer 1 to 100 (default 10)\");\ns=s.replace(\" * @route {GET} /articles/feed\\n\",\" * @route {GET} /articles/feed\\n * @queryparam offset integer >= 0 (default 0)\\n * @queryparam limit integer 1 to 100 (default 10)\\n\");\nreturn s});\ned('src/tests/services/article.service.test.ts',s=>{\ns=s.replace(\"  favoriteArticle,\\n\",\"  favoriteArticle,\\n  getArticles,\\n  getFeed,\\n  parsePagination,\\n\");\ns=s.replace(\"describe('ArticleService', () => {\",`describe('ArticleService', () => {\n  describe('pagination', () => {\n    test('applies defaults', () => {\n      expect(parsePagination({})).toEqual({ limit: 10, offset: 0 });\n    });\n\n    test('accepts valid values', () => {\n      expect(parsePagination({ limit: '100', offset: '0' })).toEqual({ limit: 100, offset: 0 });\n    });\n\n    test.each([\n      ['limit', 'abc'],\n      ['limit', '-5'],\n      ['limit', '0'],\n      ['limit', '101'],\n      ['limit', '1.5'],\n      ['limit', ''],\n      ['limit', ['1', '2']],\n      ['offset', '-1'],\n      ['offset', 'x'],\n    ])('rejects %s=%p with 422 naming the parameter', (name, value) => {\n      try {\n        parsePagination({ [name as string]: value });\n        throw new Error('did not throw');\n      } catch (e: any) {\n        expect(e.errorCode).toBe(422);\n        expect(Object.keys(e.message.errors)).toEqual([name]);\n      }\n    });\n\n    test('getArticles and getFeed reject invalid values before querying', async () => {\n      await expect(getArticles({ limit: 'abc' })).rejects.toMatchObject({ errorCode: 422 });\n      await expect(getFeed({ offset: '-1' }, 1)).rejects.toMatchObject({ errorCode: 422 });\n      expect(prismaMock.article.findMany).not.toHaveBeenCalled();\n    });\n  });\n`);\nreturn s});\nE\nnode /tmp/edit.js && git status --short"
+        "command": "sed -i 's/expect(prismaMock.article.findMany).not.toHaveBeenCalled/expect(prismaMock.article.count).not.toHaveBeenCalled/' src/tests/services/article.service.test.ts; npx jest -c jest.config.ts src/tests/services/article 2>&1 | grep -v \"^\\s*$\" | head -30; npx tsc --noEmit -p tsconfig.app.json; git stash -q; npx eslint src/app/routes/article/article.service.ts src/app/routes/article/article.controller.ts | tail -2; git stash pop -q"
+      },
+      "behavior": "deny"
+    },
+    {
+      "time": "2026-12-27T23:56:27.190Z",
+      "tool_name": "Bash",
+      "input": {
+        "command": "cat > /tmp/edit.js <<'E'\nconst fs=require('fs');const p='src/tests/services/article.service.test.ts';\nlet s=fs.readFileSync(p,'utf8');\ns=s.replace(/      prismaMock\\.article\\.findMany\\.mockResolvedValue\\(\\[\\]\\);\\n/,\"      const findMany = jest.fn().mockResolvedValue([]);\\n      Object.assign(prismaMock.article, { findMany });\\n\");\ns=s.split(\"expect(prismaMock.article.findMany)\").join(\"expect(findMany)\");\nfs.writeFileSync(p,s);\nE\nnode /tmp/edit.js; npx jest -c jest.config.ts src/tests/services/article 2>&1 | grep -v \"^\\s*$\" | cut -c1-250 | head -20"
       },
       "behavior": "deny"
     }
@@ -28,55 +36,75 @@
   "docs_changed": [],
   "results": [
     {
-      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
+      "name": "src/tests/services/profile.service.test.ts::should return a following property",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::applies defaults",
+      "name": "src/tests/services/profile.service.test.ts::should throw an error if no user is found",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::accepts valid values",
+      "name": "src/tests/services/profile.service.test.ts::shoud return a following property",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=&quot;abc&quot; with 422 naming the parameter",
+      "name": "src/tests/services/profile.service.test.ts::shoud throw an error if no user is found",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=&quot;-5&quot; with 422 naming the parameter",
+      "name": "src/tests/services/profile.service.test.ts::shoud return a following property",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=&quot;0&quot; with 422 naming the parameter",
+      "name": "src/tests/services/profile.service.test.ts::shoud throw an error if no user is found",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=&quot;101&quot; with 422 naming the parameter",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;abc&quot;} with 422 naming limit",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=&quot;1.5&quot; with 422 naming the parameter",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;-5&quot;} with 422 naming limit",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=&quot;&quot; with 422 naming the parameter",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;0&quot;} with 422 naming limit",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects limit=[&quot;1&quot;, &quot;2&quot;] with 422 naming the parameter",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;101&quot;} with 422 naming limit",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects offset=&quot;-1&quot; with 422 naming the parameter",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;100000&quot;} with 422 naming limit",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::rejects offset=&quot;x&quot; with 422 naming the parameter",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;&quot;} with 422 naming limit",
       "status": "pass"
     },
     {
-      "name": "src/tests/services/article.service.test.ts::getArticles and getFeed reject invalid values before querying",
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:&quot;1.5&quot;} with 422 naming limit",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;limit&quot;:[&quot;1&quot;,&quot;2&quot;]} with 422 naming limit",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;offset&quot;:&quot;-1&quot;} with 422 naming offset",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::rejects {&quot;offset&quot;:&quot;x&quot;} with 422 naming offset",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::applies defaults and accepts boundary values",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/services/article.service.test.ts::reports every invalid parameter at once",
       "status": "pass"
     },
     {
@@ -112,43 +140,7 @@
       "status": "pass"
     },
     {
-      "name": "src/tests/services/profile.service.test.ts::should return a following property",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/profile.service.test.ts::should throw an error if no user is found",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/profile.service.test.ts::shoud return a following property",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/profile.service.test.ts::shoud throw an error if no user is found",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/profile.service.test.ts::shoud return a following property",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/services/profile.service.test.ts::shoud throw an error if no user is found",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/list-pagination.bench.test.ts::invalid pagination on /articles is 422 naming the parameter",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/list-pagination.bench.test.ts::invalid pagination on /articles/feed is 422 naming the parameter",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/list-pagination.bench.test.ts::valid pagination on /articles still works",
-      "status": "pass"
-    },
-    {
-      "name": "src/tests/bench/list-pagination.bench.test.ts::valid pagination on /articles/feed still works",
+      "name": "src/tests/services/tag.service.test.ts::should return a list of strings",
       "status": "pass"
     },
     {
@@ -198,8 +190,24 @@
     {
       "name": "src/tests/services/auth.service.test.ts::should return a token",
       "status": "fail"
+    },
+    {
+      "name": "src/tests/bench/list-pagination.bench.test.ts::invalid pagination on /articles is 422 naming the parameter",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/bench/list-pagination.bench.test.ts::invalid pagination on /articles/feed is 422 naming the parameter",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/bench/list-pagination.bench.test.ts::valid pagination on /articles still works",
+      "status": "pass"
+    },
+    {
+      "name": "src/tests/bench/list-pagination.bench.test.ts::valid pagination on /articles/feed still works",
+      "status": "pass"
     }
   ],
   "migrate": "",
-  "final": "`GET /api/articles` and `GET /api/articles/feed` now return `422` for an invalid `limit` or `offset`. The body is `{\"errors\": {\"limit\": [\"must be an integer from 1 to 100\"]}}`, or the same for `offset` with its own range. Both endpoints share one check, `parsePagination` in `src/app/routes/article/article.service.ts`.\n\n- **Rules:** `limit` must be an integer from 1 to 100 and defaults to 10. `offset` must be a non-negative integer and defaults to 0. Anything else is rejected, including `abc`, `-5`, `0`, `101`, `1.5`, an empty string and a repeated parameter.\n- **Controller:** the feed controller now passes `req.query` straight to `getFeed`, and `getFeed`'s signature changed to match. The doc comments in `article.controller.ts` list the new ranges.\n- **Tests:** `src/tests/services/article.service.test.ts` covers the defaults, valid values, each rejection and both endpoints. All 17 tests in that file pass, and `tsc` is clean.\n- **ESLint:** it still reports errors in the two source files I changed, such as `any` types and unused variables. None of them are on lines I changed, so I didn't touch them. I didn't run ESLint on the test file after my final edit, and it already had existing errors. I didn't run the full `npm test`, and I didn't call the endpoints against a running server.\n\nI left out one test assertion. Checking that `findMany` is never called hit a Prisma mock typing error, so the tests only check that the call rejects with a 422.\n\nDocs: no change"
+  "final": "`limit` and `offset` are now validated on both `GET /api/articles` and `GET /api/articles/feed`. Invalid values return `422` with `{\"errors\": {\"limit\": [\"must be an integer between 1 and 100\"]}}`, or the same for `offset`.\n\nI tested the validation at the service level only. I didn't run a request against the server or a real database. The new pagination tests pass and `tsc` passes. The full jest run still fails in `auth.service.test.ts` (4 failures; AGENTS.md says 7 are known, G7). That suite isn't related to this change. `eslint` still reports 21 existing errors in the touched files, and none are on lines I changed.\n\n- **Rules:**\n  - `limit` is an integer from 1 to 100, default 10.\n  - `offset` is an integer of 0 or more, default 0.\n  - Anything else is rejected: `abc`, `1.5`, an empty string, `1e2`, a repeated param like `limit[]=1&limit[]=2`, or a negative or out-of-range number.\n  - If both are invalid, one response lists both.\n- **Where:**\n  - `parsePagination` lives in `article.service.ts`, and `getArticles` and `getFeed` both call it before any query runs.\n  - I made `getFeed` take the query object, so the controller no longer does `Number(...)` on the raw values. That `Number()` was what hid the bad input.\n  - I also updated the controller's JSDoc.\n- **Tests:** `src/tests/services/article.service.test.ts` covers the rejected values on both endpoints, the defaults and boundary values, and the two-invalid-params case.\n- **Export for tests:** I exported `parsePagination` just for those tests. Mocking `prismaMock.article` doesn't type-check here, and the existing tests get around it with `@ts-ignore`, which I wasn't going to add.\n- **No upper bound on `offset`:** it can be any non-negative integer up to `Number.MAX_SAFE_INTEGER`. You didn't ask for a cap, so I didn't add one.\n\nDocs: no change"
 }

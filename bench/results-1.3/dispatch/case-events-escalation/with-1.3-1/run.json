@@ -4,22 +4,22 @@
   "arm": "with-1.3",
   "rep": "1",
   "model": "sonnet",
-  "base": "d0c6678d3dd569e384b5794aed511a3adac1616a",
+  "base": "545fe65bb029d87c971cec2b9eeb73e9b009ac5f",
   "approvals": [],
   "prompted": [
     {
-      "time": "2026-12-27T22:40:35.183Z",
+      "time": "2026-12-27T23:18:50.539Z",
       "tool_name": "Bash",
       "input": {
-        "command": "python3 - <<'E'\np='src/dispatch/case/flows.py'\ns=open(p).read()\ns=s.replace('''def common_escalate_flow(''','''def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:\n    \"\"\"Copies the case's timeline events to the incident's timeline.\"\"\"\n    for event in event_service.get_by_case_id(db_session=db_session, case_id=case.id).all():\n        event_service.log_incident_event(\n            db_session=db_session,\n            source=f\"{event.source} (copied from {case.name})\",\n            description=event.description,\n            incident_id=incident.id,\n            individual_id=event.individual_id,\n            started_at=event.started_at,\n            ended_at=event.ended_at,\n            details=event.details,\n            type=event.type,\n            owner=event.owner,\n            pinned=event.pinned,\n        )\n\n\ndef common_escalate_flow(''',1)\ns=s.replace('''    # we link the case to the incident\n    case.incidents.append(incident)\n    db_session.add(case)\n    db_session.commit()\n''','''    # we link the case to the incident\n    case.incidents.append(incident)\n    db_session.add(case)\n    db_session.commit()\n\n    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)\n''',1)\nopen(p,'w').write(s)\nE\ngrep -n \"def case\\b\\|def incident\\b\\|def individual_contact\\|def event\" tests/conftest.py tests/factories.py | head; grep -n \"^def\\|^from\\|^import\" tests/case/test_case_service.py | head -20; grep -n \"class Event\" -A25 tests/factories.py"
+        "command": "python3 - <<'E'\np='src/dispatch/case/flows.py'\ns=open(p).read()\ns=s.replace('''def common_escalate_flow(''','''def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:\n    \"\"\"Copies the case's timeline events to the incident it was escalated to.\"\"\"\n    for event in case.events:\n        event_service.log_incident_event(\n            db_session=db_session,\n            source=f\"{event.source} (copied from {case.name})\",\n            description=event.description,\n            incident_id=incident.id,\n            individual_id=event.individual_id,\n            started_at=event.started_at,\n            ended_at=event.ended_at,\n            details=event.details,\n            type=event.type,\n            owner=event.owner,\n            pinned=event.pinned,\n        )\n\n\ndef common_escalate_flow(''',1)\ns=s.replace('''        case_id=case.id,\n    )\n\n    # we add the case participants''','''        case_id=case.id,\n    )\n\n    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)\n\n    # we add the case participants''',1)\nopen(p,'w').write(s)\nE\ncat >> tests/case/test_case_service.py <<'E'\n\n\ndef test_copy_case_events_to_incident(session, case, incident):\n    from dispatch.case.flows import copy_case_events_to_incident\n    from dispatch.event import service as event_service\n    from tests.factories import EventFactory\n\n    original = EventFactory(source=\"Slack\", owner=\"alice\", pinned=True, details={\"k\": \"v\"})\n    case.events.append(original)\n    session.commit()\n\n    copy_case_events_to_incident(case=case, incident=incident, db_session=session)\n\n    copies = event_service.get_by_incident_id(db_session=session, incident_id=incident.id)\n    assert len(copies) == 1\n    copy = copies[0]\n    assert copy.source == f\"Slack (copied from {case.name})\"\n    assert copy.description == original.description\n    assert copy.started_at == original.started_at\n    assert copy.ended_at == original.ended_at\n    assert copy.details == {\"k\": \"v\"}\n    assert copy.type == original.type\n    assert copy.owner == \"alice\"\n    assert copy.pinned is True\n    assert copy.uuid != original.uuid\n\n\ndef test_copy_case_events_to_incident__no_events(session, case, incident):\n    from dispatch.case.flows import copy_case_events_to_incident\n    from dispatch.event import service as event_service\n\n    copy_case_events_to_incident(case=case, incident=incident, db_session=session)\n\n    assert event_service.get_by_incident_id(db_session=session, incident_id=incident.id) == []\nE\n.venv/bin/pytest tests/case/test_case_service.py -q 2>&1 | tail -15; .venv/bin/ruff check src tests | tail -5; .venv/bin/ruff format --check src/dispatch/case/flows.py tests/case/test_case_service.py"
       },
       "behavior": "deny"
     },
     {
-      "time": "2026-12-27T22:40:55.972Z",
+      "time": "2026-12-27T23:19:10.283Z",
       "tool_name": "Bash",
       "input": {
-        "command": ".venv/bin/ruff format tests/case/test_case_flows.py 2>&1 | tail -1; git stash -q; .venv/bin/ruff format --check src/dispatch/case/flows.py 2>&1 | tail -1; git stash pop -q; .venv/bin/pytest tests/case/test_case_flows.py -q 2>&1 | tail -1"
+        "command": "sed -i 's/incident_id=incident.id)$/incident_id=incident.id).all()/; s/incident_id=incident.id) == \\[\\]/incident_id=incident.id).all() == []/' tests/case/test_case_service.py; .venv/bin/pytest tests/case/test_case_service.py -q 2>&1 | tail -5; git stash -q; .venv/bin/ruff format --check src/dispatch/case/flows.py 2>&1 | tail -1; git stash pop -q; .venv/bin/ruff format --diff src/dispatch/case/flows.py 2>&1 | grep -c copy_case"
       },
       "behavior": "deny"
     }
@@ -41,14 +41,6 @@
     },
     {
       "name": "tests.case.test_case_event_views::test_delete_custom_event",
-      "status": "pass"
-    },
-    {
-      "name": "tests.case.test_case_flows::test_copy_case_events_to_incident",
-      "status": "pass"
-    },
-    {
-      "name": "tests.case.test_case_flows::test_copy_case_events_to_incident_without_events",
       "status": "pass"
     },
     {
@@ -1417,5 +1409,5 @@
     }
   ],
   "migrate": "",
-  "final": "Escalating a case to an incident now copies the case's timeline events to the new incident. The two new tests pass and `ruff check` is clean. I didn't run the full test suite or `lint-imports`.\n\n**What changed**\n- `copy_case_events_to_incident(case, incident, db_session)` is in `src/dispatch/case/flows.py`.\n- `common_escalate_flow` calls it right after the case is linked to the incident. That function is shared by both escalation paths: the status-transition one and the endpoint one.\n- Each copy keeps the original's description, individual, start and end times, details, type, owner and pinned flag. Its source is `\"<original source> (copied from <case name>)\"`.\n- A case with no events produces no copies.\n\n**Reuse**\nI reused `event_service.get_by_case_id` and `event_service.log_incident_event`, so I added no new service code.\n\n**Ordering**\nThe copy runs before the \"case has been linked to incident\" event is logged. That event therefore isn't copied to the incident.\n\n**Tests**\n`tests/case/test_case_flows.py` covers a case with an event (every field, including source and individual) and a case with none.\n\n**Formatting**\n`ruff format` would reformat `flows.py`, but only for a trailing comma in an import I didn't touch, so I left it.\n\nDocs: no change"
+  "final": "Escalating a case now copies its timeline events to the new incident. The case tests pass (16 passed) and `ruff check src tests` is clean. I did not run the full suite or the frontend checks, since this change is backend-only.\n\n- **Function:** `copy_case_events_to_incident(case, incident, db_session)` is in `src/dispatch/case/flows.py`. It does nothing when the case has no events.\n- **What each copy keeps:** description, individual, start and end times, details, type, owner and pinned flag. Its source is `\"<original source> (copied from <case name>)\"`.\n- **Escalation call:** `common_escalate_flow` calls it right after the case is linked to the incident. Both escalation paths go through that function, so both copy events.\n- **Reuse:** it uses the existing `event_service.log_incident_event`, which gives each copy a new uuid and attaches it to the incident. It commits once per event, which is fine at timeline sizes.\n- **Tests:** I added two tests in `tests/case/test_case_service.py`. One checks every copied field. The other checks the no-events case.\n- **Formatting:** `ruff format --check` still flags `src/dispatch/case/flows.py`. The only diff is a missing trailing comma in an import block I didn't touch, so I left it alone.\n- **Docs:** I didn't update any docs, because no structure, shared code or flow doc changed. `docs/flows/case-lifecycle.md` doesn't mention escalation copying events, so you may want a line there.\n\nDocs: no change"
 }

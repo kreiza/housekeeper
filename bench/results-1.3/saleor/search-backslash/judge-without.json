@@ -1,0 +1,53 @@
+[
+  {
+    "rep": "1",
+    "result": {
+      "correctness": "tie",
+      "fit": "without",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "without",
+      "overall": "without"
+    },
+    "reasoning": [
+      "A and B make the same fix: they add the backslash to the `_sanitize_word` character class and update the docstring, so correctness, reuse, simplicity and readability are tied. The tests are where they differ. A's DB test only checks that the search returns an empty list. That shows it doesn't crash, but not that results come back normally. B uses the existing `products_for_search` fixture and checks that \"coffee\\\\maker\" really finds \"Coffee Maker\". B also uses a parametrized test to cover a trailing backslash, a quoted phrase and a string that is only a backslash. B adds a CHANGELOG entry too, which Saleor expects for user-facing fixes. The `_case` parameter is a small oddity; `ids=` would be more usual.",
+      "Both make the same fix: adding a backslash to the _sanitize_word regex and updating the docstring. A's tests are much better. A parametrized test covers a backslash mid-word, at the end, in a quoted phrase and on its own, and a database test checks that a backslash search actually finds \"Coffee Maker\", so the query returns results normally. A also adds a CHANGELOG entry, as the repo does for changes. B tests one parse case, and its database test expects an empty result. That shows the query no longer crashes, but not that it still finds matches. The production code is the same, but A checks it much more fully."
+    ],
+    "cost": 0.1007188
+  },
+  {
+    "rep": "2",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "tie",
+      "tests": "tie",
+      "overall": "tie"
+    },
+    "reasoning": [
+      "Both production changes are the same. Each adds backslash to the `_sanitize_word` character class and updates the docstring, so correctness, fit, reuse, simplicity and readability are tied. The difference is in the tests. A checks the generated tsquery directly (`foo:* & bar:*`) and covers the edge case of a backslash-only input returning None. Both tests are deterministic, sit next to the existing one-line `parse_search_query` tests and match their style. B's DB test does run the real PostgreSQL path, which is useful. But it only checks that \"coff\\\\ee\" returns an empty list. That doesn't show results come back normally, and it would pass for unrelated reasons. B also skips the backslash-only edge case. A's tests are slightly more meaningful.",
+      "The production change is identical in both: the backslash is added to the sanitizer's character class and the docstring is updated. Only the tests differ. A adds a test that runs prefix_search against the database. That is the path that actually returned HTTP 500, so it would catch the PostgreSQL rejection if it came back. Its assertion is weak, though: it expects an empty list, where checking for an expected match would show that results come back normally. B adds precise unit tests on the output of parse_search_query and covers the backslash-only edge case, in the existing one-line style. But none of B's tests run the query against PostgreSQL, so they don't directly check the reported crash. A's regression test is closer to the bug, which gives it a slight edge."
+    ],
+    "cost": 0.0973188
+  },
+  {
+    "rep": "3",
+    "result": {
+      "correctness": "tie",
+      "fit": "tie",
+      "reuse": "tie",
+      "simplicity": "tie",
+      "readability": "without",
+      "tests": "with-1.3",
+      "overall": "with-1.3"
+    },
+    "reasoning": [
+      "Both make the identical fix: they add the backslash to the character class in _sanitize_word, the same way the other special characters are handled. B's docstring wording (\"backslash\") reads a little more clearly than A's escaped \"\\\\\". The difference is in the tests. A's parametrized cases cover a backslash inside a word, trailing, and inside a quoted phrase. A also adds a prefix_search test against the database, which runs the query through PostgreSQL, where the bug actually happened. B tests only at the string level, though its only-backslash case returning None is a useful edge case A lacks. A's test that the real query path no longer fails decides it.",
+      "Both make the same correct minimal fix: they add a backslash to the existing sanitizer's regex class, so correctness, fit and reuse are tied. A's docstring writes out \"backslash\" as a word, which reads more clearly than B's escaped `\\\\` in a non-raw docstring. B's tests are stronger: they cover a backslash inside a word, at the end of a word and inside a quoted phrase. B also adds a prefix_search test against the database, which runs the query through PostgreSQL, where the crash happened. A only checks parse_search_query string output, though it does cover the backslash-only input. The database test is the deciding factor, so B is better overall."
+    ],
+    "cost": 0.1011148
+  }
+]

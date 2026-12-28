@@ -1,0 +1,50 @@
+diff --git a/saleor/core/search.py b/saleor/core/search.py
+index b27f79fa0c..40b4477432 100644
+--- a/saleor/core/search.py
++++ b/saleor/core/search.py
+@@ -17,9 +17,9 @@ def _sanitize_word(word: str) -> str:
+     so that e.g. "22:20" becomes "22 20" (two separate tokens) rather than "2220".
+ 
+     Preserved: alphanumeric, underscore, hyphen, @, period
+-    Replaced with space: parentheses, &, |, !, :, <, >, ', *
++    Replaced with space: parentheses, &, |, !, :, <, >, \\, ', *
+     """
+-    return re.sub(r"[()&|!:<>\'*]", " ", word).strip()
++    return re.sub(r"[()&|!:<>\\\'*]", " ", word).strip()
+ 
+ 
+ def _tokenize(value: str) -> list[dict]:
+diff --git a/saleor/core/tests/test_search.py b/saleor/core/tests/test_search.py
+index 5680b1322d..bae1480f3e 100644
+--- a/saleor/core/tests/test_search.py
++++ b/saleor/core/tests/test_search.py
+@@ -204,6 +204,29 @@ def test_parse_search_query_quoted_phrase_with_metacharacters():
+     assert parse_search_query('"test(value)"') == "(test <-> value)"
+ 
+ 
++@pytest.mark.parametrize(
++    ("_case", "value", "expected"),
++    [
++        ("inside_word", "foo\\bar", "foo:* & bar:*"),
++        ("trailing", "foo\\", "foo:*"),
++        ("in_phrase", '"foo\\bar"', "(foo <-> bar)"),
++    ],
++)
++def test_parse_search_query_backslash_is_stripped(_case, value, expected):
++    assert parse_search_query(value) == expected
++
++
++def test_prefix_search_with_backslash(products_for_search):
++    # given
++    qs = Product.objects.all()
++
++    # when
++    results = prefix_search(qs, "coffee\\maker")
++
++    # then
++    assert [p.name for p in results] == ["Coffee Maker"]
++
++
+ @pytest.fixture
+ def products_for_search(category, product_type, channel_USD):
+     products = []

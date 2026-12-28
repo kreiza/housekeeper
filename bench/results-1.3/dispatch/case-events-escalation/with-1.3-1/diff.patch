@@ -1,5 +1,5 @@
 diff --git a/src/dispatch/case/flows.py b/src/dispatch/case/flows.py
-index 38381bd26..9b385ce4c 100644
+index 38381bd26..48c7894c2 100644
 --- a/src/dispatch/case/flows.py
 +++ b/src/dispatch/case/flows.py
 @@ -768,6 +768,24 @@ def map_case_roles_to_incident_roles(
@@ -7,8 +7,8 @@ index 38381bd26..9b385ce4c 100644
  
  
 +def copy_case_events_to_incident(case: Case, incident: Incident, db_session: Session) -> None:
-+    """Copies the case's timeline events to the incident's timeline."""
-+    for event in event_service.get_by_case_id(db_session=db_session, case_id=case.id).all():
++    """Copies the case's timeline events to the incident it was escalated to."""
++    for event in case.events:
 +        event_service.log_incident_event(
 +            db_session=db_session,
 +            source=f"{event.source} (copied from {case.name})",
@@ -27,37 +27,32 @@ index 38381bd26..9b385ce4c 100644
  def common_escalate_flow(
      case: Case,
      incident: Incident,
-@@ -793,6 +811,8 @@ def common_escalate_flow(
-     db_session.add(case)
-     db_session.commit()
+@@ -800,6 +818,8 @@ def common_escalate_flow(
+         case_id=case.id,
+     )
  
 +    copy_case_events_to_incident(case=case, incident=incident, db_session=db_session)
 +
-     event_service.log_case_event(
-         db_session=db_session,
-         source="Dispatch Core App",
-diff --git a/tests/case/test_case_flows.py b/tests/case/test_case_flows.py
-new file mode 100644
-index 000000000..4540b1bc3
---- /dev/null
-+++ b/tests/case/test_case_flows.py
-@@ -0,0 +1,42 @@
-+from dispatch.case.flows import copy_case_events_to_incident
-+from dispatch.event import service as event_service
-+
-+from tests.factories import EventFactory, IndividualContactFactory
+     # we add the case participants to the incident
+     for participant in case.participants:
+         # check to see if already a participant in the incident
+diff --git a/tests/case/test_case_service.py b/tests/case/test_case_service.py
+index f3c0054d8..bc4a2f2b3 100644
+--- a/tests/case/test_case_service.py
++++ b/tests/case/test_case_service.py
+@@ -231,3 +231,38 @@ def test_delete(session, case: Case):
+ 
+     t_case = case_get(db_session=session, case_id=case_id)
+     assert not t_case
 +
 +
 +def test_copy_case_events_to_incident(session, case, incident):
-+    individual = IndividualContactFactory()
-+    original = EventFactory(
-+        case_id=case.id,
-+        individual_id=individual.id,
-+        details={"key": "value"},
-+        type="Custom event",
-+        owner="owner@example.com",
-+        pinned=True,
-+    )
++    from dispatch.case.flows import copy_case_events_to_incident
++    from dispatch.event import service as event_service
++    from tests.factories import EventFactory
++
++    original = EventFactory(source="Slack", owner="alice", pinned=True, details={"k": "v"})
++    case.events.append(original)
 +    session.commit()
 +
 +    copy_case_events_to_incident(case=case, incident=incident, db_session=session)
@@ -65,22 +60,22 @@ index 000000000..4540b1bc3
 +    copies = event_service.get_by_incident_id(db_session=session, incident_id=incident.id).all()
 +    assert len(copies) == 1
 +    copy = copies[0]
-+    assert copy.id != original.id
-+    assert copy.source == f"{original.source} (copied from {case.name})"
++    assert copy.source == f"Slack (copied from {case.name})"
 +    assert copy.description == original.description
-+    assert copy.individual_id == individual.id
 +    assert copy.started_at == original.started_at
 +    assert copy.ended_at == original.ended_at
-+    assert copy.details == {"key": "value"}
-+    assert copy.type == "Custom event"
-+    assert copy.owner == "owner@example.com"
++    assert copy.details == {"k": "v"}
++    assert copy.type == original.type
++    assert copy.owner == "alice"
 +    assert copy.pinned is True
-+    assert original.incident_id is None
++    assert copy.uuid != original.uuid
 +
 +
-+def test_copy_case_events_to_incident_without_events(session, case, incident):
++def test_copy_case_events_to_incident__no_events(session, case, incident):
++    from dispatch.case.flows import copy_case_events_to_incident
++    from dispatch.event import service as event_service
++
 +    copy_case_events_to_incident(case=case, incident=incident, db_session=session)
 +
-+    assert (
-+        event_service.get_by_incident_id(db_session=session, incident_id=incident.id).count() == 0
-+    )
++    events = event_service.get_by_incident_id(db_session=session, incident_id=incident.id).all()
++    assert events == []

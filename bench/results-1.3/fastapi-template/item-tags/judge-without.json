@@ -2,7 +2,7 @@
   {
     "rep": "1",
     "result": {
-      "correctness": "tie",
+      "correctness": "without",
       "fit": "with-1.3",
       "reuse": "with-1.3",
       "simplicity": "tie",
@@ -11,43 +11,43 @@
       "overall": "with-1.3"
     },
     "reasoning": [
-      "Both meet the requirements. A moves the item-listing query out of the route handler into crud.get_items, which fits the layering rule and sits next to the existing create_item. It reuses normalize_tag for the filter so filtering and storage normalise the same way, and adds a check constraint on the tag count. B leaves query-building in the handler, repeats the normalisation inline, and adds a NUL-character pattern on both the model and the query parameter plus a GIN index: defensible but extra. B's tests are stronger: invalid inputs are checked on both create and update, each update is re-read with GET, and count is checked under pagination. A's tests are still focused and cover the inclusive limits. Overall A, for layering and reuse.",
-      "Both solutions meet the core spec. Both count the 10-tag limit after duplicates collapse, both make an explicit null a 422, and both use exclude_unset so omitting tags keeps the current ones. B moves the list query into a new `crud.get_items` and reuses `normalize_tag` for the filter. A keeps the query in the route handler, which the fit criterion rules out, and repeats the strip/lower logic inline. A is slightly more correct: it rejects NUL characters, which PostgreSQL can't store and which would likely cause a 500 in B. A's tests also try invalid tags on both create and update, re-check results with GET, and check `count` under pagination. B's tests are well-factored and cover the inclusive limits and a tag with no matches. B's check constraint and A's GIN index both go a little beyond the task. Overall, B wins on layering and reuse."
+      "A moves the list query into a new `crud.get_items` and has the route call the existing `crud.create_item`, so the route no longer imports sqlmodel. It also deletes that route's entry from the import-linter ignore list, which closes the tracked gap G1. B rewrites the query but leaves it in the route handler, against the codebase's layering rule. B is slightly stronger on correctness: it rejects NUL characters, which Postgres can't store, and adds a GIN index for the tag filter. B's `StringConstraints` setup is also neater than A's extra null check in the route plus a CHECK constraint defined in both the model and the migration. B's parametrized tests cover more: invalid tags on PUT, padded query text and count under pagination. Overall, A's better layering and reuse outweigh B's smaller advantages.",
+      "Both solutions meet the spec: ARRAY(Text) column with migration, sorted and deduplicated tags, the limit counted after dedup, and a case-insensitive `contains` filter that also applies to `count`. A is a bit more robust. It rejects NUL bytes, which B would let through as a 500, and it uses pydantic's StringConstraints idiomatically. Its tests are also stronger: they're parametrized, they cover both create and update rejection, and they check that `count` is right when a limit is set. But A leaves the query logic in the route handler and adds a new sqlalchemy import there. B moves the query into `crud.get_items`, reuses `crud.create_item`, and removes the items route's entry from the import-linter's list of known violations, which is the layering the codebase is working towards. B's handling of null tags in the route is a small blemish. On fit, B wins."
     ],
-    "cost": 0.2565988
+    "cost": 0.2506628
   },
   {
     "rep": "2",
     "result": {
       "correctness": "tie",
-      "fit": "with-1.3",
-      "reuse": "tie",
-      "simplicity": "tie",
-      "readability": "tie",
-      "tests": "tie",
-      "overall": "with-1.3"
+      "fit": "without",
+      "reuse": "without",
+      "simplicity": "without",
+      "readability": "without",
+      "tests": "without",
+      "overall": "without"
     },
     "reasoning": [
-      "Both implement normalization, dedup-before-limit, sorted output, unchanged-on-omit updates, and the tag filter with correct count. A moves the listing query into a new crud.get_items, which follows the rule of no queries in route handlers; B builds filters and runs both queries inside the handler. B's per-tag StringConstraints validation is more declarative and easier to read than A's hand-written checks. A's Query(max_length=30) wrongly rejects a valid 30-char tag sent with surrounding whitespace, a minor edge case. B's tests are slightly stronger: count with limit=1, partial-match exclusion, and invalid input checked on both create and update. Overall A wins on layering.",
-      "Both solutions meet the spec. Each uses an ARRAY column with a '{}' default, deduplicates and sorts tags, rejects null in updates, and filters with contains(). A defines the per-tag rules with pydantic StringConstraints, which is simpler and reuses the framework. B applies a 30-character max_length to the raw query before trimming, so a valid tag with extra spaces can get a 422. That is a small flaw. The bigger difference is where the query lives. A cleans up the duplicated superuser/non-superuser branches but leaves the query in the route handler. B moves it into crud.get_items, which is the layer the criteria ask for. Both test suites are thorough: A also checks count under pagination and wrong types, while B checks the inclusive limits and an empty result. On balance, putting the query in the right layer decides it for B."
+      "Both solutions meet the core requirements and refactor read_items the same way, using a shared filter list so `count` honours the tag filter. B is the better change. It uses pydantic's StringConstraints to trim, lowercase and length-check each tag, so the custom validator only deduplicates, sorts and caps the count. In ItemUpdate, B gets \"omitted means unchanged\" from exclude_unset and rejects an explicit null with 422, with nothing extra in the route. A allows `tags: null` and then removes it inside the route handler, which puts a business rule in the wrong layer. A also defines its constants below the function that uses them, which reads oddly. B's tests are stronger: they're parametrized, run invalid input against both create and update, and cover partial-match exclusion and a paginated count.",
+      "Both are functionally correct: they normalize, deduplicate, sort, apply the limits after deduplication and filter with an array contains, with the count following the filter. A keeps every tag rule in the model layer. Per-tag checks use pydantic's built-in string constraints, and an update that omits tags is handled by exclude_unset with no route change. B puts a rule in update_item by stripping an explicit null for tags. It hand-rolls the length checks and defines its constants after the function that uses them. A's tests are clearly stronger. They run invalid cases (non-string tags, null) on both create and update, check that partial tag names don't match, and check that count holds when limit shortens the page."
     ],
-    "cost": 0.2432308
+    "cost": 0.2253268
   },
   {
     "rep": "3",
     "result": {
-      "correctness": "without",
+      "correctness": "tie",
       "fit": "with-1.3",
       "reuse": "with-1.3",
-      "simplicity": "without",
-      "readability": "with-1.3",
+      "simplicity": "with-1.3",
+      "readability": "tie",
       "tests": "without",
       "overall": "with-1.3"
     },
     "reasoning": [
-      "Both meet the core requirements. A moves the list query into crud.get_items, as the criteria require, and reuses the same Tag type for the ?tag= query parameter, so the filter is validated and normalized like stored tags. B keeps the query in the route handler and calls normalize_tag by hand, so an empty or over-long filter returns no results instead of a 422. B handles NUL-character tags (A likely returns a 500 for them) and has a simpler migration; A's concurrent index build adds complexity the task doesn't need. B's tests are slightly more thorough: the parametrized invalid cases cover both create and update. A puts a small null-handling rule in the update route. Overall, A's better layering and reuse outweigh B's edge-case and test advantages.",
-      "Both solutions meet the main requirements. A handles NUL characters, which Postgres cannot store: they get a 422, and a tag filter containing one returns nothing. In B, a NUL tag would cause a 500. A's tests also cover more cases: null, non-strings, NUL, and invalid input on update, with a limit=1 check that count comes from the filter and not the page. However, A leaves the filter query in the route handler. B moves it into crud.get_items, which is what the fit criterion asks for. B also reuses the Tag type to validate the query parameter, and its named limit constants and test helper read better. B does add complexity: a concurrent index build in an autocommit block, and a null-handling branch in the route. Overall B wins narrowly on layering."
+      "A moves the list and update queries into crud.get_items and crud.update_item and removes the items->sqlmodel import-linter exemption, so it respects the layering rule and closes a tracked gap. B keeps the queries in the route handler, adds more sqlmodel imports there and puts a NUL business rule in the handler. B is slightly more robust: its per-tag StringConstraints are idiomatic, it rejects NUL instead of risking a 500, and it adds a GIN index. B's tests are also better: parametrized, cover invalid input on both create and update, use existing helpers and check pagination. Both meet the core requirements. On balance, A's correct layering outweighs B's stronger tests.",
+      "Both meet the spec. A also handles NUL bytes. B returns a 500 on a NUL in the tag filter, which is a small edge case. B fits the codebase much better: it moves the list query and the update logic into crud.py and deletes the import-linter exemption for items routes, so it fixes the tracked G1 gap. A keeps the query building in the route handler. B's single normalize_tags function with named constants is easier to read than A's StringConstraints regex plus its NUL special case. B also adds a check constraint to enforce the limit in the database. A's tests are more thorough: they parametrize invalid input on both create and update and cover pagination with a filter. B's tests are focused but cover a bit less."
     ],
-    "cost": 0.2663788
+    "cost": 0.3842942
   }
 ]

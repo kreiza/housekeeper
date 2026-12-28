@@ -1,5 +1,5 @@
 diff --git a/src/app/routes/article/article.controller.ts b/src/app/routes/article/article.controller.ts
-index ff03702..c9f792c 100644
+index ff03702..a45b155 100644
 --- a/src/app/routes/article/article.controller.ts
 +++ b/src/app/routes/article/article.controller.ts
 @@ -20,8 +20,8 @@ const router = Router();
@@ -8,12 +8,21 @@ index ff03702..c9f792c 100644
   * @route {GET} /articles
 - * @queryparam offset number of articles dismissed from the first one
 - * @queryparam limit number of articles returned
-+ * @queryparam offset number of articles dismissed from the first one, integer >= 0 (default 0)
-+ * @queryparam limit number of articles returned, integer 1 to 100 (default 10)
++ * @queryparam offset number of articles dismissed from the first one (integer >= 0, default 0)
++ * @queryparam limit number of articles returned (integer 1-100, default 10)
   * @queryparam tag
   * @queryparam author
   * @queryparam favorited
-@@ -47,11 +47,7 @@ router.get(
+@@ -40,6 +40,8 @@ router.get('/articles', auth.optional, async (req: Request, res: Response, next:
+  * Get paginated feed articles
+  * @auth required
+  * @route {GET} /articles/feed
++ * @queryparam offset integer >= 0, default 0
++ * @queryparam limit integer 1-100, default 10
+  * @returns articles list of articles
+  */
+ router.get(
+@@ -47,11 +49,7 @@ router.get(
    auth.required,
    async (req: Request, res: Response, next: NextFunction) => {
      try {
@@ -27,43 +36,57 @@ index ff03702..c9f792c 100644
      } catch (error) {
        next(error);
 diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
-index c8fdc0c..465b6c8 100644
+index c8fdc0c..485830b 100644
 --- a/src/app/routes/article/article.service.ts
 +++ b/src/app/routes/article/article.service.ts
-@@ -66,7 +66,32 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
-   return queries;
- };
+@@ -5,6 +5,38 @@ import profileMapper from '../profile/profile.utils';
+ import articleMapper from './article.mapper';
+ import { Tag } from '../tag/tag.model';
  
-+const parseIntParam = (
-+  name: string,
++const parseIntegerParam = (
 +  value: unknown,
++  name: string,
++  fallback: number,
 +  min: number,
 +  max: number,
-+  fallback: number,
-+): number => {
++  errors: Record<string, string[]>,
++) => {
 +  if (value === undefined) {
 +    return fallback;
 +  }
-+  const parsed = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : NaN;
-+  if (!Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
-+    throw new HttpException(422, {
-+      errors: { [name]: [`must be an integer from ${min} to ${max}`] },
-+    });
++  // Number() would accept '', '1e2' and '0x10'; only plain decimal integers are valid.
++  if (typeof value === 'string' && /^-?\d+$/.test(value)) {
++    const parsed = Number(value);
++    if (parsed >= min && parsed <= max) {
++      return parsed;
++    }
 +  }
-+  return parsed;
++  errors[name] = [`must be an integer between ${min} and ${max}`];
++  return fallback;
 +};
 +
-+export const parsePagination = (query: { limit?: unknown; offset?: unknown }) => ({
-+  limit: parseIntParam('limit', query.limit, 1, 100, 10),
-+  offset: parseIntParam('offset', query.offset, 0, Number.MAX_SAFE_INTEGER, 0),
-+});
++export const parsePagination = (query: { limit?: unknown; offset?: unknown }) => {
++  const errors: Record<string, string[]> = {};
++  const limit = parseIntegerParam(query.limit, 'limit', 10, 1, 100, errors);
++  const offset = parseIntegerParam(query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER, errors);
++  if (Object.keys(errors).length > 0) {
++    throw new HttpException(422, { errors });
++  }
++  return { limit, offset };
++};
 +
+ const buildFindAllQuery = (query: any, id: number | undefined) => {
+   const queries: any = [];
+   const orAuthorQuery = [];
+@@ -67,6 +99,7 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
+ };
+ 
  export const getArticles = async (query: any, id?: number) => {
 +  const { limit, offset } = parsePagination(query);
    const andQueries = buildFindAllQuery(query, id);
    const articlesCount = await prisma.article.count({
      where: {
-@@ -79,8 +104,8 @@ export const getArticles = async (query: any, id?: number) => {
+@@ -79,8 +112,8 @@ export const getArticles = async (query: any, id?: number) => {
      orderBy: {
        createdAt: 'desc',
      },
@@ -74,7 +97,7 @@ index c8fdc0c..465b6c8 100644
      include: {
        tagList: {
          select: {
-@@ -110,7 +135,8 @@ export const getArticles = async (query: any, id?: number) => {
+@@ -110,7 +143,8 @@ export const getArticles = async (query: any, id?: number) => {
    };
  };
  
@@ -84,7 +107,7 @@ index c8fdc0c..465b6c8 100644
    const articlesCount = await prisma.article.count({
      where: {
        author: {
-@@ -128,8 +154,8 @@ export const getFeed = async (offset: number, limit: number, id: number) => {
+@@ -128,8 +162,8 @@ export const getFeed = async (offset: number, limit: number, id: number) => {
      orderBy: {
        createdAt: 'desc',
      },
@@ -96,10 +119,10 @@ index c8fdc0c..465b6c8 100644
        tagList: {
          select: {
 diff --git a/src/tests/services/article.service.test.ts b/src/tests/services/article.service.test.ts
-index 4f39562..ee43fc6 100644
+index 4f39562..5e9320c 100644
 --- a/src/tests/services/article.service.test.ts
 +++ b/src/tests/services/article.service.test.ts
-@@ -2,10 +2,48 @@ import prismaMock from '../prisma-mock';
+@@ -2,10 +2,47 @@ import prismaMock from '../prisma-mock';
  import {
    deleteComment,
    favoriteArticle,
@@ -110,38 +133,37 @@ index 4f39562..ee43fc6 100644
  } from '../../app/routes/article/article.service';
  
  describe('ArticleService', () => {
-+  describe('pagination', () => {
-+    test('applies defaults', () => {
-+      expect(parsePagination({})).toEqual({ limit: 10, offset: 0 });
-+    });
-+
-+    test('accepts valid values', () => {
-+      expect(parsePagination({ limit: '100', offset: '0' })).toEqual({ limit: 100, offset: 0 });
-+    });
-+
++  describe('pagination validation', () => {
 +    test.each([
-+      ['limit', 'abc'],
-+      ['limit', '-5'],
-+      ['limit', '0'],
-+      ['limit', '101'],
-+      ['limit', '1.5'],
-+      ['limit', ''],
-+      ['limit', ['1', '2']],
-+      ['offset', '-1'],
-+      ['offset', 'x'],
-+    ])('rejects %s=%p with 422 naming the parameter', (name, value) => {
-+      try {
-+        parsePagination({ [name as string]: value });
-+        throw new Error('did not throw');
-+      } catch (e: any) {
-+        expect(e.errorCode).toBe(422);
-+        expect(Object.keys(e.message.errors)).toEqual([name]);
-+      }
++      [{ limit: 'abc' }, 'limit'],
++      [{ limit: '-5' }, 'limit'],
++      [{ limit: '0' }, 'limit'],
++      [{ limit: '101' }, 'limit'],
++      [{ limit: '100000' }, 'limit'],
++      [{ limit: '' }, 'limit'],
++      [{ limit: '1.5' }, 'limit'],
++      [{ limit: ['1', '2'] }, 'limit'],
++      [{ offset: '-1' }, 'offset'],
++      [{ offset: 'x' }, 'offset'],
++    ])('rejects %j with 422 naming %s', async (query, param) => {
++      const expected = { errorCode: 422, message: { errors: { [param]: [expect.any(String)] } } };
++      await expect(getArticles(query)).rejects.toMatchObject(expected);
++      await expect(getFeed(query, 1)).rejects.toMatchObject(expected);
 +    });
 +
-+    test('getArticles and getFeed reject invalid values before querying', async () => {
-+      await expect(getArticles({ limit: 'abc' })).rejects.toMatchObject({ errorCode: 422 });
-+      await expect(getFeed({ offset: '-1' }, 1)).rejects.toMatchObject({ errorCode: 422 });
++    test('applies defaults and accepts boundary values', () => {
++      expect(parsePagination({})).toEqual({ limit: 10, offset: 0 });
++      expect(parsePagination({ limit: '1', offset: '0' })).toEqual({ limit: 1, offset: 0 });
++      expect(parsePagination({ limit: '100', offset: '20' })).toEqual({ limit: 100, offset: 20 });
++    });
++
++    test('reports every invalid parameter at once', () => {
++      expect(() => parsePagination({ limit: 'a', offset: '-1' })).toThrow(
++        expect.objectContaining({
++          errorCode: 422,
++          message: { errors: { limit: [expect.any(String)], offset: [expect.any(String)] } },
++        }),
++      );
 +    });
 +  });
 +
